@@ -1,15 +1,66 @@
 @Library('nstut-ci') _
 
-// Trusted-main-only verification. Keep untrusted PR checks and release publishing
-// on their existing isolated paths until equivalent controls have been proven.
-nstutGradle(
-    verify: 'python3 -m unittest discover -s tools -p "test_*.py" -v',
-    targets: [
-        [name: 'All Forge and NeoForge JVM tests and production builds',
-         java: 21, minutes: 60,
-         command: './gradlew testAllTargets buildAllTargets --stacktrace --no-daemon --max-workers=1']
-    ],
-    tests: '**/build/test-results/test/*.xml',
-    artifacts: '**/build/libs/*.jar',
-    diagnostics: '**/build/reports/tests/**,**/run/logs/**,**/run/crash-reports/**'
-)
+// The canonical multibranch main job consumes the same reviewed central
+// project contract as owner PR verification. No release credentials are
+// available here. The protected broker independently binds the checked-out
+// control SHA to the allocator's exact numbered main receipt.
+properties([disableConcurrentBuilds(), buildDiscarder(logRotator(numToKeepStr: '12', daysToKeepStr: '14'))])
+timestamps {
+    timeout(time: 8, unit: 'HOURS') {
+        node('ci-role-general && ci-os-linux && ci-elastic-native-gradle') {
+            nstutNativeAdmission()
+            deleteDir()
+            def verification
+            try {
+                stage('Exact reviewed source and central control') {
+                    if (env.JOB_NAME != 'UpperMoon0-main/Create-Tiers/main' ||
+                        env.CHANGE_ID || env.BRANCH_NAME != 'main') {
+                        error('Reviewed canonical Create Tiers main only')
+                    }
+                    def source = checkout(scm)
+                    env.SOURCE_SHA = source.GIT_COMMIT
+                    if (!(env.SOURCE_SHA ==~ /[a-f0-9]{40}/)) { error('Missing exact main source') }
+                    env.CI_TEMP = pwd(tmp: true)
+                    sh 'mkdir -p "$CI_TEMP"'
+                    env.CI_CONTRACT = sh(returnStdout: true,
+                        script: 'mktemp -d "$CI_TEMP/create-tiers-contract-XXXXXX"').trim()
+                    dir('central-control') {
+                        deleteDir()
+                        def control = checkout([
+                            $class: 'GitSCM',
+                            branches: [[name: '*/main']],
+                            userRemoteConfigs: [[url: 'ssh://git@ssh.github.com:443/UpperMoon0/NsTut-CICD.git',
+                                credentialsId: 'readonly-central-ci-library',
+                                refspec: '+refs/heads/main:refs/remotes/origin/main']],
+                            extensions: [[$class: 'CloneOption', honorRefspec: true, noTags: true, timeout: 20]]
+                        ])
+                        env.CONTROL_SHA = control.GIT_COMMIT
+                        if (!(env.CONTROL_SHA ==~ /[a-f0-9]{40}/)) { error('Missing exact central control') }
+                        def resourceRoot = 'jenkins/minecraft-mods/create-tiers/'
+                        for (file in ['verify_create_tiers.py','scenarios.py','verify_forge_artifact.py',
+                                      'client_acceptance.py','forge_production_acceptance.py','capture_x11.py','create_tiers_bundle.py']) {
+                            writeFile file: env.CI_CONTRACT + '/' + file,
+                                text: readFile(resourceRoot + file)
+                        }
+                        writeFile file: env.CI_CONTRACT + '/cleanup.py',
+                            text: readFile('jenkins/library/resources/cleanup_fixture_java.py')
+                        verification = load(resourceRoot + 'verification.groovy')
+                        deleteDir()
+                    }
+                    sh 'test "$(git rev-parse HEAD)" = "$SOURCE_SHA"'
+                }
+                verification.verifySource()
+                verification.packageRelease()
+            } finally {
+                if (verification) {
+                    verification.finishVerification(true)
+                } else {
+                    if (env.CI_CONTRACT && env.CI_TEMP && env.CI_CONTRACT.startsWith(env.CI_TEMP + '/create-tiers-contract-')) {
+                        dir(env.CI_CONTRACT) { deleteDir() }
+                    }
+                    cleanWs(deleteDirs: true, disableDeferredWipeout: true)
+                }
+            }
+        }
+    }
+}

@@ -2,15 +2,16 @@
 
 Create Tiers uses layered verification. Cheap contract checks fail first; Minecraft
 boots are reserved for behavior that cannot be certified by source or JVM tests.
-A pull request is mergeable only when the exact final PR head has both required
-gates green.
+A pull request is mergeable only when the complete verification contract has
+passed for its exact final head. Actions and central Jenkins expose different
+status names; see [CI status](#ci-status).
 
 ## Layers
 
 | Layer | What it proves | What it does not prove |
 | --- | --- | --- |
 | Harness contracts | Supported targets, CI matrix generation, runtime scenario-evidence parsing, and exact-head receipt validation | Minecraft behavior itself |
-| JVM tests | Loader-independent tier policy and render math on both targets, plus loader-owned API/resource/KubeJS regressions | Real kinetic graph behavior |
+| JVM tests | Loader-independent tier policy and selected model/data tests on both targets, plus loader-owned API/resource/KubeJS regressions | Real kinetic graph behavior or complete rendered correctness |
 | Forge + NeoForge GameTests | Real Create kinetic propagation, overspeed semantics, stress caps, tier-upgrade/persistence behavior, native relay/control registration, adjustable Create components, and native tiered-shaft belt/steam-engine interoperability | Final rendered pixels, every third-party Create addon |
 | Native NeoForge client regression | Actual constructor-error screen, known-bad published binary control, and healthy integrated-world model/tint checks after two reloads | Other loader/pack-specific behavior or pixel-perfect visual parity |
 | Production Forge client | Published missing-refmap negative control; exact packaged candidate boot/join, production drop overload, real survival breaking and dropped-item re-placement | Full-pack compatibility or every Forge distribution |
@@ -116,6 +117,15 @@ certify ATM9 compatibility. These observed pack dependencies guide separate pack
 acceptance; the isolated tests do not establish full-pack compatibility, and no
 pack smoke acceptance is claimed for this candidate.
 
+### Coverage boundaries
+
+The healthy observer checks baked-model availability, tier/addon tint callbacks and
+completed reloads. Focused JVM tests check all-axis orientation and directional
+math, metadata inheritance, model material roles and pack ordering. These checks
+do not certify pixel-perfect animation or a complete FTB/ATM/Craftoria profile.
+Production Forge boot/join/survival drops and the seven schematic, transformed-drop,
+alias and belt-editing cases are required parts of the current central contract.
+
 Installation and each launch are bounded. Unrelated setup errors, absent historical reproduction, missing frames/screenshots or incomplete reload observations fail the gate. Healthy reloads call Minecraft's real `reloadResourcePacks()` (the same path as F3+T). Test-only mods are built under `build/client-acceptance`, not `build/libs`, and never ship in the main JAR.
 
 To run locally on Linux with JDK 21, Xvfb, xauth, xdotool, ImageMagick and software OpenGL/OpenAL installed:
@@ -167,20 +177,38 @@ The direct loader commands remain available:
 .\gradlew.bat :neoforge-1.21.1:runGameTestServer
 ~~~
 
-## CI
+`verify` aggregates the harness, both loader builds (including their JVM tests)
+and direct GameTest tasks. It does not launch the graphical client harness or
+write and validate the exact-head runtime receipts. Use the runtime wrapper
+commands and native-client procedure above when reproducing the full central
+contract; an aggregate Gradle success alone is partial evidence.
 
-pr-tests.yml runs the harness self-tests first, then both loader JVM tests and
-builds. runtime-tests.yml runs a two-cell fail-fast:false matrix, preserves
-logs/evidence on failures, writes exact-head receipts on success, and finishes
-with Required runtime verification. release.yml is version-driven: pushes that touch
-gradle.properties first compare mod_version with the previous main revision, and only an
-actual version bump may reuse the same core/runtime gates before packaging and publishing
-to CurseForge and GitHub Releases.
+## CI status
 
-The merge rule is simple: Required core verification and Required runtime
-verification must both be green for the exact final PR head. A green result from
-an older commit is not acceptable evidence.
+The central owner-PR route reports one combined GitHub status,
+`jenkins/create-tiers/pr-<number>`. Canonical main reports
+`jenkins/create-tiers`. The combined result is posted after the protected
+artifact broker checks the current source revision and uploads and reads back
+the numbered build evidence. Separate Jenkins stages named
+`Required core verification`, `Required native Forge production verification`,
+`Required native NeoForge client verification` and `Required runtime verification` are internal stages, not additional
+GitHub status contexts.
 
+The internal contract runs source/central-control validation, the Python harness
+and reviewed matrix, both loader JVM/build targets, packaged Forge boot/drop acceptance, the graphical
+NeoForge regression, and both loader GameTests with all 44 exact-head scenario receipts. Canonical main
+also runs `Exact verified release bundle` once its central packaging dependency
+is deployed. A green stage, an old commit's success, or a skipped native stage
+does not satisfy the combined contract for the current candidate.
+
+During migration, the existing Actions workflows remain visible.
+`pr-tests.yml` exposes `Required core verification`;
+`runtime-tests.yml` exposes `Required runtime verification`.
+Those are the two required contexts on the Actions path, not the names of
+additional Jenkins contexts. Classify an Actions service/billing failure
+separately from a product test failure and use the explicitly accepted central
+verification result during cutover. The workflows are retired only in the
+single-publisher sequence below.
 
 ### Create-native transformation tier preservation
 
@@ -269,3 +297,163 @@ unchanged, so CI can run it after core verification without replacing the tested
 JAR. The `--verify-only` mode rechecks archived raw logs, survival observations,
 screen digest and both pinned/candidate artifact identities. Passing helper tests
 alone does not constitute a successful native production run.
+
+## Central Jenkins operations and cutover
+
+### Jobs and activation prerequisites
+
+| Source | Canonical Jenkins job | GitHub status |
+| --- | --- | --- |
+| Reviewed owner PR | `UpperMoon0-main/Create-Tiers-owner-pr` | `jenkins/create-tiers/pr-<number>` |
+| Canonical main | `UpperMoon0-main/Create-Tiers/main` | `jenkins/create-tiers` |
+
+Owner-PR orchestration comes from the deployed central
+[NsTut-CICD project contract](https://github.com/UpperMoon0/NsTut-CICD/tree/main/jenkins/minecraft-mods/create-tiers),
+not from a PR-supplied Jenkinsfile. Admission binds canonical repository ID
+`1183233144`, the current owner-PR head, a signed delivery and its worker lease.
+External fork PRs cannot run on these private workers. Import reviewed changes
+into a trusted branch and verify that replacement PR's own revision; its result
+does not mark the original fork revision as tested.
+
+The canonical-main migration, incorporated from PR #10 into product PR #5, depends on the bundle/publisher support
+in [NsTut-CICD PR #1470](https://github.com/UpperMoon0/NsTut-CICD/pull/1470), plus
+the production Forge/identity acceptance in [PR #1482](https://github.com/UpperMoon0/NsTut-CICD/pull/1482).
+That support must be reviewed and deployed before the main Jenkinsfile calls
+`packageRelease()` and `finishVerification(true)`. These instructions describe
+the intended complete contract, not proof that rollout or publisher activation
+has already occurred. The old main JVM-only route cannot authorize a release.
+
+### Find and verify the evidence
+
+Use the artifacts of the exact numbered Jenkins build. Workspaces and disposable
+Gradle/client installations are cleaned after execution and are not the evidence
+store.
+
+| Evidence | Archived path / identity |
+| --- | --- |
+| Owner-PR production JARs | `forge-1.20.1/build/libs/create-tiers-forge-1.20.1-<version>.jar` and `neoforge-1.21.1/build/libs/create-tiers-neoforge-1.21.1-<version>.jar` |
+| JVM tests | `**/build/test-results/test/*.xml` and `**/build/reports/tests/**`; inspect nonempty successful reports for both loaders |
+| Reviewed runtime matrix | `build/runtime-matrix.json`; both targets and the complete reviewed scenario set |
+| GameTest execution | `build/runtime-evidence/<target>/result.json` and `process.log`; `commit`, target, exit status and observed scenarios must match |
+| GameTest receipts | `build/runtime-results/forge-1.20.1.pass` and `neoforge-1.21.1.pass`; JSON `head` and complete required/executed scenario sets must match |
+| Forge artifact validation | Final production JAR, `forge-1.20.1/build/createMcpToSrg/output.tsrg`, and verifier/stripped-control results in the build log |
+| Graphical acceptance | `build/client-acceptance/summary.json`, each case's `result.json`, process/latest logs, crash reports, `observations/*.txt` and `screen.png` |
+| Production Forge acceptance | `build/forge-production-acceptance/summary.json`, each case's result/process/latest logs, observations and candidate `screen.png`; reobfuscated probe in `forge-1.20.1/build/forge-acceptance/ct-forge-production-observer.jar` |
+| Canonical-main bundle, after activation | `release-output/create-tiers-forge-1.20.1-<version>.jar`, `release-output/create-tiers-neoforge-1.21.1-<version>.jar`, `release-output/SHA256SUMS` and `release-output/provenance.json` |
+| Protected immutable readback | Broker success for the same job/build and its `ci-build.json` repository, source SHA, job/build identity and file hashes |
+
+For an owner PR, compare the build's `SOURCE_SHA` and `PR_NUMBER` with the
+current GitHub PR head, and `CONTROL_SHA` with the admitted central revision and
+actual central checkout shown in the console. Record the loaded shared-library
+revision as well. Require the source checkout to equal `SOURCE_SHA`; a synthetic
+merge commit is not exact-head PR evidence. Do not substitute whatever central
+`main` points to later for the control revision that actually ran.
+
+For canonical main, compare the source checkout and admission identity with the
+bundle's `source_sha`, `control_sha`, `job`, `build`, `version` and
+`targets` fields. Verify both JAR hashes and sizes against `provenance.json`
+and `SHA256SUMS`, then compare the protected immutable readback to that same
+numbered run. The broker independently checks this evidence; a worker-generated
+manifest alone does not authorize publishing. Production bytes are reused after
+validation rather than rebuilt by the publisher.
+
+### Retry a source failure or recover infrastructure
+
+- **Source, compiler, test or artifact-verifier failure:** fix the same PR and
+  push the correction normally. A supported `synchronize` delivery requests
+  verification of the new exact head through central admission. Inspect the
+  new build and combined status; an earlier passing SHA cannot
+  satisfy it. Do not create an empty commit merely to retrigger infrastructure.
+- **Queue/capacity delay:** inspect the admitted delivery, queue and allocation
+  state. A waiting stage has not failed its tests. Preserve its identity and
+  resource budget while normal scheduling/recovery proceeds.
+- **Infrastructure or delivery failure with unchanged source:** record the
+  signed delivery ID, repository/PR and source SHA, control SHA, Jenkins job/build
+  or queue ID, and failure classification. After a route repair, authenticated
+  redelivery can re-evaluate a delivery that was previously ignored. An event
+  already admitted to a terminal build remains deduplicated: replaying that
+  event does not rerun the build. There is no generic same-source owner-PR build
+  retry implied by this redelivery path. Ask the central maintainer to identify
+  an implemented recovery operation for the specific failure; report a missing
+  retry capability explicitly. Do not substitute arbitrary `Build with Parameters`
+  values, unsigned events, edited queue/lease records or an empty source commit.
+- **Ambiguous trigger timeout:** first reconcile whether the delivery already
+  has a queue item or build. Resume/recover that identity before any retrigger,
+  so an accepted POST cannot create a duplicate run. If the PR advanced, the
+  old delivery cannot be used as current-head evidence.
+- **Publication interruption:** preserve the original successful build and
+  durable provider receipts. Reconcile which CurseForge files or GitHub assets
+  already exist, then resume only missing writes. Do not rebuild, move a
+  published tag, overwrite a released version or repeat an ambiguous upload.
+
+The central operator owns dispatch and publisher recovery. Source jobs have no
+publisher/status credentials and must not reconstruct signed delivery envelopes
+or call provider upload APIs themselves.
+
+### Single-publisher cutover and the next release
+
+1. Deploy the reviewed central owner-PR, canonical-main/bundle and production
+   client contracts. Pass owner-PR verification on the final consolidated PR #5
+   head, including the product fixes and incorporated PR #10 migration. Require
+   the separately identified production-dependency and packaged-runtime evidence.
+2. Land that consolidated source without a version bump only after acceptance;
+   close PR #10 as incorporated. Require a successful canonical-main build,
+   the complete two-JAR bundle and immutable readback. Confirm the signed main
+   predecessor/head pair is retained and an unchanged version causes no release.
+3. Complete the protected publisher dry run with external writes disabled.
+   Keep release versions frozen while reconciling any active or queued legacy
+   release and any incomplete provider receipt.
+4. Disable Actions for this repository and read back that setting. Remove
+   `pr-tests.yml`, `runtime-tests.yml` and `release.yml` in the reviewed
+   cleanup change, without changing the version. Verify the Jenkins-only
+   cleanup head and canonical main, with zero release writes.
+5. Record that exact successful cleaned main revision as the protected
+   publisher's `cutover_sha`; activate the central release policy only after
+   the old publisher is disabled. Confirm one active release authority and
+   that replaying the unchanged baseline cannot publish. Retire obsolete
+   repository credentials only after checking for other consumers.
+6. For a genuinely intended release, make a new stable, monotonic
+   `mod_version` increase in root `gradle.properties`. Move the applicable
+   Unreleased notes into exactly one nonempty `## <version>` section in
+   `CHANGELOG.md`, matching the version value without a `v` prefix.
+   Run the complete contract on that exact main source. The publisher must
+   use its already tested Forge and NeoForge JARs; do not replay published
+   0.3.0 or create a throwaway release to test automation.
+7. Verify both CurseForge file identities and downloaded hashes, the GitHub
+   `v<version>` tag's source, both release assets and completed durable
+   receipts. CI cutover, publisher activation and a real release are separate
+   outcomes; a successful dry run does not claim live publication.
+
+No version change, workflow removal, provider upload or issue closure is implied
+by this documentation change.
+
+### CurseForge project description and license
+
+The canonical description source is the lowercase repository file
+`curseforge.md`. Description synchronization is separate from JAR publication:
+after the reviewed `create-tiers` enrollment is deployed, the protected central
+service reads that file from exact canonical `main`, validates repository ID
+`1183233144` and CurseForge project `1487875`, and skips an unchanged content
+digest. A documentation-only main change can update the description without a
+mod-version bump. PR content is not a provider description source.
+
+Create Tiers enrollment must be present in all three central boundaries:
+`mod-releases.json`, `curseforge_description_sync.py`'s approved source map,
+and the dispatch description-source route. Until that reviewed enrollment is
+deployed and verified, the file's existence does not imply automatic updates.
+The retained Cloud description timer is the sole writer, with a five-minute
+fallback; do not start a second controller-side writer.
+
+For an accepted update, inspect the service result and
+`/opt/nstut-jenkins/curseforge-descriptions/create-tiers.json`.
+Its `identity` must identify the approved repository/project/path, and its
+`digest` must equal the UTF-8 file's SHA-256. `source_sha` records the commit
+used for the last accepted write; when identical description bytes exist on a
+newer main commit, an unchanged result need not rewrite that stored SHA.
+Check the visible project description too before declaring provider readback
+complete. A superseded-source result or failed provider response is not success.
+
+This route updates Markdown description text only. It does not update
+CurseForge's separate **License** field/tab. Repository `LICENSE`, packaged
+license text, the description's MIT paragraph, and the provider's selected
+license must agree, but the provider license is a separate owner-admin change.
