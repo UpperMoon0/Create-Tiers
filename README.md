@@ -241,4 +241,4 @@ Thanks to [@MoonScenty](https://github.com/MoonScenty) for creating [CreateTiers
 
 ## License
 
-MIT
+MIT. See [LICENSE](LICENSE) for the full text.
