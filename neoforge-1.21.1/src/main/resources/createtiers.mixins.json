@@ -19,6 +19,7 @@
     "TierSchematicCannonMixin",
     "TierSchematicCannonRemovalMixin",
     "TierSchematicBeltFlightMixin",
+    "TierStagedBeltMixin",
     "TierSchematicSafeDataMixin",
     "ArmBlockEntityMixin",
     "SpeedGaugeBlockEntityMixin",

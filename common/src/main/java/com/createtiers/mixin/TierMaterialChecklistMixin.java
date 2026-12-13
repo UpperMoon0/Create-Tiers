@@ -20,13 +20,15 @@ public abstract class TierMaterialChecklistMixin implements TierMaterialChecklis
         return createtiers$materials;
     }
 
-    @Inject(method = "require", at = @At("HEAD"))
+    @Inject(method = "require", at = @At("HEAD"), cancellable = true)
     private void createtiers$recordRequirement(ItemRequirement requirement, CallbackInfo ci) {
         createtiers$materials.require(requirement);
+        if (createtiers$materials.preparationUnsupported()) ci.cancel();
     }
 
-    @Inject(method = "collect", at = @At("HEAD"))
+    @Inject(method = "collect", at = @At("HEAD"), cancellable = true)
     private void createtiers$recordAvailable(ItemStack stack, CallbackInfo ci) {
         createtiers$materials.collect(stack);
+        if (createtiers$materials.preparationUnsupported()) ci.cancel();
     }
 }

@@ -17,6 +17,8 @@ import net.minecraft.world.item.ItemStack;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
 
 /** Checklist rows use the same predicates the survival cannon will actually extract with. */
 public final class TierMaterialChecklist {
@@ -51,76 +53,147 @@ public final class TierMaterialChecklist {
         }
     }
 
+    // A native written book has at most 100 pages. Reserve space for all
+    // warning pages and use the smaller of the book/clipboard row limits.
+    // Never produce a giant unchecked tooltip or a truncated "all paid" list.
+    private static final int MAX_ROWS = (100 - 3) * Math.min(
+            MaterialChecklist.MAX_ENTRIES_PER_PAGE, MaterialChecklist.MAX_ENTRIES_PER_CLIPBOARD_PAGE);
+
+    private record MaterialKey(ItemRequirement.ItemUseType usage, Class<?> predicate, Object identity) {}
+
     private final List<Cost> costs = new ArrayList<>();
+    private final Map<IndexedKey, Cost> indexed = new HashMap<>();
     private final List<ItemStack> stock = new ArrayList<>();
     private boolean tierSensitive;
     private boolean blockedBelt;
+    private boolean preparationUnsupported;
+    private long preparationWork;
     private TierMaterialAllocation.Plan cachedAllocation;
+
+    private static final class PreparationLimit extends RuntimeException {
+        PreparationLimit() { super(null, null, false, false); }
+    }
+
+    // Count equality probes too, so adversarial metadata hash collisions cannot
+    // turn bounded preparation into another quadratic path.
+    private final class IndexedKey {
+        final Object key;
+        final int hash;
+        IndexedKey(Object key) {
+            this.key = key;
+            hash = key.hashCode();
+        }
+        @Override public int hashCode() { return hash; }
+        @Override public boolean equals(Object other) {
+            charge(1);
+            return other instanceof TierMaterialChecklist.IndexedKey indexedKey && key.equals(indexedKey.key);
+        }
+    }
+
+    private void charge(long work) {
+        if (work > TierMaterialAllocation.WORK_LIMIT - preparationWork) throw new PreparationLimit();
+        preparationWork += work;
+    }
+
+    private void unsupported() {
+        preparationUnsupported = true;
+        cachedAllocation = null;
+        costs.clear();
+        indexed.clear();
+        stock.clear();
+    }
 
     private TierMaterialAllocation.Plan allocation() {
         if (cachedAllocation == null) {
             List<TierMaterialAllocation.Demand> demands = costs.stream()
                     .map(c -> new TierMaterialAllocation.Demand(c.requirement, c.count)).toList();
-            cachedAllocation = TierMaterialAllocation.allocate(demands, stock);
+            cachedAllocation = TierMaterialAllocation.allocate(demands, stock, preparationWork);
         }
         return cachedAllocation;
     }
 
+    public boolean supported() {
+        return !preparationUnsupported && allocation().supported();
+    }
+
+    public boolean preparationUnsupported() { return preparationUnsupported; }
+
+    public long preparationWork() { return preparationWork; }
+
     public void clear() {
         cachedAllocation = null;
         costs.clear();
+        indexed.clear();
         stock.clear();
         tierSensitive = false;
         blockedBelt = false;
+        preparationUnsupported = false;
+        preparationWork = 0;
     }
 
     public void warnUnsupportedBelt() { blockedBelt = true; }
 
-    public boolean hasTierRequirements() { return tierSensitive || blockedBelt || !allocation().supported(); }
+    public boolean hasTierRequirements() { return tierSensitive || blockedBelt || !supported(); }
 
     public void require(ItemRequirement itemRequirement) {
-        if (itemRequirement.isInvalid() || itemRequirement.isEmpty()) return;
+        if (preparationUnsupported || itemRequirement.isInvalid() || itemRequirement.isEmpty()) return;
         cachedAllocation = null;
-        for (var requirement : itemRequirement.getRequiredItems()) {
-            if (requirement.stack.isEmpty()) continue;
-            if (requirement.getClass() != ItemRequirement.StackRequirement.class
-                    || requirement.usage == ItemRequirement.ItemUseType.DAMAGE) tierSensitive = true;
-            Cost found = null;
-            for (Cost cost : costs) {
-                if (sameMaterial(cost.requirement, requirement)) {
-                    found = cost;
-                    break;
+        try {
+            for (var requirement : itemRequirement.getRequiredItems()) {
+                charge(1);
+                if (requirement.stack.isEmpty()) continue;
+                if (requirement.getClass() != ItemRequirement.StackRequirement.class
+                        || requirement.usage == ItemRequirement.ItemUseType.DAMAGE) tierSensitive = true;
+                Object key = semanticKey(requirement);
+                IndexedKey lookup = key == null ? null : new IndexedKey(key);
+                Cost found = lookup == null ? null : indexed.get(lookup);
+                if (found == null) {
+                    if (costs.size() >= MAX_ROWS) throw new PreparationLimit();
+                    Cost cost = new Cost(requirement);
+                    costs.add(cost);
+                    if (lookup != null) indexed.put(lookup, cost);
+                } else {
+                    long count = (long) found.count + requirement.stack.getCount();
+                    if (count > Integer.MAX_VALUE) throw new PreparationLimit();
+                    found.count = (int) count;
                 }
             }
-            if (found == null) costs.add(new Cost(requirement));
-            else found.count += requirement.stack.getCount();
+        } catch (PreparationLimit limit) {
+            unsupported();
         }
     }
 
-    private static boolean sameMaterial(ItemRequirement.StackRequirement a, ItemRequirement.StackRequirement b) {
-        if (a.usage != b.usage) return false;
-        if (a == b) return true;
-        if (a instanceof TierSchematicRequirements.TierRequirement first
-                && b instanceof TierSchematicRequirements.TierRequirement second)
-            return first.sameMaterial(second);
-        if (a.getClass() == ItemRequirement.StackRequirement.class
-                && b.getClass() == ItemRequirement.StackRequirement.class)
-            return a.stack.is(b.stack.getItem());
-        if (a.getClass() == ItemRequirement.StrictNbtStackRequirement.class
-                && b.getClass() == ItemRequirement.StrictNbtStackRequirement.class)
-            return a.matches(b.stack) && b.matches(a.stack);
-        // Never merge an addon's arbitrary predicates just because their display stacks match.
-        return false;
+    private static Object semanticKey(ItemRequirement.StackRequirement requirement) {
+        if (requirement instanceof TierSchematicRequirements.TierRequirement tier)
+            return tier.checklistIdentity();
+        Class<?> type = requirement.getClass();
+        if (type == ItemRequirement.StackRequirement.class)
+            return new MaterialKey(requirement.usage, type, requirement.stack.getItem());
+        if (type == ItemRequirement.StrictNbtStackRequirement.class)
+            return new MaterialKey(requirement.usage, type, TierChecklistIdentity.strict(requirement.stack));
+        // Arbitrary predicates are never equated by their display stack or
+        // class. Append directly; no scan over previously recorded costs.
+        return null;
     }
 
     public void collect(ItemStack stack) {
-        if (!stack.isEmpty()) {
-            cachedAllocation = null;
+        if (preparationUnsupported || stack.isEmpty() || costs.isEmpty()) return;
+        cachedAllocation = null;
+        try {
+            charge(1);
+            // The allocator needs at least this many compatibility checks and
+            // slots. Refuse before retaining an input it cannot possibly solve.
+            long slots = (long) stock.size() + 1;
+            if (slots * (costs.size() + 1L) > TierMaterialAllocation.WORK_LIMIT - preparationWork)
+                throw new PreparationLimit();
             stock.add(stack.copy());
+        } catch (PreparationLimit limit) {
+            unsupported();
         }
     }
 
     public List<Row> rows() {
+        if (!supported()) return List.of();
         TierMaterialAllocation.Plan plan = allocation();
         List<Row> rows = new ArrayList<>();
         for (int i = 0; i < costs.size(); i++) {
@@ -142,7 +215,7 @@ public final class TierMaterialChecklist {
         List<MutableComponent> warnings = new ArrayList<>();
         if (blocksNotLoaded)
             warnings.add(CreateLang.translateDirect("materialChecklist.blocksNotLoaded").withStyle(ChatFormatting.RED));
-        if (!allocation().supported())
+        if (!supported())
             warnings.add(Component.translatable("createtiers.schematic.unsupported_allocation").withStyle(ChatFormatting.RED));
         if (blockedBelt)
             warnings.add(Component.translatable("createtiers.schematic.unsupported_belt").withStyle(ChatFormatting.RED));
@@ -151,7 +224,7 @@ public final class TierMaterialChecklist {
 
     public List<MutableComponent> bookPages(boolean blocksNotLoaded) {
         List<MutableComponent> pages = new ArrayList<>(warnings(blocksNotLoaded));
-        if (!allocation().supported()) return pages;
+        if (!supported()) return pages;
         List<Row> rows = rows();
         for (int i = 0; i < rows.size(); i += MaterialChecklist.MAX_ENTRIES_PER_PAGE) {
             MutableComponent page = Component.empty();
@@ -167,7 +240,7 @@ public final class TierMaterialChecklist {
         List<List<ClipboardEntry>> pages = new ArrayList<>();
         for (MutableComponent warning : warnings(blocksNotLoaded))
             pages.add(List.of(new ClipboardEntry(false, warning)));
-        if (!allocation().supported()) return pages;
+        if (!supported()) return pages;
         List<Row> rows = rows();
         for (int i = 0; i < rows.size(); i += MaterialChecklist.MAX_ENTRIES_PER_CLIPBOARD_PAGE) {
             List<ClipboardEntry> page = new ArrayList<>();

@@ -91,6 +91,16 @@ final class SchematicCannonPlatform {
         return new SpawnGate(level, origin, matches);
     }
 
+    static void reloadBelt(ServerLevel level, BlockPos pos) {
+        var old = level.getBlockEntity(pos);
+        if (old == null) throw new IllegalStateException("Missing staged belt fixture");
+        CompoundTag tag = old.saveWithFullMetadata(level.registryAccess());
+        var restored = net.minecraft.world.level.block.entity.BlockEntity.loadStatic(pos, level.getBlockState(pos), tag, level.registryAccess());
+        if (restored == null) throw new IllegalStateException("Could not deserialize staged belt");
+        level.removeBlockEntity(pos);
+        level.setBlockEntity(restored);
+    }
+
     static void reloadRecovery(ServerLevel level) {
         // Exercise the actual SavedData serializer and compressed disk format,
         // replacing the live cache with a fresh decoded instance.

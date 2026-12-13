@@ -45,5 +45,7 @@ public final class TierSchematicEscrowData extends SavedData {
         data.recovery.tick(level, data::setDirty);
     }
 
+    public int conflictsAt(BlockPos pos) { return recovery.conflictsAt(pos); }
+
     public int pendingAt(BlockPos pos) { return recovery.pendingAt(pos); }
 }

@@ -226,10 +226,7 @@ public final class TierSchematicBelts {
     private static final String DETACHED = "CreateTiersDetached";
     private static final String POSITIONS = "CreateTiersRecoveryPositions";
     private static final String COMMITTED = "CreateTiersCommitted";
-    // Suppress neighbor shape changes and Create's belt-chain destruction while
-    // staging a complete chain. Notify neighbors only after every write succeeds.
-    private static final int STAGE_FLAGS = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE
-            | Block.UPDATE_MOVE_BY_PISTON;
+    static final String CONFLICT = "CreateTiersRollbackConflict";
 
     public static void recordPayment(Level world, LaunchedItem.ForBelt flight,
             BlockPos origin, List<ItemStack> paid) {
@@ -240,9 +237,10 @@ public final class TierSchematicBelts {
     }
 
     public static void detach(ServerLevel level, BlockPos owner, LaunchedItem.ForBelt flight) {
-        if (!hasPayload(flight) || flight.data.getBoolean(COMMITTED) || flight.data.getBoolean(DETACHED)
-                || !flight.data.contains(PAID, Tag.TAG_LIST)) return;
+        if (!hasPayload(flight) || flight.data.getBoolean(COMMITTED) || flight.data.getBoolean(DETACHED)) return;
         CompoundTag data = flight.data;
+        if (!data.contains(PAID, Tag.TAG_LIST) && !data.contains(CONFLICT))
+            conflict(data, owner, "Missing original payment receipts", () -> {});
         data.putBoolean(DETACHED, true);
         data.putBoolean(RECOVERING, true);
         data.putLongArray(POSITIONS, positions(flight).stream().mapToLong(BlockPos::asLong).toArray());
@@ -253,14 +251,20 @@ public final class TierSchematicBelts {
     }
 
     static boolean recoverDetached(ServerLevel world, BlockPos origin, CompoundTag data, Runnable dirty) {
-        if (data.getBoolean(COMMITTED)) return true;
+        if (data.getBoolean(COMMITTED) || data.contains(CONFLICT)) return true;
         if (data.getBoolean(ROLLBACK)) {
             ListTag segments = data.getList(PAYLOAD, Tag.TAG_COMPOUND);
             List<BlockPos> positions = new ArrayList<>();
             for (long pos : data.getLongArray(POSITIONS)) positions.add(BlockPos.of(pos));
             // A partial construction is never refunded until its own writes
             // are restored. Unavailable chunks keep the detached escrow pending.
-            if (positions.size() != segments.size() || !rollback(world, positions, segments, dirty)) return false;
+            if (positions.size() != segments.size()) {
+                conflict(data, origin, "Missing recovery positions", dirty);
+                return true;
+            }
+            Rollback result = rollback(world, positions, segments, data, dirty);
+            if (result == Rollback.WAIT) return false;
+            if (result == Rollback.CONFLICT) return true;
             data.remove(ROLLBACK);
             dirty.run();
         }
@@ -333,7 +337,20 @@ public final class TierSchematicBelts {
         List<BlockPos> positions = positions(flight);
         if (flight.data.getBoolean(RECOVERING)) {
             if (flight.data.getBoolean(ROLLBACK)) {
-                if (positions.size() != segments.size() || !rollback(world, positions, segments, () -> markDirty(world, flight))) return false;
+                Runnable dirty = () -> markDirty(world, flight);
+                Rollback result;
+                if (positions.size() != segments.size()) {
+                    conflict(flight.data, flight.target, "Missing recovery positions", dirty);
+                    result = Rollback.CONFLICT;
+                } else result = rollback(world, positions, segments, flight.data, dirty);
+                if (result == Rollback.WAIT) return false;
+                if (result == Rollback.CONFLICT) {
+                    updateStatus(world, flight, "createtiersRollbackConflict", true);
+                    BlockPos owner = origin(flight);
+                    if (owner == null) owner = flight.target;
+                    detach(server, owner, flight);
+                    return true;
+                }
                 flight.data.remove(ROLLBACK);
                 markDirty(world, flight);
             }
@@ -391,17 +408,10 @@ public final class TierSchematicBelts {
         for (int i = 0; i < positions.size(); i++) {
             BlockPos at = positions.get(i);
             CompoundTag identity = segments.getCompound(i);
-            identity.putBoolean("Written", true);
-            markDirty(world, flight);
-            if (!world.setBlock(at, desired.get(i), STAGE_FLAGS)
-                    || !(world.getBlockEntity(at) instanceof BeltBlockEntity belt))
+            if (!stageSegment(world, at, desired.get(i), shafts.get(i), flight.casings[i],
+                    identity, () -> markDirty(world, flight)))
                 return fail(world, flight, true);
             if (flight.data.getBoolean(DETACHED)) return true;
-            if (!shafts.get(i).isEmpty()) BeltPulleySourcePolicy.restoreStack(world, at, shafts.get(i));
-            belt.setCasingType(flight.casings[i]);
-            if (flight.data.getBoolean(DETACHED)) return true;
-            if (!matchesSegment(world, at, desired.get(i), shafts.get(i), flight.casings[i]))
-                return fail(world, flight, true);
         }
 
         BlockPos controller = flight.state.getValue(BeltBlock.PART) == BeltPart.START
@@ -410,7 +420,8 @@ public final class TierSchematicBelts {
         if (flight.data.getBoolean(DETACHED)) return true;
         for (int i = 0; i < positions.size(); i++) {
             BlockPos at = positions.get(i);
-            if (!matchesSegment(world, at, desired.get(i), shafts.get(i), flight.casings[i])
+            if (!TierSchematicWrite.unchanged(world, at, segments.getCompound(i))
+                    || !matchesSegment(world, at, desired.get(i), shafts.get(i), flight.casings[i])
                     || !(world.getBlockEntity(at) instanceof BeltBlockEntity belt)
                     || belt.beltLength != positions.size() || !controller.equals(belt.getController()))
                 return fail(world, flight, true);
@@ -420,9 +431,24 @@ public final class TierSchematicBelts {
         flight.data.putBoolean(COMMITTED, true);
         flight.data.remove(PAID);
         markDirty(world, flight);
+        for (int i = 0; i < positions.size(); i++)
+            TierSchematicWrite.release(world, positions.get(i), segments.getCompound(i));
         for (BlockPos at : positions)
             world.updateNeighborsAt(at, world.getBlockState(at).getBlock());
         updateStatus(world, flight, "placing", false);
+        return true;
+    }
+
+    public static boolean stageSegment(Level world, BlockPos at, BlockState desired, ItemStack shaft,
+            CasingType casing, CompoundTag journal, Runnable dirty) {
+        if (!TierSchematicWrite.place(world, at, desired, journal, dirty)
+                || !(world.getBlockEntity(at) instanceof BeltBlockEntity belt)) return false;
+        if (!shaft.isEmpty()) BeltPulleySourcePolicy.restoreStack(world, at, shaft);
+        belt.setCasingType(casing);
+        if (!TierSchematicWrite.owns(world, at, journal)
+                || !matchesSegment(world, at, desired, shaft, casing)) return false;
+        TierSchematicWrite.recordIdentity(world, at, journal);
+        dirty.run();
         return true;
     }
 
@@ -442,23 +468,62 @@ public final class TierSchematicBelts {
         return finishFlight(world, flight);
     }
 
-    /** Restore only positions owned by this attempt, without breaking adjacent belts. */
-    private static boolean rollback(Level world, List<BlockPos> positions, ListTag segments, Runnable dirty) {
+    private enum Rollback { COMPLETE, WAIT, CONFLICT }
+
+    private static void conflict(CompoundTag data, BlockPos pos, String reason, Runnable dirty) {
+        CompoundTag detail = new CompoundTag();
+        detail.putLong("Position", pos.asLong());
+        detail.putString("Reason", reason);
+        data.put(CONFLICT, detail);
+        dirty.run();
+    }
+
+    /**
+     * Check all outstanding writes before restoring any. A matching state or
+     * original coordinate alone proves nothing: an external break may already
+     * have recovered paid materials. Only this attempt's persisted BE lease
+     * authorizes removal. Successfully restored writes are journaled separately.
+     */
+    private static Rollback rollback(Level world, List<BlockPos> positions, ListTag segments,
+            CompoundTag data, Runnable dirty) {
+        boolean waiting = false;
         for (int i = 0; i < positions.size(); i++) {
             CompoundTag entry = segments.getCompound(i);
             if (!entry.getBoolean("Written")) continue;
             BlockPos at = positions.get(i);
-            if (!world.isLoaded(at)) return false;
+            if (!world.isLoaded(at)) {
+                waiting = true;
+                continue;
+            }
+            if (!TierSchematicWrite.unchanged(world, at, entry)) {
+                conflict(data, at, "Staged belt was removed, replaced or changed externally", dirty);
+                return Rollback.CONFLICT;
+            }
+        }
+        if (waiting) return Rollback.WAIT;
+
+        for (int i = 0; i < positions.size(); i++) {
+            CompoundTag entry = segments.getCompound(i);
+            if (!entry.getBoolean("Written")) continue;
+            BlockPos at = positions.get(i);
+            if (!world.isLoaded(at)) return Rollback.WAIT;
+            if (!TierSchematicWrite.unchanged(world, at, entry)) {
+                conflict(data, at, "Staged belt changed during rollback", dirty);
+                return Rollback.CONFLICT;
+            }
             BlockState original = TierSchematicRecovery.readState(world, entry.getCompound("Previous"));
-            BlockState current = world.getBlockState(at);
-            if (current != original) {
-                if (!AllBlocks.BELT.has(current)) return false; // not ours to overwrite
-                if (!world.setBlock(at, original, STAGE_FLAGS) || world.getBlockState(at) != original) return false;
+            if (!world.setBlock(at, original, TierSchematicWrite.FLAGS) || world.getBlockState(at) != original) {
+                if (!TierSchematicWrite.unchanged(world, at, entry)) {
+                    conflict(data, at, "Restore did not complete and the staged belt is no longer owned", dirty);
+                    return Rollback.CONFLICT;
+                }
+                return Rollback.WAIT;
             }
             entry.remove("Written");
+            entry.putBoolean("Restored", true);
             dirty.run();
         }
-        return true;
+        return Rollback.COMPLETE;
     }
 
     private static void markDirty(Level world, LaunchedItem.ForBelt flight) {

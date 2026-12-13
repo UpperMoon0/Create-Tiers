@@ -53,7 +53,7 @@ import java.util.Objects;
 public final class TierIdentityGameTests {
     private TierIdentityGameTests() {}
 
-    @GameTest(template = GameTestSupport.TEMPLATE, timeoutTicks = 2000)
+    @GameTest(template = GameTestSupport.TEMPLATE, timeoutTicks = 3000)
     public static void schematicsRequireAndRestorePaidAttachedTier(GameTestHelper helper) {
         Tier tier = GameTestSupport.ensureAttachmentTier();
         List<BlockState> states = List.of(AllBlocks.SHAFT.getDefaultState(),

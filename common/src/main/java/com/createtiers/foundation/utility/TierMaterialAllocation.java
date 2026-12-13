@@ -21,7 +21,7 @@ public final class TierMaterialAllocation {
     // expansion), not a limit on the number of material units. General addon
     // predicates with heterogeneous tool capacities are not polynomial in all
     // cases. Fail closed rather than hold the server thread indefinitely.
-    private static final long WORK_LIMIT = 2_000_000L;
+    static final long WORK_LIMIT = 2_000_000L;
     private TierMaterialAllocation() {}
 
     public record Demand(ItemRequirement.StackRequirement requirement, int count) {
@@ -43,8 +43,13 @@ public final class TierMaterialAllocation {
     }
 
     public static Plan allocate(List<Demand> demands, List<ItemStack> stock) {
+        return allocate(demands, stock, 0);
+    }
+
+    static Plan allocate(List<Demand> demands, List<ItemStack> stock, long preparationWork) {
         Budget budget = new Budget();
         try {
+            budget.spend(preparationWork);
             return new Search(demands, stock, budget).solve();
         } catch (WorkLimit ignored) {
             // An incomplete search must never be advertised as a payable plan.

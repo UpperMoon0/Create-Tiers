@@ -1,5 +1,6 @@
 package com.createtiers.foundation.utility;
 
+import com.createtiers.CreateTiers;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -16,6 +17,7 @@ final class TierSchematicEscrow {
     private static final int RECORDS_PER_TICK = 8;
     private static final int STACKS_PER_RECORD = 16;
     private final ArrayDeque<CompoundTag> entries = new ArrayDeque<>();
+    private final List<CompoundTag> conflicts = new java.util.ArrayList<>();
     private CompoundTag active;
 
     void holdFlight(BlockPos origin, CompoundTag payload) {
@@ -54,8 +56,17 @@ final class TierSchematicEscrow {
                         : entry.contains("Items", Tag.TAG_LIST)
                             && deliver(level, origin, entry.getList("Items", Tag.TAG_COMPOUND), dirty);
             } finally {
-                if (complete) dirty.run();
-                else entries.addLast(entry);
+                if (complete) {
+                    CompoundTag flight = entry.getCompound("Flight");
+                    if (flight.contains(TierSchematicBelts.CONFLICT, Tag.TAG_COMPOUND)) {
+                        conflicts.add(entry);
+                        CompoundTag detail = flight.getCompound(TierSchematicBelts.CONFLICT);
+                        CreateTiers.LOGGER.warn("Schematic belt rollback conflict at {} (cannon {}): {}. "
+                                        + "Payment retained in createtiers_schematic_recovery Conflicts; no automatic refund.",
+                                BlockPos.of(detail.getLong("Position")), origin, detail.getString("Reason"));
+                    }
+                    dirty.run();
+                } else entries.addLast(entry);
                 active = null;
             }
         }
@@ -84,6 +95,9 @@ final class TierSchematicEscrow {
         if (active != null) list.add(active.copy());
         for (CompoundTag entry : entries) list.add(entry.copy());
         output.put("Pending", list);
+        ListTag blocked = new ListTag();
+        for (CompoundTag entry : conflicts) blocked.add(entry.copy());
+        output.put("Conflicts", blocked);
         return output;
     }
 
@@ -91,7 +105,15 @@ final class TierSchematicEscrow {
         TierSchematicEscrow recovery = new TierSchematicEscrow();
         ListTag list = tag.getList("Pending", Tag.TAG_COMPOUND);
         for (int i = 0; i < list.size(); i++) recovery.entries.addLast(list.getCompound(i).copy());
+        ListTag blocked = tag.getList("Conflicts", Tag.TAG_COMPOUND);
+        for (int i = 0; i < blocked.size(); i++) recovery.conflicts.add(blocked.getCompound(i).copy());
         return recovery;
+    }
+
+    int conflictsAt(BlockPos pos) {
+        int count = 0;
+        for (CompoundTag entry : conflicts) if (entry.getLong("Origin") == pos.asLong()) count++;
+        return count;
     }
 
     int pendingAt(BlockPos pos) {

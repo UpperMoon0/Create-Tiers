@@ -100,6 +100,15 @@ public final class TierSchematicRequirements {
             return original.getClass() == ItemRequirement.StackRequirement.class;
         }
 
+        private record ChecklistIdentity(ItemRequirement.ItemUseType usage, Object material, Tier tier) {}
+
+        /** The standard predicate accepts aliases of a BlockItem and exactly this tier. */
+        Object checklistIdentity() {
+            if (!hasStandardPredicate()) return null;
+            Object material = stack.getItem() instanceof BlockItem block ? block.getBlock() : stack.getItem();
+            return new ChecklistIdentity(usage, material, tier);
+        }
+
         @Override
         public boolean matches(ItemStack other) {
             boolean sameItem = replacedItem ? ItemStack.isSameItem(stack, other) : original.matches(other);

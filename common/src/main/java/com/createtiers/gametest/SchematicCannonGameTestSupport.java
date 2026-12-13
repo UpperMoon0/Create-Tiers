@@ -9,6 +9,8 @@ import com.createtiers.foundation.utility.BeltPulleySourcePolicy;
 import com.createtiers.foundation.utility.TierSchematicBelts;
 import com.createtiers.foundation.utility.TierMaterialAllocation;
 import com.createtiers.foundation.utility.TierSchematicEscrowData;
+import com.createtiers.foundation.utility.TierSchematicWrite;
+import com.createtiers.api.TierStagedBeltAccess;
 import com.simibubi.create.api.schematic.requirement.SchematicRequirementRegistries;
 import com.simibubi.create.content.schematics.requirement.ItemRequirement;
 import com.simibubi.create.content.schematics.cannon.MaterialChecklist;
@@ -32,6 +34,7 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -138,7 +141,59 @@ final class SchematicCannonGameTestSupport {
         }
     }
 
+    private void verifyChecklistPreparation() {
+        MaterialChecklist checklist = new MaterialChecklist();
+        var materials = ((TierMaterialChecklistAccess) checklist).createtiers$materials();
+        java.util.concurrent.atomic.AtomicInteger matches = new java.util.concurrent.atomic.AtomicInteger();
+        // Fresh addon predicate per block: equal display stacks do not prove
+        // matching semantics. Exercise the actual Create checklist mixin.
+        for (int i = 0; i < 50_000; i++) {
+            var cost = new ItemRequirement.StackRequirement(new ItemStack(Items.IRON_INGOT),
+                    ItemRequirement.ItemUseType.CONSUME) {
+                @Override public boolean matches(ItemStack candidate) {
+                    matches.incrementAndGet();
+                    return candidate.is(Items.IRON_INGOT);
+                }
+            };
+            checklist.require(new ItemRequirement(java.util.List.of(cost)));
+        }
+        require(materials.preparationUnsupported() && !materials.supported()
+                        && materials.preparationWork() < 1000 && materials.rows().isEmpty()
+                        && matches.get() == 0,
+                "50,000 nonmergeable addon costs exceeded bounded preparation");
+        require(SchematicCannonPlatform.bookData(checklist.createWrittenBook(), helper.getLevel())
+                        .contains("createtiers.schematic.unsupported_allocation"),
+                "Over-budget book did not explicitly refuse allocation");
+        var entries = ClipboardEntry.readAll(checklist.createWrittenClipboard()).stream()
+                .flatMap(java.util.Collection::stream).toList();
+        require(entries.size() == 1 && !entries.get(0).checked,
+                "Over-budget clipboard emitted unchecked or falsely payable costs");
+
+        // A large ordinary repeated cost still aggregates; the limit applies
+        // to preparation work and distinct output rows, not material quantity.
+        checklist = new MaterialChecklist();
+        materials = ((TierMaterialChecklistAccess) checklist).createtiers$materials();
+        for (int i = 0; i < 50_000; i++)
+            checklist.require(new ItemRequirement(java.util.List.of(new ItemRequirement.StackRequirement(
+                    new ItemStack(Items.IRON_INGOT), ItemRequirement.ItemUseType.CONSUME))));
+        var rows = materials.rows();
+        require(materials.supported() && rows.size() == 1 && rows.get(0).required() == 50_000
+                        && materials.preparationWork() < 200_000,
+                "Safely mergeable repeated costs did not aggregate by semantic key");
+
+        checklist = new MaterialChecklist();
+        materials = ((TierMaterialChecklistAccess) checklist).createtiers$materials();
+        for (int i = 0; i < 100; i++)
+            for (int variant : new int[]{1, 2})
+                checklist.require(new ItemRequirement(java.util.List.of(new ItemRequirement.StrictNbtStackRequirement(
+                        tool(variant), ItemRequirement.ItemUseType.CONSUME))));
+        rows = materials.rows();
+        require(rows.size() == 2 && rows.stream().allMatch(row -> row.required() == 100),
+                "Strict predicates merged different NBT/component variants");
+    }
+
     private void startAddonPayment() {
+        verifyChecklistPreparation();
         verifyAllocationOrders();
         SchematicCannonPlatform.verifyRollback(helper, cannon);
         // The registration is only made by this native test, not by production init.
@@ -416,10 +471,129 @@ final class SchematicCannonGameTestSupport {
                                                 : level.isEmptyBlock(target.east(i)),
                                         "Detached flight placed or modified a destination");
                         }
-                        if (recovering) GameTestSupport.succeed(helper, "schematic-attached-tier-payment-and-safe-data");
+                        if (recovering) startPartialRollback(source, PartialRollback.OWNED);
                         else startRemovedCannonBelt(source, true);
                     });
         });
+    }
+
+    private enum PartialRollback { OWNED, REPLACED_BELT, REMOVED, REPLACED_BLOCK }
+
+    private void startPartialRollback(BlockPos source, PartialRollback mode) {
+        var level = helper.getLevel();
+        BlockPos cannonPos = cannon.getBlockPos();
+        clearRecoveryDrops(cannonPos);
+        chest.clearContent();
+        other.clearContent();
+        chest.setItem(0, counted(first, 2));
+        chest.setItem(1, second.copy());
+        chest.setItem(2, intrinsic.copy());
+        chest.setItem(3, connector.copy());
+        BlockPos target = at(1, 1, 6);
+        for (int i = 0; i < 5; i++)
+            level.setBlock(target.east(i), Blocks.AIR.defaultBlockState(), 3);
+        deploy(source, new Vec3i(5, 1, 1), target, () -> {
+            cannon.state = SchematicannonBlockEntity.State.RUNNING;
+            await(() -> cannon.flyingBlocks.stream().anyMatch(LaunchedItem.ForBelt.class::isInstance),
+                    120, "fully paid partial-placement fixture", () -> {
+                        var flight = (LaunchedItem.ForBelt) SchematicCannonPlatform.roundTrip(cannon.flyingBlocks.get(0), level);
+                        cannon.flyingBlocks.set(0, flight);
+                        require(count(first) == 0 && count(second) == 0 && count(intrinsic) == 0
+                                        && count(connector) == 0,
+                                "Partial rollback fixture did not collect full payment");
+                        var journal = flight.data.getList("CreateTiersPaidPulleys", net.minecraft.nbt.Tag.TAG_COMPOUND);
+                        BlockPos staged = flight.target;
+                        BlockState stagedState = flight.state;
+                        boolean start = stagedState.getValue(BeltBlock.PART) == BeltPart.START;
+                        BlockPos next = BeltBlock.nextSegmentPosition(stagedState, staged, start);
+                        ItemStack shaft = start ? first : second;
+                        // Use the actual flight's production stage primitive.
+                        // A newly appeared BE rejects the second write after the
+                        // first paid pulley is already installed.
+                        require(TierSchematicBelts.stageSegment(level, staged, stagedState, shaft,
+                                        flight.casings[0], journal.getCompound(0), cannon::setChanged),
+                                "Could not stage the first paid pulley");
+                        level.setBlock(next, Blocks.CHEST.defaultBlockState(), 3);
+                        require(!TierSchematicBelts.stageSegment(level, next,
+                                        stagedState.setValue(BeltBlock.PART, BeltPart.PULLEY), ItemStack.EMPTY,
+                                        flight.casings[1], journal.getCompound(1), cannon::setChanged),
+                                "Partial-write fixture did not reject the second write");
+                        require(TierSchematicWrite.owns(level, staged, journal.getCompound(0)),
+                                "Actual staged BE was not leased by its flight");
+                        SchematicCannonPlatform.reloadBelt(level, staged);
+                        require(TierSchematicWrite.owns(level, staged, journal.getCompound(0)),
+                                "Placement ownership did not survive block-entity NBT reload");
+                        int conflicts = TierSchematicEscrowData.get(level).conflictsAt(cannonPos);
+                        require(level.destroyBlock(cannonPos, true), "Could not detach a partially staged flight");
+                        require(TierSchematicEscrowData.get(level).pendingAt(cannonPos) == 1,
+                                "Partial failed flight was not queued for deferred rollback");
+                        SchematicCannonPlatform.reloadRecovery(level);
+
+                        if (mode == PartialRollback.OWNED) {
+                            try (var gate = SchematicCannonPlatform.denyRecoverySpawns(level, cannonPos, this::isBeltReceipt)) {
+                                TierSchematicEscrowData.tick(level);
+                                require(level.isEmptyBlock(staged) && level.getBlockState(next).is(Blocks.CHEST)
+                                                && gate.attempts() > 0
+                                                && TierSchematicEscrowData.get(level).pendingAt(cannonPos) == 1,
+                                        "Owned write was not restored before its delayed refund");
+                                SchematicCannonPlatform.reloadRecovery(level);
+                                gate.close();
+                                TierSchematicEscrowData.tick(level);
+                                require(TierSchematicEscrowData.get(level).conflictsAt(cannonPos) == conflicts,
+                                        "An already restored journal entry became a false ownership conflict");
+                            }
+                            assertRefunds();
+                        } else {
+                            // An external break may have recovered paid shaft
+                            // materials. Even the original AIR state is ambiguous.
+                            require(level.destroyBlock(staged, true), "Could not externally remove staged pulley");
+                            if (mode == PartialRollback.REPLACED_BELT) {
+                                level.setBlock(next, Blocks.AIR.defaultBlockState(), 3);
+                                placeShaft(staged, plain);
+                                placeShaft(next, plain);
+                                BeltConnectorItem.createBelts(level, start ? staged : next, start ? next : staged);
+                                BeltBlock.initBelt(level, start ? staged : next);
+                                require(level.getBlockState(staged) == stagedState
+                                                && level.getBlockEntity(staged) instanceof TierStagedBeltAccess replacement
+                                                && replacement.createtiers$placementOwner() == null,
+                                        "Replacement belt must be unrelated but have the same block state");
+                            } else if (mode == PartialRollback.REPLACED_BLOCK) {
+                                level.setBlock(staged, Blocks.STONE.defaultBlockState(), 3);
+                            }
+                            BlockState external = level.getBlockState(staged);
+                            BlockState externalNeighbor = level.getBlockState(next);
+                            var externalEntity = level.getBlockEntity(staged);
+                            var before = receiptCounts(cannonPos);
+                            SchematicCannonPlatform.reloadRecovery(level);
+                            TierSchematicEscrowData.tick(level);
+                            require(level.getBlockState(staged) == external
+                                            && level.getBlockState(next) == externalNeighbor
+                                            && level.getBlockEntity(staged) == externalEntity,
+                                    "Deferred rollback removed an unrelated replacement");
+                            require(TierSchematicEscrowData.get(level).conflictsAt(cannonPos) == conflicts + 1
+                                            && before.equals(receiptCounts(cannonPos)),
+                                    "Ownership conflict paid twice or discarded its durable escrow");
+                            SchematicCannonPlatform.reloadRecovery(level);
+                            TierSchematicEscrowData.tick(level);
+                            require(TierSchematicEscrowData.get(level).conflictsAt(cannonPos) == conflicts + 1
+                                            && before.equals(receiptCounts(cannonPos)),
+                                    "Quarantined conflict replayed after save/reload");
+                        }
+                        require(TierSchematicEscrowData.get(level).pendingAt(cannonPos) == 0,
+                                "Completed/conflicted rollback remained in automatic recovery");
+                        recreateCannon(cannonPos);
+                        if (mode == PartialRollback.REPLACED_BLOCK)
+                            GameTestSupport.succeed(helper, "schematic-attached-tier-payment-and-safe-data");
+                        else startPartialRollback(source, PartialRollback.values()[mode.ordinal() + 1]);
+                    });
+        });
+    }
+
+    private java.util.List<Integer> receiptCounts(BlockPos pos) {
+        var drops = helper.getLevel().getEntitiesOfClass(ItemEntity.class, new AABB(pos).inflate(6));
+        return java.util.List.of(first, second, intrinsic, connector).stream()
+                .map(expected -> drops.stream().map(ItemEntity::getItem)
+                        .filter(stack -> sameMaterial(expected, stack)).mapToInt(ItemStack::getCount).sum()).toList();
     }
 
     private long rollbackToolDrops(BlockPos pos) {
