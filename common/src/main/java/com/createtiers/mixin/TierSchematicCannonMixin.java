@@ -4,6 +4,7 @@ import com.createtiers.api.TierSchematicPrinterAccess;
 import com.createtiers.api.TierSchematicPaymentAccess;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.level.Level;
+import net.minecraft.server.level.ServerLevel;
 import org.spongepowered.asm.mixin.Unique;
 import com.createtiers.api.TierMaterialChecklistAccess;
 import com.simibubi.create.content.schematics.cannon.MaterialChecklist;
@@ -114,6 +115,9 @@ public abstract class TierSchematicCannonMixin {
             flight.data = createtiers$pendingFlight != null ? createtiers$pendingFlight : plan.flightData(cannon.getLevel());
             TierSchematicBelts.recordPayment(cannon.getLevel(), flight, cannon.getBlockPos(),
                     ((TierSchematicPaymentAccess) this).createtiers$paidMaterials());
+            if (cannon.getLevel() instanceof ServerLevel server
+                    && (cannon.isRemoved() || server.getBlockEntity(cannon.getBlockPos()) != cannon))
+                TierSchematicBelts.detach(server, cannon.getBlockPos(), flight);
             cannon.setChanged();
         }
         ci.cancel();

@@ -14,9 +14,14 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.gametest.framework.GameTestHelper;
 import com.createtiers.foundation.utility.TierSchematicPayment;
+import com.createtiers.foundation.utility.TierSchematicEscrowData;
+import net.minecraft.world.entity.item.ItemEntity;
 import com.simibubi.create.content.schematics.cannon.SchematicannonBlockEntity;
 import com.simibubi.create.content.schematics.requirement.ItemRequirement;
 import net.neoforged.neoforge.items.ItemStackHandler;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
+import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
 
 import java.io.IOException;
@@ -55,11 +60,73 @@ final class SchematicCannonPlatform {
         return LaunchedItem.fromNBT(flight.serializeNBT(level.registryAccess()), level.registryAccess(), level.holderLookup(Registries.BLOCK));
     }
 
+    static final class SpawnGate implements AutoCloseable {
+        private final java.util.concurrent.atomic.AtomicInteger attempts = new java.util.concurrent.atomic.AtomicInteger();
+        private final java.util.function.Consumer<EntityJoinLevelEvent> listener;
+        private boolean closed;
+
+        SpawnGate(ServerLevel level, BlockPos origin, java.util.function.Predicate<ItemStack> matches) {
+            listener = event -> {
+                if (event.getLevel() == level && event.getEntity() instanceof ItemEntity item
+                        && item.blockPosition().closerThan(origin, 4) && matches.test(item.getItem())) {
+                    attempts.incrementAndGet();
+                    event.setCanceled(true);
+                }
+            };
+            NeoForge.EVENT_BUS.addListener(listener);
+        }
+
+        int attempts() { return attempts.get(); }
+
+        @Override public void close() {
+            if (!closed) {
+                NeoForge.EVENT_BUS.unregister(listener);
+                closed = true;
+            }
+        }
+    }
+
+    static SpawnGate denyRecoverySpawns(ServerLevel level, BlockPos origin,
+            java.util.function.Predicate<ItemStack> matches) {
+        return new SpawnGate(level, origin, matches);
+    }
+
+    static void reloadRecovery(ServerLevel level) {
+        // Exercise the actual SavedData serializer and compressed disk format,
+        // replacing the live cache with a fresh decoded instance.
+        Path file = null;
+        try {
+            file = Files.createTempFile("createtiers-recovery-", ".dat");
+            CompoundTag saved = TierSchematicEscrowData.get(level).save(new CompoundTag(), level.registryAccess());
+            NbtIo.writeCompressed(saved, file);
+            var restored = TierSchematicEscrowData.load(NbtIo.readCompressed(file, NbtAccounter.unlimitedHeap()), level.registryAccess());
+            level.getDataStorage().set(TierSchematicEscrowData.ID, restored);
+            restored.setDirty();
+        } catch (IOException e) {
+            throw new IllegalStateException("Recovery save/reload failed", e);
+        } finally {
+            if (file != null) try { Files.deleteIfExists(file); }
+            catch (IOException e) { throw new IllegalStateException("Recovery fixture cleanup failed", e); }
+        }
+    }
+
     static void verifyRollback(GameTestHelper helper, SchematicannonBlockEntity cannon) {
+        verifyRollback(helper, cannon, false);
+    }
+
+    static void verifyBlockedRollback(GameTestHelper helper, SchematicannonBlockEntity cannon) {
+        verifyRollback(helper, cannon, true);
+    }
+
+    private static void verifyRollback(GameTestHelper helper, SchematicannonBlockEntity cannon, boolean denyInsertion) {
         var handler = new ItemStackHandler(2) {
             @Override public ItemStack extractItem(int slot, int amount, boolean simulate) {
                 if (!simulate && slot == 1) return ItemStack.EMPTY;
                 return super.extractItem(slot, amount, simulate);
+            }
+
+            @Override public ItemStack insertItem(int slot, ItemStack stack, boolean simulate) {
+                return denyInsertion ? stack : super.insertItem(slot, stack, simulate);
             }
         };
         ItemStack tool = new ItemStack(Items.IRON_PICKAXE);
@@ -76,7 +143,7 @@ final class SchematicCannonPlatform {
                 || !payment.reserve(consume, java.util.List.of(handler)))
             helper.fail("Rollback fixture failed to simulate both requirements");
         if (payment.consume(wear, cannon) || !payment.failed() || !payment.paid().isEmpty()
-                || !ItemStack.matches(handler.getStackInSlot(0), tool)
+                || !(denyInsertion ? handler.getStackInSlot(0).isEmpty() : ItemStack.matches(handler.getStackInSlot(0), tool))
                 || !handler.getStackInSlot(1).is(Items.IRON_INGOT))
             helper.fail("Failed real extraction did not roll back the original undamaged tool");
     }

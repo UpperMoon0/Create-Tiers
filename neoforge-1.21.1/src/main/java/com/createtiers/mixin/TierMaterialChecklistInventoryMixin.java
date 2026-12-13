@@ -35,6 +35,20 @@ public abstract class TierMaterialChecklistInventoryMixin implements TierSchemat
     @Shadow public String statusMsg;
     @Shadow public boolean sendUpdate;
     @Shadow public boolean positionNotLoaded;
+    @Shadow private boolean blockSkipped;
+
+    @Inject(method = "tickPrinter", at = @At("RETURN"))
+    private void createtiers$reportUnsupportedAllocation(CallbackInfo ci) {
+        if (!createtiers$payment.unsupported()) return;
+        // Upstream skipMissing must not silently skip a shot whose allocation
+        // could not be decided within the shared work budget.
+        state = SchematicannonBlockEntity.State.STOPPED;
+        statusMsg = "createtiersAllocationUnsupported";
+        positionNotLoaded = false;
+        missingItem = null;
+        blockSkipped = false;
+        sendUpdate = true;
+    }
     @Unique private final IdentityHashMap<IItemHandler, BitSet> createtiers$counted = new IdentityHashMap<>();
 
     @Inject(method = "updateChecklist", at = @At("HEAD"))
@@ -69,6 +83,11 @@ public abstract class TierMaterialChecklistInventoryMixin implements TierSchemat
     @Inject(method = "tickPrinter", at = @At("HEAD"))
     private void createtiers$beginPayment(CallbackInfo ci) {
         createtiers$payment.begin();
+    }
+
+    @Override
+    public void createtiers$detachRecovery() {
+        createtiers$payment.detachRecovery((SchematicannonBlockEntity) (Object) this);
     }
 
     @Override

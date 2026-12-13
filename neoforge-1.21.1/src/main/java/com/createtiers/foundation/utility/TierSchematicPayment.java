@@ -3,7 +3,7 @@ package com.createtiers.foundation.utility;
 import com.simibubi.create.content.schematics.cannon.SchematicannonBlockEntity;
 import com.simibubi.create.content.schematics.requirement.ItemRequirement;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import java.util.function.Function;
@@ -38,19 +38,23 @@ public final class TierSchematicPayment {
         }
     }
 
+    private boolean detached;
+
+    public void detachRecovery(SchematicannonBlockEntity cannon) {
+        detached = true;
+        flushRecovery(cannon);
+    }
+
+    // Backwards-compatible migration of previously saved block-entity escrow.
+    // New failed insertions are deposited directly into dimension SavedData.
     public void flushRecovery(SchematicannonBlockEntity cannon) {
-        var world = cannon.getLevel();
-        if (world == null || world.isClientSide || rollbackEscrow.isEmpty()) return;
-        var pos = cannon.getBlockPos();
-        while (!rollbackEscrow.isEmpty()) {
-            ItemEntity item = new ItemEntity(world, pos.getX() + .5, pos.getY() + 1.1,
-                    pos.getZ() + .5, rollbackEscrow.get(0).copy());
-            item.setDefaultPickUpDelay();
-            if (!world.addFreshEntity(item)) return;
-            rollbackEscrow.remove(0);
+        if (cannon.getLevel() instanceof ServerLevel server && !rollbackEscrow.isEmpty()) {
+            TierSchematicEscrowData.get(server).holdItems(server, cannon.getBlockPos(), rollbackEscrow);
+            rollbackEscrow.clear();
             cannon.setChanged();
         }
     }
+
     private TierMaterialAllocation.Plan plan;
     private ItemStack missing = ItemStack.EMPTY;
     private boolean committed;
@@ -72,6 +76,7 @@ public final class TierSchematicPayment {
         demands = TierMaterialAllocation.demands(requirement.getRequiredItems());
     }
 
+    public boolean unsupported() { return plan != null && !plan.supported(); }
     public boolean failed() { return failed; }
     public ItemStack missing() { return missing.copy(); }
     public List<ItemStack> paid() { return paid.stream().map(ItemStack::copy).toList(); }
@@ -87,13 +92,14 @@ public final class TierSchematicPayment {
                 }
             plan = TierMaterialAllocation.allocate(demands, slots.stream().map(Slot::stock).toList());
         }
+        if (!plan.supported()) return false;
         if (simulated >= demands.size() || demands.get(simulated).requirement() != required) return false;
         int row = simulated++;
         return plan.available()[row] == demands.get(row).count();
     }
 
     public boolean consume(ItemRequirement.StackRequirement required, SchematicannonBlockEntity cannon) {
-        if (failed) return false;
+        if (failed || detached) return false;
         if (committed) return true;
         if (plan == null || simulated != demands.size() || !plan.complete(demands)) {
             fail(required.stack);
@@ -117,7 +123,7 @@ public final class TierSchematicPayment {
             wanted.setCount(extracting);
             ItemStack extracted = slot.handler().extractItem(slot.index(), extracting, false);
             if (!extracted.isEmpty()) staged.add(new Receipt(slot, extracted.copy(), damage));
-            if (!ItemStack.matches(wanted, extracted)) {
+            if (detached || !ItemStack.matches(wanted, extracted)) {
                 fail(expected);
                 for (int k = staged.size() - 1; k >= 0; k--)
                     restore(staged.get(k).slot(), staged.get(k).original(), cannon);
@@ -153,8 +159,12 @@ public final class TierSchematicPayment {
         ItemStack remainder = slot.handler().insertItem(slot.index(), original.copy(), false);
         if (!remainder.isEmpty()) remainder = ItemHandlerHelper.insertItemStacked(slot.handler(), remainder, false);
         if (!remainder.isEmpty()) {
-            rollbackEscrow.add(remainder.copy());
-            cannon.setChanged();
+            if (cannon.getLevel() instanceof ServerLevel server)
+                TierSchematicEscrowData.get(server).holdItems(server, cannon.getBlockPos(), List.of(remainder));
+            else {
+                rollbackEscrow.add(remainder.copy());
+                cannon.setChanged();
+            }
         }
     }
 }

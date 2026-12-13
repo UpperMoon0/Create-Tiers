@@ -55,8 +55,19 @@ public final class TierMaterialChecklist {
     private final List<ItemStack> stock = new ArrayList<>();
     private boolean tierSensitive;
     private boolean blockedBelt;
+    private TierMaterialAllocation.Plan cachedAllocation;
+
+    private TierMaterialAllocation.Plan allocation() {
+        if (cachedAllocation == null) {
+            List<TierMaterialAllocation.Demand> demands = costs.stream()
+                    .map(c -> new TierMaterialAllocation.Demand(c.requirement, c.count)).toList();
+            cachedAllocation = TierMaterialAllocation.allocate(demands, stock);
+        }
+        return cachedAllocation;
+    }
 
     public void clear() {
+        cachedAllocation = null;
         costs.clear();
         stock.clear();
         tierSensitive = false;
@@ -65,10 +76,11 @@ public final class TierMaterialChecklist {
 
     public void warnUnsupportedBelt() { blockedBelt = true; }
 
-    public boolean hasTierRequirements() { return tierSensitive || blockedBelt; }
+    public boolean hasTierRequirements() { return tierSensitive || blockedBelt || !allocation().supported(); }
 
     public void require(ItemRequirement itemRequirement) {
         if (itemRequirement.isInvalid() || itemRequirement.isEmpty()) return;
+        cachedAllocation = null;
         for (var requirement : itemRequirement.getRequiredItems()) {
             if (requirement.stack.isEmpty()) continue;
             if (requirement.getClass() != ItemRequirement.StackRequirement.class
@@ -102,14 +114,14 @@ public final class TierMaterialChecklist {
     }
 
     public void collect(ItemStack stack) {
-        if (!stack.isEmpty() && costs.stream().anyMatch(c -> c.requirement.matches(stack)))
+        if (!stack.isEmpty()) {
+            cachedAllocation = null;
             stock.add(stack.copy());
+        }
     }
 
     public List<Row> rows() {
-        List<TierMaterialAllocation.Demand> demands = costs.stream()
-                .map(c -> new TierMaterialAllocation.Demand(c.requirement, c.count)).toList();
-        TierMaterialAllocation.Plan plan = TierMaterialAllocation.allocate(demands, stock);
+        TierMaterialAllocation.Plan plan = allocation();
         List<Row> rows = new ArrayList<>();
         for (int i = 0; i < costs.size(); i++) {
             Cost cost = costs.get(i);
@@ -130,6 +142,8 @@ public final class TierMaterialChecklist {
         List<MutableComponent> warnings = new ArrayList<>();
         if (blocksNotLoaded)
             warnings.add(CreateLang.translateDirect("materialChecklist.blocksNotLoaded").withStyle(ChatFormatting.RED));
+        if (!allocation().supported())
+            warnings.add(Component.translatable("createtiers.schematic.unsupported_allocation").withStyle(ChatFormatting.RED));
         if (blockedBelt)
             warnings.add(Component.translatable("createtiers.schematic.unsupported_belt").withStyle(ChatFormatting.RED));
         return warnings;
@@ -137,6 +151,7 @@ public final class TierMaterialChecklist {
 
     public List<MutableComponent> bookPages(boolean blocksNotLoaded) {
         List<MutableComponent> pages = new ArrayList<>(warnings(blocksNotLoaded));
+        if (!allocation().supported()) return pages;
         List<Row> rows = rows();
         for (int i = 0; i < rows.size(); i += MaterialChecklist.MAX_ENTRIES_PER_PAGE) {
             MutableComponent page = Component.empty();
@@ -152,6 +167,7 @@ public final class TierMaterialChecklist {
         List<List<ClipboardEntry>> pages = new ArrayList<>();
         for (MutableComponent warning : warnings(blocksNotLoaded))
             pages.add(List.of(new ClipboardEntry(false, warning)));
+        if (!allocation().supported()) return pages;
         List<Row> rows = rows();
         for (int i = 0; i < rows.size(); i += MaterialChecklist.MAX_ENTRIES_PER_CLIPBOARD_PAGE) {
             List<ClipboardEntry> page = new ArrayList<>();

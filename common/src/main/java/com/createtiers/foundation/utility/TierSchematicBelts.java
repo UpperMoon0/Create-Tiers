@@ -20,7 +20,7 @@ import net.minecraft.nbt.NbtUtils;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -223,6 +223,9 @@ public final class TierSchematicBelts {
     private static final String ORIGIN = "CreateTiersOrigin";
     private static final String RECOVERING = "CreateTiersRecovering";
     private static final String ROLLBACK = "CreateTiersRollback";
+    private static final String DETACHED = "CreateTiersDetached";
+    private static final String POSITIONS = "CreateTiersRecoveryPositions";
+    private static final String COMMITTED = "CreateTiersCommitted";
     // Suppress neighbor shape changes and Create's belt-chain destruction while
     // staging a complete chain. Notify neighbors only after every write succeeds.
     private static final int STAGE_FLAGS = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE
@@ -236,12 +239,42 @@ public final class TierSchematicBelts {
         flight.data.put(PAID, receipts);
     }
 
+    public static void detach(ServerLevel level, BlockPos owner, LaunchedItem.ForBelt flight) {
+        if (!hasPayload(flight) || flight.data.getBoolean(COMMITTED) || flight.data.getBoolean(DETACHED)
+                || !flight.data.contains(PAID, Tag.TAG_LIST)) return;
+        CompoundTag data = flight.data;
+        data.putBoolean(DETACHED, true);
+        data.putBoolean(RECOVERING, true);
+        data.putLongArray(POSITIONS, positions(flight).stream().mapToLong(BlockPos::asLong).toArray());
+        ListTag segments = data.getList(PAYLOAD, Tag.TAG_COMPOUND);
+        for (int i = 0; i < segments.size(); i++)
+            if (segments.getCompound(i).getBoolean("Written")) data.putBoolean(ROLLBACK, true);
+        TierSchematicEscrowData.get(level).holdFlight(owner, data);
+    }
+
+    static boolean recoverDetached(ServerLevel world, BlockPos origin, CompoundTag data, Runnable dirty) {
+        if (data.getBoolean(COMMITTED)) return true;
+        if (data.getBoolean(ROLLBACK)) {
+            ListTag segments = data.getList(PAYLOAD, Tag.TAG_COMPOUND);
+            List<BlockPos> positions = new ArrayList<>();
+            for (long pos : data.getLongArray(POSITIONS)) positions.add(BlockPos.of(pos));
+            // A partial construction is never refunded until its own writes
+            // are restored. Unavailable chunks keep the detached escrow pending.
+            if (positions.size() != segments.size() || !rollback(world, positions, segments, dirty)) return false;
+            data.remove(ROLLBACK);
+            dirty.run();
+        }
+        if (!data.contains(PAID, Tag.TAG_LIST)) return true;
+        return TierSchematicEscrow.deliver(world, origin, data.getList(PAID, Tag.TAG_COMPOUND), dirty);
+    }
+
     private static BlockPos origin(LaunchedItem.ForBelt flight) {
         int[] coordinates = flight.data.getIntArray(ORIGIN);
         return coordinates.length == 3 ? new BlockPos(coordinates[0], coordinates[1], coordinates[2]) : null;
     }
 
     private static SchematicannonBlockEntity cannon(Level world, LaunchedItem.ForBelt flight) {
+        if (flight.data.getBoolean(DETACHED)) return null;
         BlockPos at = origin(flight);
         return at != null && world.isLoaded(at)
                 && world.getBlockEntity(at) instanceof SchematicannonBlockEntity cannon ? cannon : null;
@@ -293,15 +326,19 @@ public final class TierSchematicBelts {
      * reaches its target. A false result retains the serialized escrow in flight.
      */
     public static boolean finishFlight(Level world, LaunchedItem.ForBelt flight) {
-        if (world.isClientSide) return false;
+        if (!(world instanceof ServerLevel server)) return false;
+        // The world queue is the sole owner after permanent cannon removal.
+        if (flight.data.getBoolean(DETACHED) || flight.data.getBoolean(COMMITTED)) return true;
         ListTag segments = flight.data.getList(PAYLOAD, Tag.TAG_COMPOUND);
         List<BlockPos> positions = positions(flight);
         if (flight.data.getBoolean(RECOVERING)) {
             if (flight.data.getBoolean(ROLLBACK)) {
-                if (positions.size() != segments.size() || !rollback(world, positions, segments)) return false;
+                if (positions.size() != segments.size() || !rollback(world, positions, segments, () -> markDirty(world, flight))) return false;
                 flight.data.remove(ROLLBACK);
+                markDirty(world, flight);
             }
-            return refund(world, flight);
+            if (flight.data.getBoolean(DETACHED)) return true;
+            return refund(server, flight);
         }
 
         if (positions.size() != segments.size() || positions.isEmpty()
@@ -355,11 +392,14 @@ public final class TierSchematicBelts {
             BlockPos at = positions.get(i);
             CompoundTag identity = segments.getCompound(i);
             identity.putBoolean("Written", true);
+            markDirty(world, flight);
             if (!world.setBlock(at, desired.get(i), STAGE_FLAGS)
                     || !(world.getBlockEntity(at) instanceof BeltBlockEntity belt))
                 return fail(world, flight, true);
+            if (flight.data.getBoolean(DETACHED)) return true;
             if (!shafts.get(i).isEmpty()) BeltPulleySourcePolicy.restoreStack(world, at, shafts.get(i));
             belt.setCasingType(flight.casings[i]);
+            if (flight.data.getBoolean(DETACHED)) return true;
             if (!matchesSegment(world, at, desired.get(i), shafts.get(i), flight.casings[i]))
                 return fail(world, flight, true);
         }
@@ -367,6 +407,7 @@ public final class TierSchematicBelts {
         BlockPos controller = flight.state.getValue(BeltBlock.PART) == BeltPart.START
                 ? positions.get(0) : positions.get(positions.size() - 1);
         BeltBlock.initBelt(world, controller);
+        if (flight.data.getBoolean(DETACHED)) return true;
         for (int i = 0; i < positions.size(); i++) {
             BlockPos at = positions.get(i);
             if (!matchesSegment(world, at, desired.get(i), shafts.get(i), flight.casings[i])
@@ -374,12 +415,13 @@ public final class TierSchematicBelts {
                     || belt.beltLength != positions.size() || !controller.equals(belt.getController()))
                 return fail(world, flight, true);
         }
+        // Commit before neighbor callbacks: a callback may destroy the cannon.
+        // An already-committed belt must never enter the detached refund queue.
+        flight.data.putBoolean(COMMITTED, true);
+        flight.data.remove(PAID);
+        markDirty(world, flight);
         for (BlockPos at : positions)
             world.updateNeighborsAt(at, world.getBlockState(at).getBlock());
-
-        // No refund after a verified completed chain. Mark the owner dirty so the
-        // finished flight is removed from the next save, not replayed on reload.
-        flight.data.remove(PAID);
         updateStatus(world, flight, "placing", false);
         return true;
     }
@@ -393,6 +435,7 @@ public final class TierSchematicBelts {
     }
 
     private static boolean fail(Level world, LaunchedItem.ForBelt flight, boolean wrote) {
+        if (flight.data.getBoolean(DETACHED)) return true;
         flight.data.putBoolean(RECOVERING, true);
         if (wrote) flight.data.putBoolean(ROLLBACK, true);
         updateStatus(world, flight, "schematicErrored", true);
@@ -400,7 +443,7 @@ public final class TierSchematicBelts {
     }
 
     /** Restore only positions owned by this attempt, without breaking adjacent belts. */
-    private static boolean rollback(Level world, List<BlockPos> positions, ListTag segments) {
+    private static boolean rollback(Level world, List<BlockPos> positions, ListTag segments, Runnable dirty) {
         for (int i = 0; i < positions.size(); i++) {
             CompoundTag entry = segments.getCompound(i);
             if (!entry.getBoolean("Written")) continue;
@@ -413,29 +456,25 @@ public final class TierSchematicBelts {
                 if (!world.setBlock(at, original, STAGE_FLAGS) || world.getBlockState(at) != original) return false;
             }
             entry.remove("Written");
+            dirty.run();
         }
         return true;
     }
 
-    private static boolean refund(Level world, LaunchedItem.ForBelt flight) {
+    private static void markDirty(Level world, LaunchedItem.ForBelt flight) {
+        SchematicannonBlockEntity owner = cannon(world, flight);
+        if (owner != null) owner.setChanged();
+        else if (flight.data.getBoolean(DETACHED) && world instanceof ServerLevel server)
+            TierSchematicEscrowData.get(server).setDirty();
+    }
+
+    private static boolean refund(ServerLevel world, LaunchedItem.ForBelt flight) {
         BlockPos origin = origin(flight);
-        // Missing escrow (e.g. an old development flight) is not permission to
-        // synthesize items. Keep it recoverable instead of silently deleting it.
-        if (origin == null || !world.isLoaded(origin) || !flight.data.contains(PAID, Tag.TAG_LIST))
-            return false;
-        ListTag receipts = flight.data.getList(PAID, Tag.TAG_COMPOUND);
-        while (!receipts.isEmpty()) {
-            ItemStack stack = TierSchematicRecovery.read(world, receipts.getCompound(0));
-            if (stack.isEmpty()) return false;
-            ItemEntity item = new ItemEntity(world, origin.getX() + .5, origin.getY() + 1.1,
-                    origin.getZ() + .5, stack);
-            item.setDefaultPickUpDelay();
-            if (!world.addFreshEntity(item)) return false;
-            receipts.remove(0);
-            SchematicannonBlockEntity cannon = cannon(world, flight);
-            if (cannon != null) cannon.setChanged();
-        }
-        updateStatus(world, flight, "schematicErrored", true);
-        return true;
+        // Missing escrow is not permission to synthesize items.
+        if (origin == null || !flight.data.contains(PAID, Tag.TAG_LIST)) return false;
+        boolean complete = TierSchematicEscrow.deliver(world, origin,
+                flight.data.getList(PAID, Tag.TAG_COMPOUND), () -> markDirty(world, flight));
+        if (complete) updateStatus(world, flight, "schematicErrored", true);
+        return complete || flight.data.getBoolean(DETACHED);
     }
 }

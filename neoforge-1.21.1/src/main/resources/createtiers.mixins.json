@@ -17,6 +17,7 @@
     "TierMaterialChecklistOutputMixin",
     "TierMaterialChecklistInventoryMixin",
     "TierSchematicCannonMixin",
+    "TierSchematicCannonRemovalMixin",
     "TierSchematicBeltFlightMixin",
     "TierSchematicSafeDataMixin",
     "ArmBlockEntityMixin",

@@ -8,6 +8,7 @@ import com.createtiers.foundation.item.TierUpgradeItemData;
 import com.createtiers.foundation.utility.BeltPulleySourcePolicy;
 import com.createtiers.foundation.utility.TierSchematicBelts;
 import com.createtiers.foundation.utility.TierMaterialAllocation;
+import com.createtiers.foundation.utility.TierSchematicEscrowData;
 import com.simibubi.create.api.schematic.requirement.SchematicRequirementRegistries;
 import com.simibubi.create.content.schematics.requirement.ItemRequirement;
 import com.simibubi.create.content.schematics.cannon.MaterialChecklist;
@@ -49,7 +50,7 @@ final class SchematicCannonGameTestSupport {
     private final ItemStack plain = AllBlocks.SHAFT.asStack();
     private final ItemStack connector = AllItems.BELT_CONNECTOR.asStack();
     private final ItemStack gearbox;
-    private final SchematicannonBlockEntity cannon;
+    private SchematicannonBlockEntity cannon;
     private final ChestBlockEntity chest;
     private final ChestBlockEntity other;
 
@@ -145,8 +146,89 @@ final class SchematicCannonGameTestSupport {
         // in opposite orders to the schematic printer and cannon.
         SchematicRequirementRegistries.BLOCKS.registerProvider(block ->
                 block == Blocks.CUT_RED_SANDSTONE ? (state, be) -> addonCosts(false)
-                        : block == Blocks.CHISELED_RED_SANDSTONE ? (state, be) -> addonCosts(true) : null);
-        startAddonOrder(false);
+                        : block == Blocks.CHISELED_RED_SANDSTONE ? (state, be) -> addonCosts(true)
+                        : block == Blocks.SMOOTH_SANDSTONE ? (state, be) -> stressCosts() : null);
+        startStressPayment();
+    }
+
+    private static ItemStack nearlyWorn() {
+        ItemStack stack = tool(0);
+        stack.setDamageValue(stack.getMaxDamage() - 1);
+        return stack;
+    }
+
+    private static ItemRequirement stressCosts() {
+        return new ItemRequirement(java.util.List.of(
+                new ItemRequirement.StackRequirement(counted(nearlyWorn(), 17), ItemRequirement.ItemUseType.CONSUME),
+                new ItemRequirement.StackRequirement(counted(nearlyWorn(), 34), ItemRequirement.ItemUseType.DAMAGE)));
+    }
+
+    private void verifyGroupedWork() {
+        var demands = TierMaterialAllocation.demands(stressCosts().getRequiredItems());
+        var stock = java.util.stream.IntStream.range(0, 32).mapToObj(i -> nearlyWorn()).toList();
+        var plan = TierMaterialAllocation.allocate(demands, stock);
+        require(plan.supported() && !plan.complete(demands) && plan.total() == 49
+                        && plan.groups() == 1 && plan.explored() <= 65 && plan.work() < 100_000,
+                "32 identical nearly worn tools must not enumerate physical-slot permutations: " + plan);
+        var hugeDemands = java.util.Collections.nCopies(1600, demands.get(0));
+        var hugeStock = java.util.Collections.nCopies(1600, nearlyWorn());
+        var unsupported = TierMaterialAllocation.allocate(hugeDemands, hugeStock);
+        require(!unsupported.supported() && !unsupported.complete(hugeDemands)
+                        && unsupported.total() == 0 && unsupported.assigned().length == 0,
+                "An exhausted work budget advertised an unverified payment");
+    }
+
+    private void startStressPayment() {
+        verifyGroupedWork();
+        chest.clearContent();
+        other.clearContent();
+        for (int i = 0; i < chest.getContainerSize(); i++) chest.setItem(i, nearlyWorn());
+        for (int i = 0; i < 32 - chest.getContainerSize(); i++) other.setItem(i, nearlyWorn());
+        BlockPos source = at(1, 1, 3), target = at(2, 1, 3);
+        helper.getLevel().setBlock(source, Blocks.SMOOTH_SANDSTONE.defaultBlockState(), 3);
+        deploy(source, new Vec3i(1, 1, 1), target, () -> {
+            var materials = ((TierMaterialChecklistAccess) cannon.checklist).createtiers$materials();
+            var rows = materials.rows();
+            require(rows.size() == 2 && rows.stream().mapToInt(r -> r.available()).sum() == 49,
+                    "Stress checklist did not compute the bounded exact partial allocation");
+            require(ClipboardEntry.readAll(cannon.checklist.createWrittenClipboard()).stream()
+                            .flatMap(java.util.Collection::stream).anyMatch(entry -> !entry.checked),
+                    "Stress clipboard falsely reported all mixed costs paid");
+            require(SchematicCannonPlatform.bookData(cannon.checklist.createWrittenBook(), helper.getLevel())
+                            .contains("createtiers.schematic.material.uses"),
+                    "Stress material book omitted durability");
+            cannon.state = SchematicannonBlockEntity.State.RUNNING;
+            await(() -> cannon.state == SchematicannonBlockEntity.State.PAUSED && cannon.missingItem != null,
+                    100, "bounded insufficient 32-tool cannon payment", () -> {
+                        require(helper.getLevel().isEmptyBlock(target) && countNearlyWorn() == 32,
+                                "Insufficient mixed stress payment mutated stock or target");
+                        int next = 32 - chest.getContainerSize();
+                        other.setItem(next, nearlyWorn());
+                        other.setItem(next + 1, nearlyWorn());
+                        cannon.updateChecklist();
+                        require(materials.rows().stream().allMatch(r -> r.missing() == 0),
+                                "Stress checklist rejected the now-sufficient 34-tool stock");
+                        await(this::finished, 140, "bounded sufficient 34-tool cannon payment", () -> {
+                            require(helper.getLevel().getBlockState(target).is(Blocks.SMOOTH_SANDSTONE)
+                                            && countNearlyWorn() == 0,
+                                    "Stress payment failed to consume or wear the correct tools");
+                            chest.clearContent();
+                            other.clearContent();
+                            helper.getLevel().setBlock(source, Blocks.AIR.defaultBlockState(), 3);
+                            helper.getLevel().setBlock(target, Blocks.AIR.defaultBlockState(), 3);
+                            startAddonOrder(false);
+                        });
+                    });
+        });
+    }
+
+    private int countNearlyWorn() {
+        int total = 0;
+        ItemStack expected = nearlyWorn();
+        for (ChestBlockEntity inv : new ChestBlockEntity[]{chest, other})
+            for (int i = 0; i < inv.getContainerSize(); i++)
+                if (ItemStack.matches(expected, inv.getItem(i))) total++;
+        return total;
     }
 
     private void startAddonOrder(boolean reverse) {
@@ -233,11 +315,116 @@ final class SchematicCannonGameTestSupport {
                                     assertRefunds();
                                     helper.runAfterDelay(3, () -> {
                                         assertRefunds();
-                                        GameTestSupport.succeed(helper, "schematic-attached-tier-payment-and-safe-data");
+                                        startRemovedCannonBelt(source, false);
                                     });
                                 });
                     });
         });
+    }
+
+    private boolean isBeltReceipt(ItemStack stack) {
+        return sameMaterial(first, stack) || sameMaterial(second, stack)
+                || sameMaterial(intrinsic, stack) || sameMaterial(connector, stack);
+    }
+
+    private void clearRecoveryDrops(BlockPos pos) {
+        helper.getLevel().getEntitiesOfClass(ItemEntity.class, new AABB(pos).inflate(4)).stream()
+                .filter(e -> isBeltReceipt(e.getItem()) || ItemStack.matches(tool(4), e.getItem()))
+                .forEach(ItemEntity::discard);
+    }
+
+    private void recreateCannon(BlockPos pos) {
+        helper.getLevel().setBlock(pos, AllBlocks.SCHEMATICANNON.getDefaultState(), 3);
+        cannon = (SchematicannonBlockEntity) helper.getLevel().getBlockEntity(pos);
+        cannon.inventory.setStackInSlot(4, new ItemStack(Items.GUNPOWDER, 16));
+        cannon.replaceMode = 2;
+        cannon.skipMissing = false;
+        cannon.findInventories();
+        require(cannon.attachedInventories.size() == 2, "Replacement cannon lost its survival inventories");
+    }
+
+    /** Test both a pending unloaded flight and a flight whose refund is already refused. */
+    private void startRemovedCannonBelt(BlockPos source, boolean recovering) {
+        var level = helper.getLevel();
+        BlockPos cannonPos = cannon.getBlockPos();
+        clearRecoveryDrops(cannonPos);
+        chest.clearContent();
+        other.clearContent();
+        chest.setItem(0, counted(first, 2));
+        chest.setItem(1, second.copy());
+        chest.setItem(2, intrinsic.copy());
+        chest.setItem(3, connector.copy());
+        BlockPos target = at(1, 1, 6);
+        level.setBlock(target.east(2), Blocks.AIR.defaultBlockState(), 3);
+        deploy(source, new Vec3i(5, 1, 1), target, () -> {
+            cannon.state = SchematicannonBlockEntity.State.RUNNING;
+            await(() -> cannon.flyingBlocks.stream().anyMatch(LaunchedItem.ForBelt.class::isInstance),
+                    120, "paid belt before cannon removal", () -> {
+                        require(count(first) == 0 && count(second) == 0 && count(intrinsic) == 0
+                                        && count(connector) == 0,
+                                "Removal fixture did not collect its full payment");
+                        LaunchedItem flight = SchematicCannonPlatform.roundTrip(cannon.flyingBlocks.get(0), level);
+                        cannon.flyingBlocks.set(0, flight);
+                        flight.ticksRemaining = 0;
+                        try (var gate = SchematicCannonPlatform.denyRecoverySpawns(level, cannonPos,
+                                s -> isBeltReceipt(s) || ItemStack.matches(tool(4), s))) {
+                            if (recovering) {
+                                level.setBlock(target.east(2), Blocks.BEDROCK.defaultBlockState(), 3);
+                                require(!flight.update(level) && gate.attempts() > 0,
+                                        "Expected an actual denied refund before cannon replacement");
+                                // Replacement rather than a player break exercises the same lifecycle hook.
+                                require(level.setBlock(cannonPos, Blocks.STONE.defaultBlockState(), 3),
+                                        "Failed to replace the cannon");
+                            } else {
+                                flight.target = flight.target.offset(16000, 0, 16000);
+                                require(!level.isLoaded(flight.target) && !flight.update(level),
+                                        "Expected a pending unloaded paid flight");
+                                SchematicCannonPlatform.verifyBlockedRollback(helper, cannon);
+                                require(level.destroyBlock(cannonPos, true), "Failed to break the cannon");
+                            }
+                            require(TierSchematicEscrowData.get(level).pendingAt(cannonPos) == (recovering ? 1 : 2),
+                                    "Cannon removal did not transfer all escrow to its dimension");
+                            SchematicCannonPlatform.reloadRecovery(level);
+                            TierSchematicEscrowData.tick(level);
+                            require(gate.attempts() > 0
+                                            && TierSchematicEscrowData.get(level).pendingAt(cannonPos) == (recovering ? 1 : 2),
+                                    "Denied item spawns or serialization lost detached receipts");
+                            require(level.getEntitiesOfClass(ItemEntity.class, new AABB(cannonPos).inflate(4)).stream()
+                                            .noneMatch(e -> isBeltReceipt(e.getItem()) || ItemStack.matches(tool(4), e.getItem())),
+                                    "Denied recovery incorrectly delivered an item");
+                            // A new owner at the same position must not acquire or
+                            // change the old flight's status when recovery resumes.
+                            recreateCannon(cannonPos);
+                            String status = cannon.statusMsg;
+                            gate.close();
+                            TierSchematicEscrowData.tick(level);
+                            require(TierSchematicEscrowData.get(level).pendingAt(cannonPos) == 0,
+                                    "Detached receipt queue did not resume after the spawn denial ended");
+                            require(status.equals(cannon.statusMsg), "Old escrow changed the replacement cannon");
+                            assertRefunds();
+                            require(rollbackToolDrops(cannonPos) == (recovering ? 0 : 1),
+                                    "Rollback escrow did not return exactly one original undamaged tool");
+                            SchematicCannonPlatform.reloadRecovery(level);
+                            TierSchematicEscrowData.tick(level);
+                            assertRefunds();
+                            require(rollbackToolDrops(cannonPos) == (recovering ? 0 : 1)
+                                            && TierSchematicEscrowData.get(level).pendingAt(cannonPos) == 0,
+                                    "Save/reload replayed an already delivered receipt");
+                            for (int i = 0; i < 5; i++)
+                                require(recovering && i == 2
+                                                ? level.getBlockState(target.east(i)).is(Blocks.BEDROCK)
+                                                : level.isEmptyBlock(target.east(i)),
+                                        "Detached flight placed or modified a destination");
+                        }
+                        if (recovering) GameTestSupport.succeed(helper, "schematic-attached-tier-payment-and-safe-data");
+                        else startRemovedCannonBelt(source, true);
+                    });
+        });
+    }
+
+    private long rollbackToolDrops(BlockPos pos) {
+        return helper.getLevel().getEntitiesOfClass(ItemEntity.class, new AABB(pos).inflate(4)).stream()
+                .filter(e -> ItemStack.matches(tool(4), e.getItem())).count();
     }
 
     private void assertRefunds() {
