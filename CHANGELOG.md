@@ -7,6 +7,8 @@
 - Preserve the original mod-loading error when Create registrations are incomplete; retry dynamic models when registration becomes available (#4).
 - Restore Create's signed gearbox output directions on both loaders. Existing contraptions relying on the incorrect signs may require adjustment (#7).
 - Restore and validate the Forge production mixin reference map for both block-drop overloads (#9).
+- Include the MIT license text in source and packaged JARs, matching the declared mod license.
+- Align build dependencies and their companions with stable Create 6.0.8 on Forge 1.20.1 and 6.0.10 on NeoForge 1.21.1; retain the released 6.0.10 graphical regression controls.
 
 ## 0.3.0
 

@@ -80,3 +80,7 @@ Create Tiers is intended to be progression-friendly without forcing a specific p
 ## Credits
 
 Thanks to [@MoonScenty](https://github.com/MoonScenty) for creating [CreateTiersEngineCompat](https://github.com/MoonScenty/CreateTiersEngineCompat), sharing the tiered-shaft belt/Steam-Engine compatibility work, and permitting that work to be integrated or adapted into Create Tiers. The final implementation in Create Tiers is native and independently maintained.
+
+## License
+
+Create Tiers is released under the [MIT License](https://opensource.org/license/mit/).
