@@ -170,3 +170,27 @@ Runtime GameTests cover both registered-upgraded vanilla shafts and intrinsic ti
 - BeltSlicer shortening must preserve endpoint tier/source provenance and refund the exact source shaft.
 
 These scenarios run on Forge 1.20.1 and NeoForge 1.21.1 and are part of the required exact-head runtime evidence.
+
+## Central Jenkins migration
+
+The reviewed canonical main job is `UpperMoon0-main/Create-Tiers/main`.
+Owner PR verification is `UpperMoon0-main/Create-Tiers-owner-pr`, provisioned
+from the central NsTut-CICD project contract. GitHub receives
+`jenkins/create-tiers/pr-<number>` only for the exact currently admitted owner
+PR revision; main retains `jenkins/create-tiers`. External fork PRs cannot run
+on private general workers; import reviewed changes into a trusted branch and
+verify that replacement PR's own revision. Never treat the original fork as
+passing.
+
+Both central jobs run the exact-source Python harness, both JVM/build targets,
+both GameTest receipts with reviewed scenario lists, Forge production refmap
+and stripped-candidate controls, and native NeoForge client regression. Main
+packages the same verified production bytes in `release-output` with checksums
+and source/control/build provenance. The protected central broker independently
+verifies the immutable archive and signed main version increase. Build jobs
+do not publish to CurseForge or GitHub.
+
+This migration is staged: keep the existing Actions workflows and publishing
+until the new owner PR and canonical main jobs pass, the protected publisher
+dry-run verifies the exact contract, and the single-publisher cutover is
+approved. No version bump or historical release replay is part of this change.
