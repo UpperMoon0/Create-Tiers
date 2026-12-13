@@ -1,6 +1,7 @@
 package ctacceptance.forgeobserver;
 
 import com.google.gson.Gson;
+import ctacceptance.observer.PartialOrientationChecks;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.core.BlockPos;
@@ -124,6 +125,8 @@ public final class ForgeProductionObserver {
         if (mc.level == null || mc.player == null || mc.screen != null || mc.getOverlay() != null) return;
         try {
             Map<String, Object> result = checks.join();
+            PartialOrientationChecks.verify();
+            publish("partial-orientation.txt", "actual upstream helper: source Y aligns to positive X/Y/Z; center 0.5/0.5/0.5 preserved");
             publish("survival-drop.json", new Gson().toJson(result));
             System.out.println("CT_FORGE_PRODUCTION_SURVIVAL_PASS");
             finished = true;

@@ -119,10 +119,20 @@ pack smoke acceptance is claimed for this candidate.
 
 ### Coverage boundaries
 
-The healthy observer checks baked-model availability, tier/addon tint callbacks and
-completed reloads. Focused JVM tests check all-axis orientation and directional
-math, metadata inheritance, model material roles and pack ordering. These checks
-do not certify pixel-perfect animation or a complete FTB/ATM/Craftoria profile.
+The healthy NeoForge observer checks baked-model availability, tier/addon tint
+callbacks and completed reloads. Both real client observers also check the actual
+upstream partial transform against positive X/Y/Z axes and a fixed block center.
+These transform checks require Flywheel's client Mixins on `PoseStack`; ordinary
+JUnit does not apply those Mixins. Forge writes `partial-orientation.txt` before
+survival success, and NeoForge writes `partial-orientation-after-reload-0/1/2.txt`
+before each model/reload success observation. The helper is acceptance-only and
+is included in both probe JARs, outside the production artifacts.
+
+Focused JVM tests check directional math, metadata inheritance, model material
+roles and pack ordering. NeoForge model tests initialize their own compatibility
+factory and tier fixture, then clear the tier registry and partial-model map, so
+execution order cannot supply missing test state. These checks do not certify
+pixel-perfect animation or a complete FTB/ATM/Craftoria profile.
 Production Forge boot/join/survival drops and the seven schematic, transformed-drop,
 alias and belt-editing cases are required parts of the current central contract.
 
@@ -272,9 +282,12 @@ The exact candidate then joins a disposable integrated **survival** world.
 A separately packaged observer registers one ordinary shaft upgrade through the
 public startup API. It places that upgraded item using the real server-player
 interaction, checks the simple production drop overload, mines the block through
-`ServerPlayerGameMode.destroyBlock`, requires exactly one shaft item with the
-same attached tier, and places the dropped item again. A nonblank world screenshot,
-all seven raw assertions, exact input hashes and a clean candidate exit are required.
+`ServerPlayerGameMode.destroyBlock`, and requires exactly one shaft item with the
+same attached tier. It picks up that original entity through the real player's
+inventory, verifies the complete item data, and places the recovered stack.
+Placement must consume it with no shaft left in the inventory or as a world drop.
+A nonblank world screenshot, all seven raw assertions, exact input hashes and a
+clean candidate exit are required.
 The observer itself is reobfuscated, has no dependency on compiled product classes,
 and is written under `build/forge-acceptance`; it is never a release JAR.
 

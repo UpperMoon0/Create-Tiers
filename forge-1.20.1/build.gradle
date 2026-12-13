@@ -242,6 +242,7 @@ tasks.matching { it.name == 'runGameTestServer' }.configureEach {
 // Production Forge acceptance must use a reobfuscated probe as well as the
 // reobfuscated mod. Test probes stay outside build/libs and the release bundle.
 def forgeAcceptance = sourceSets.create('forgeAcceptance')
+forgeAcceptance.java.srcDir '../common/src/clientAcceptance/java'
 forgeAcceptance.compileClasspath += sourceSets.main.compileClasspath
 tasks.named(forgeAcceptance.compileJavaTaskName, JavaCompile).configure {
     options.compilerArgs += ['-proc:none']

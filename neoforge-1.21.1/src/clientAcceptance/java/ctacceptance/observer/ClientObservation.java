@@ -116,6 +116,9 @@ public final class ClientObservation {
         // handlers on initial join and after each completed real resource reload.
         validateModels(mc);
         validateAddonItemColors(mc);
+        PartialOrientationChecks.verify();
+        publish("partial-orientation-after-reload-" + reloads + ".txt",
+                "actual upstream helper: source Y aligns to positive X/Y/Z; center 0.5/0.5/0.5 preserved");
         publish("models-after-reload-" + reloads + ".txt",
                 "world joined; " + samples.size() + " placed block families and item models/tints valid");
         if (reloads == 2) {

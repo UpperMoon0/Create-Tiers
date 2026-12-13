@@ -264,6 +264,7 @@ tasks.matching { it.name == 'runGameTestServer' }.configureEach {
 // Isolated native client acceptance fixtures; these are never on the main
 // runtime classpath or under build/libs (release artifact selection).
 def clientAcceptance = sourceSets.create('clientAcceptance')
+clientAcceptance.java.srcDir '../common/src/clientAcceptance/java'
 clientAcceptance.compileClasspath += sourceSets.main.compileClasspath
 tasks.named(clientAcceptance.compileJavaTaskName, JavaCompile).configure {
     options.compilerArgs += ['-proc:none']
