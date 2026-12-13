@@ -38,7 +38,7 @@ timestamps {
                         if (!(env.CONTROL_SHA ==~ /[a-f0-9]{40}/)) { error('Missing exact central control') }
                         def resourceRoot = 'jenkins/minecraft-mods/create-tiers/'
                         for (file in ['verify_create_tiers.py','scenarios.py','verify_forge_artifact.py',
-                                      'client_acceptance.py','capture_x11.py','create_tiers_bundle.py']) {
+                                      'client_acceptance.py','forge_production_acceptance.py','capture_x11.py','create_tiers_bundle.py']) {
                             writeFile file: env.CI_CONTRACT + '/' + file,
                                 text: readFile(resourceRoot + file)
                         }

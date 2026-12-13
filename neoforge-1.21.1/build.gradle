@@ -184,6 +184,10 @@ neoForge {
 configurations {
     runtimeClasspath.extendsFrom localRuntime
     testImplementation.extendsFrom testLocal
+    // Tests compile against main classes whose signatures expose compile-only
+    // APIs (for example Flywheel PartialModel). Runtime dependencies still own
+    // the actual implementation used when those tests execute.
+    testCompileOnly.extendsFrom compileOnly
 }
 
 dependencies {

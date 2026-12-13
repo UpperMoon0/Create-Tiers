@@ -20,6 +20,9 @@ class ForgeArtifactTest(unittest.TestCase):
         }
         self.mappings = {
             verifier.MIXIN: drop_mappings,
+            verifier.BELT_MIXIN: {
+                verifier.INVENTORY_SELECTOR: f"L{verifier.INVENTORY};m_150079_{verifier.INVENTORY_DESCRIPTOR}"
+            },
             verifier.MODEL_MIXIN: {
                 "reload": f"L{verifier.MODEL_MANAGER};m_300_{verifier.RELOAD_DESCRIPTOR}"
             },
@@ -33,12 +36,13 @@ class ForgeArtifactTest(unittest.TestCase):
             verifier.CONFIG: json.dumps({
                 "refmap": verifier.REFMAP,
                 "package": "com.createtiers.mixin",
-                "mixins": ["TierUpgradeBlockDropsMixin"],
+                "mixins": ["TierUpgradeBlockDropsMixin", "BeltSlicerMixin"],
                 "client": ["ModelManagerMixin"],
             }),
             verifier.REFMAP: json.dumps(self.refmap),
             verifier.MIXIN + ".class": b"class",
             verifier.MODEL_MIXIN + ".class": b"class",
+            verifier.BELT_MIXIN + ".class": b"class",
         }
 
     def make(self, entries=None, duplicate=None):
@@ -66,6 +70,7 @@ class ForgeArtifactTest(unittest.TestCase):
             (verifier.BLOCK, [(f"getDrops {desc}", f"m_{100+i}_")
                               for i, desc in enumerate(verifier.DROP_DESCRIPTORS)]),
             (verifier.MODEL_MANAGER, [(f"reload {verifier.RELOAD_DESCRIPTOR}", "m_300_")]),
+            (verifier.INVENTORY, [(f"placeItemBackInInventory {verifier.INVENTORY_DESCRIPTOR}", "m_150079_")]),
         ):
             content += f"{owner} {owner}\n"
             for selector, member in methods:
@@ -139,6 +144,55 @@ class ForgeArtifactTest(unittest.TestCase):
         del entries[verifier.MIXIN + ".class"]
         self.make(entries)
         self.reject("TierUpgradeBlockDropsMixin.class")
+
+    def test_belt_inventory_selector_is_required_in_both_namespaces(self):
+        original = copy.deepcopy(self.refmap)
+        for target in ("mappings", "searge"):
+            self.refmap = copy.deepcopy(original)
+            mappings = self.refmap["mappings"] if target == "mappings" else self.refmap["data"]["searge"]
+            del mappings[verifier.BELT_MIXIN][verifier.INVENTORY_SELECTOR]
+            self.make()
+            self.reject("unusable SRG mapping")
+
+    def test_belt_inventory_selector_rejects_named_or_wrong_descriptor(self):
+        original = copy.deepcopy(self.refmap)
+        for invalid in (verifier.INVENTORY_SELECTOR,
+                        "L" + verifier.INVENTORY + ";m_150079_(Lnet/minecraft/world/item/ItemStack;Z)V"):
+            self.refmap = copy.deepcopy(original)
+            self.refmap["mappings"][verifier.BELT_MIXIN][verifier.INVENTORY_SELECTOR] = invalid
+            self.make()
+            self.reject("unusable SRG mapping")
+
+    def test_belt_inventory_namespaces_and_generated_member_must_agree(self):
+        self.refmap["data"]["searge"][verifier.BELT_MIXIN][verifier.INVENTORY_SELECTOR] = (
+            "L" + verifier.INVENTORY + ";m_999_" + verifier.INVENTORY_DESCRIPTOR)
+        self.make()
+        self.reject("namespace disagree on Inventory")
+        self.refmap["mappings"][verifier.BELT_MIXIN][verifier.INVENTORY_SELECTOR] = (
+            self.refmap["data"]["searge"][verifier.BELT_MIXIN][verifier.INVENTORY_SELECTOR])
+        self.make()
+        with self.assertRaisesRegex(ValueError, "differs from generated mapping"):
+            verifier.verify(self.path, self.write_mappings())
+
+    def test_belt_inventory_generated_mapping_cannot_be_missing(self):
+        self.make()
+        mapping = self.write_mappings()
+        mapping.write_text("\n".join(line for line in mapping.read_text().splitlines()
+                                     if "placeItemBackInInventory" not in line))
+        with self.assertRaisesRegex(ValueError, "ForgeGradle mappings lack"):
+            verifier.verify(self.path, mapping)
+
+    def test_belt_mixin_class_and_configuration_are_required(self):
+        entries = self.entries()
+        del entries[verifier.BELT_MIXIN + ".class"]
+        self.make(entries)
+        self.reject("BeltSlicerMixin.class")
+        entries = self.entries()
+        config = json.loads(entries[verifier.CONFIG])
+        config["mixins"].remove("BeltSlicerMixin")
+        entries[verifier.CONFIG] = json.dumps(config)
+        self.make(entries)
+        self.reject("BeltSlicerMixin missing")
 
 
 if __name__ == "__main__":

@@ -3,7 +3,7 @@ package com.createtiers.foundation.item;
 import com.createtiers.api.ITieredBlockEntity;
 import com.createtiers.api.Tier;
 import com.createtiers.api.TierRegistry;
-import com.createtiers.api.TierUpgradeRegistry;
+import com.createtiers.foundation.utility.AttachedTierAuthorization;
 import com.createtiers.api.TieredNativeKineticBlock;
 import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
 import com.simibubi.create.content.kinetics.gauge.GaugeBlock;
@@ -32,7 +32,7 @@ public final class TierUpgradeItemData {
         if (tierId == null) {
             throw new IllegalArgumentException("Cannot create an item with an unregistered Create Tiers tier");
         }
-        if (!TierUpgradeRegistry.isRegistered(itemId, tierId)) {
+        if (!AttachedTierAuthorization.isRegisteredForItem(stack.getItem(), tierId)) {
             throw new IllegalArgumentException(
                     "Tier upgrade is not registered for item '" + itemId + "' and tier '" + tierId + "'");
         }
@@ -53,7 +53,7 @@ public final class TierUpgradeItemData {
             throw new IllegalArgumentException("Cannot put an unregistered Create Tiers tier on an item");
         }
         ResourceLocation itemId = BuiltInRegistries.ITEM.getKey(stack.getItem());
-        if (!TierUpgradeRegistry.isRegistered(itemId, id)) {
+        if (!AttachedTierAuthorization.isRegisteredForItem(stack.getItem(), id)) {
             throw new IllegalArgumentException(
                     "Tier upgrade is not registered for item '" + itemId + "' and tier '" + id + "'");
         }
@@ -74,7 +74,7 @@ public final class TierUpgradeItemData {
             return null;
         }
         ResourceLocation itemId = BuiltInRegistries.ITEM.getKey(stack.getItem());
-        return TierUpgradeRegistry.isRegistered(itemId, id) ? TierRegistry.get(id) : null;
+        return AttachedTierAuthorization.isRegisteredForItem(stack.getItem(), id) ? TierRegistry.get(id) : null;
     }
 
     private static BlockEntityType<?> requireKineticType(ItemStack stack) {

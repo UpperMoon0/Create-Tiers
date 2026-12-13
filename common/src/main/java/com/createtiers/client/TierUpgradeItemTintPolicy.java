@@ -1,5 +1,6 @@
 package com.createtiers.client;
 
+import com.createtiers.api.Tier;
 import com.simibubi.create.content.kinetics.chainDrive.ChainDriveBlock;
 import com.simibubi.create.content.kinetics.gearbox.GearboxBlock;
 import com.simibubi.create.content.kinetics.simpleRelays.ICogWheel;
@@ -19,6 +20,10 @@ import net.minecraft.world.level.block.Block;
  * separation instead of recoloring their casing.</p>
  */
 public final class TierUpgradeItemTintPolicy {
+
+    /** Private channels added only by our baked-model wrapper; addon channels remain untouched. */
+    public static final int SHAFT_TINT = 0x43540000;
+    public static final int COGWHEEL_TINT = 0x43540001;
 
     public enum Mode {
         FULL,
@@ -47,12 +52,12 @@ public final class TierUpgradeItemTintPolicy {
     /**
      * Resolve the tint channel for an otherwise-untinted quad.
      *
-     * <p>Channel 0 is the tier mechanical/shaft color and channel 1 is the
-     * cogwheel color. A negative result preserves the original quad unchanged.</p>
+     * <p>The reserved channels select tier mechanical/shaft and cogwheel color.
+     * Existing addon tint indices are never converted to these channels. A negative result preserves the original quad unchanged.</p>
      */
     public static int tintIndex(Mode mode, ResourceLocation sprite) {
         if (mode == Mode.FULL) {
-            return 0;
+            return SHAFT_TINT;
         }
 
         String namespace = sprite.getNamespace();
@@ -62,11 +67,23 @@ public final class TierUpgradeItemTintPolicy {
         }
 
         if (isShaftTexture(path)) {
-            return 0;
+            return SHAFT_TINT;
         }
         if (mode == Mode.COGWHEEL && isCogwheelTexture(path)) {
-            return 1;
+            return COGWHEEL_TINT;
         }
+        return -1;
+    }
+
+    public static boolean isTierTint(int tintIndex) {
+        return tintIndex == SHAFT_TINT || tintIndex == COGWHEEL_TINT;
+    }
+
+    /** Only the model wrapper's reserved channels belong to Create Tiers. */
+    public static int color(Tier tier, int tintIndex) {
+        if (tier == null) return -1;
+        if (tintIndex == SHAFT_TINT) return tier.getShaftColor();
+        if (tintIndex == COGWHEEL_TINT) return tier.getCogwheelColor();
         return -1;
     }
 

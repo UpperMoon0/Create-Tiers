@@ -53,7 +53,7 @@ public class DataEventHandler {
                         (string) -> dynamicServerPack,
                         packInfo,
                         PackType.SERVER_DATA,
-                        Pack.Position.TOP,
+                        Pack.Position.BOTTOM,
                         true, // Fixed position
                         PackSource.BUILT_IN
                 );

@@ -11,6 +11,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import net.minecraft.Util;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.item.Items;
@@ -195,39 +196,39 @@ public class TieredModelGenerator {
         String tierName = tier.getName();
         String displayName = tier.getDisplayName();
 
-        DynamicResourcePack.addTranslation("en_us", "block.createtiers.shaft_" + tierName, displayName + " Shaft");
-        DynamicResourcePack.addTranslation("en_us", "block.createtiers.powered_shaft_" + tierName, displayName + " Powered Shaft");
-        DynamicResourcePack.addTranslation("en_us", "block.createtiers.cogwheel_" + tierName, displayName + " Cogwheel");
-        DynamicResourcePack.addTranslation("en_us", "block.createtiers.large_cogwheel_" + tierName, "Large " + displayName + " Cogwheel");
-        DynamicResourcePack.addTranslation("en_us", "block.createtiers.gearbox_" + tierName, displayName + " Gearbox");
-        DynamicResourcePack.addTranslation("en_us", "item.createtiers.vertical_gearbox_" + tierName,
+        DynamicResourcePack.addTranslation("en_us", Util.makeDescriptionId("block", Compat.rl(CreateTiers.MOD_ID, "shaft_" + tierName)), displayName + " Shaft");
+        DynamicResourcePack.addTranslation("en_us", Util.makeDescriptionId("block", Compat.rl(CreateTiers.MOD_ID, "powered_shaft_" + tierName)), displayName + " Powered Shaft");
+        DynamicResourcePack.addTranslation("en_us", Util.makeDescriptionId("block", Compat.rl(CreateTiers.MOD_ID, "cogwheel_" + tierName)), displayName + " Cogwheel");
+        DynamicResourcePack.addTranslation("en_us", Util.makeDescriptionId("block", Compat.rl(CreateTiers.MOD_ID, "large_cogwheel_" + tierName)), "Large " + displayName + " Cogwheel");
+        DynamicResourcePack.addTranslation("en_us", Util.makeDescriptionId("block", Compat.rl(CreateTiers.MOD_ID, "gearbox_" + tierName)), displayName + " Gearbox");
+        DynamicResourcePack.addTranslation("en_us", Util.makeDescriptionId("item", Compat.rl(CreateTiers.MOD_ID, "vertical_gearbox_" + tierName)),
                 "Vertical " + displayName + " Gearbox");
-        DynamicResourcePack.addTranslation("en_us", "block.createtiers.clutch_" + tierName,
+        DynamicResourcePack.addTranslation("en_us", Util.makeDescriptionId("block", Compat.rl(CreateTiers.MOD_ID, "clutch_" + tierName)),
                 displayName + " Clutch");
-        DynamicResourcePack.addTranslation("en_us", "block.createtiers.gearshift_" + tierName,
+        DynamicResourcePack.addTranslation("en_us", Util.makeDescriptionId("block", Compat.rl(CreateTiers.MOD_ID, "gearshift_" + tierName)),
                 displayName + " Gearshift");
-        DynamicResourcePack.addTranslation("en_us", "block.createtiers.encased_chain_drive_" + tierName,
+        DynamicResourcePack.addTranslation("en_us", Util.makeDescriptionId("block", Compat.rl(CreateTiers.MOD_ID, "encased_chain_drive_" + tierName)),
                 displayName + " Encased Chain Drive");
-        DynamicResourcePack.addTranslation("en_us", "block.createtiers.adjustable_chain_gearshift_" + tierName,
+        DynamicResourcePack.addTranslation("en_us", Util.makeDescriptionId("block", Compat.rl(CreateTiers.MOD_ID, "adjustable_chain_gearshift_" + tierName)),
                 displayName + " Adjustable Chain Gearshift");
-        DynamicResourcePack.addTranslation("en_us", "block.createtiers.rotation_speed_controller_" + tierName,
+        DynamicResourcePack.addTranslation("en_us", Util.makeDescriptionId("block", Compat.rl(CreateTiers.MOD_ID, "rotation_speed_controller_" + tierName)),
                 displayName + " Rotation Speed Controller");
-        DynamicResourcePack.addTranslation("en_us", "block.createtiers.metal_girder_encased_shaft_" + tierName,
+        DynamicResourcePack.addTranslation("en_us", Util.makeDescriptionId("block", Compat.rl(CreateTiers.MOD_ID, "metal_girder_encased_shaft_" + tierName)),
                 "Metal Girder Encased " + displayName + " Shaft");
 
         for (CreateEncasingVariants.Variant variant : CreateEncasingVariants.shaftVariants()) {
             DynamicResourcePack.addTranslation("en_us",
-                    "block.createtiers." + variant.sourcePath() + "_" + tierName,
+                    Util.makeDescriptionId("block", Compat.rl(CreateTiers.MOD_ID, variant.sourcePath() + "_" + tierName)),
                     titleCase(variant.casingKey()) + " Encased " + displayName + " Shaft");
         }
         for (CreateEncasingVariants.Variant variant : CreateEncasingVariants.cogwheelVariants()) {
             DynamicResourcePack.addTranslation("en_us",
-                    "block.createtiers." + variant.sourcePath() + "_" + tierName,
+                    Util.makeDescriptionId("block", Compat.rl(CreateTiers.MOD_ID, variant.sourcePath() + "_" + tierName)),
                     titleCase(variant.casingKey()) + " Encased " + displayName + " Cogwheel");
         }
         for (CreateEncasingVariants.Variant variant : CreateEncasingVariants.largeCogwheelVariants()) {
             DynamicResourcePack.addTranslation("en_us",
-                    "block.createtiers." + variant.sourcePath() + "_" + tierName,
+                    Util.makeDescriptionId("block", Compat.rl(CreateTiers.MOD_ID, variant.sourcePath() + "_" + tierName)),
                     titleCase(variant.casingKey()) + " Encased Large " + displayName + " Cogwheel");
         }
     }
@@ -507,6 +508,13 @@ public class TieredModelGenerator {
             JsonObject model = JsonParser.parseReader(new InputStreamReader(resource.get().open(), StandardCharsets.UTF_8))
                     .getAsJsonObject();
 
+            model = ModelInheritance.resolve(model, parent -> {
+                ResourceLocation id = ResourceLocation.tryParse(parent);
+                if (id == null) throw new IllegalArgumentException("Invalid model parent: " + parent);
+                return readJsonObject(resourceManager,
+                        Compat.rl(id.getNamespace(), "models/" + id.getPath() + ".json"));
+            });
+
             JsonObject texturesObj = model.has("textures")
                     ? model.getAsJsonObject("textures").deepCopy()
                     : new JsonObject();
@@ -524,13 +532,7 @@ public class TieredModelGenerator {
 
                     int tintIndex = tintMap.getOrDefault(name, defaultTint);
 
-                    if (element.has("faces")) {
-                        JsonObject faces = element.getAsJsonObject("faces");
-                        for (String faceName : faces.keySet()) {
-                            faces.getAsJsonObject(faceName).addProperty("tintindex", tintIndex);
-                        }
-                    }
-                    newElements.add(element);
+                    newElements.add(ModelFaceTint.apply(element, texturesObj, tintIndex));
                 }
                 model.add("elements", newElements);
             }

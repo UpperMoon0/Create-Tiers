@@ -115,6 +115,7 @@ public final class ClientObservation {
         // Validate the actual baked block and inventory models and both tint
         // handlers on initial join and after each completed real resource reload.
         validateModels(mc);
+        validateAddonItemColors(mc);
         publish("models-after-reload-" + reloads + ".txt",
                 "world joined; " + samples.size() + " placed block families and item models/tints valid");
         if (reloads == 2) {
@@ -175,6 +176,53 @@ public final class ClientObservation {
                 requireColor(mc.getBlockColors().getColor(state, mc.level, sample.pos(), 1), COG_COLOR, sample);
                 requireColor(itemColors.getColor(stack, 1), COG_COLOR, sample);
             }
+        }
+    }
+
+    private static void validateAddonItemColors(Minecraft mc) {
+        try {
+            Class<?> tierType = Class.forName("com.createtiers.api.Tier");
+            Object tier = Class.forName("com.createtiers.api.TierRegistry")
+                    .getMethod("get", ResourceLocation.class)
+                    .invoke(null, ResourceLocation.fromNamespaceAndPath("createtiers", "acceptance"));
+            var upgradedCopy = Class.forName("com.createtiers.foundation.item.TierUpgradeItemData")
+                    .getMethod("upgradedCopy", ItemStack.class, tierType);
+            Class<?> tintPolicy = Class.forName("com.createtiers.client.TierUpgradeItemTintPolicy");
+            int shaftChannel = tintPolicy.getField("SHAFT_TINT").getInt(null);
+            int cogChannel = tintPolicy.getField("COGWHEEL_TINT").getInt(null);
+            int[] expectedAddonColors = {0xA13457, 0xB24668, 0xC35779};
+            var colors = ((ItemRendererAccessor) mc.getItemRenderer()).ctAcceptance$getItemColors();
+            for (String item : new String[] {"shaft", "cogwheel"}) {
+                ItemStack plain = new ItemStack(BuiltInRegistries.ITEM.get(
+                        ResourceLocation.fromNamespaceAndPath("create", item)));
+                ItemStack upgraded = (ItemStack) upgradedCopy.invoke(null, plain, tier);
+                for (ItemStack stack : new ItemStack[] {plain, upgraded}) {
+                    for (int channel = 0; channel < expectedAddonColors.length; channel++) {
+                        if ((colors.getColor(stack, channel) & 0xFFFFFF) != expectedAddonColors[channel]) {
+                            throw new AssertionError("Addon provider was replaced for " + item + " channel " + channel);
+                        }
+                    }
+                }
+                if (colors.getColor(plain, shaftChannel) != -1 || colors.getColor(plain, cogChannel) != -1
+                        || (colors.getColor(upgraded, shaftChannel) & 0xFFFFFF) != SHAFT_COLOR
+                        || (colors.getColor(upgraded, cogChannel) & 0xFFFFFF) != COG_COLOR) {
+                    throw new AssertionError("Attached tier reserved channels did not compose for " + item);
+                }
+            }
+            Class<?> wrappedModel = Class.forName("com.createtiers.client.TierUpgradeTintedItemModel");
+            for (String item : new String[] {"gearbox", "vertical_gearbox"}) {
+                ItemStack plain = new ItemStack(BuiltInRegistries.ITEM.get(
+                        ResourceLocation.fromNamespaceAndPath("create", item)));
+                ItemStack upgraded = (ItemStack) upgradedCopy.invoke(null, plain, tier);
+                if (!wrappedModel.isInstance(mc.getItemRenderer().getModel(upgraded, mc.level, mc.player, 0))
+                        || (colors.getColor(upgraded, shaftChannel) & 0xFFFFFF) != SHAFT_COLOR) {
+                    throw new AssertionError("Vertical-only registration did not wrap gearbox alias " + item);
+                }
+            }
+            publish("addon-colors-after-reload-" + reloads + ".txt",
+                    "HIGHEST/LOWEST addon providers preserved; channels 0/1/2; plain and upgraded stacks; tier channels valid; vertical-only gearbox registration wraps both inventory aliases");
+        } catch (ReflectiveOperationException failure) {
+            throw new IllegalStateException("Attached-tier runtime color check failed", failure);
         }
     }
 

@@ -14,6 +14,10 @@ CONFIG = "createtiers.mixins.json"
 REFMAP = "createtiers-refmap.json"
 MIXIN = "com/createtiers/mixin/TierUpgradeBlockDropsMixin"
 MODEL_MIXIN = "com/createtiers/mixin/ModelManagerMixin"
+BELT_MIXIN = "com/createtiers/mixin/BeltSlicerMixin"
+INVENTORY = "net/minecraft/world/entity/player/Inventory"
+INVENTORY_DESCRIPTOR = "(Lnet/minecraft/world/item/ItemStack;)V"
+INVENTORY_SELECTOR = f"L{INVENTORY};placeItemBackInInventory{INVENTORY_DESCRIPTOR}"
 BLOCK = "net/minecraft/world/level/block/Block"
 MODEL_MANAGER = "net/minecraft/client/resources/model/ModelManager"
 SIMPLE_DESCRIPTOR = ("(Lnet/minecraft/world/level/block/state/BlockState;"
@@ -125,6 +129,9 @@ def verify(path: Path, mapping_path: Path | None = None) -> str:
                 "ModelManagerMixin missing from client mixins")
         unique_entry(archive, MIXIN + ".class")
         unique_entry(archive, MODEL_MIXIN + ".class")
+        require("BeltSlicerMixin" in config.get("mixins", []),
+                "BeltSlicerMixin missing from common mixins")
+        unique_entry(archive, BELT_MIXIN + ".class")
         refmap = json.loads(unique_entry(archive, REFMAP))
         mappings = refmap.get("mappings")
         data = refmap.get("data")
@@ -147,6 +154,11 @@ def verify(path: Path, mapping_path: Path | None = None) -> str:
                 "default and Forge namespace disagree on ModelManager.reload")
         if generated is not None:
             validate_generated_mapping(generated, MODEL_MANAGER, "reload", RELOAD_DESCRIPTOR, default)
+        default = check_mapping(mappings, BELT_MIXIN, INVENTORY_SELECTOR, INVENTORY, INVENTORY_DESCRIPTOR)
+        require(default == check_mapping(srg, BELT_MIXIN, INVENTORY_SELECTOR, INVENTORY, INVENTORY_DESCRIPTOR),
+                "default and Forge namespace disagree on Inventory.placeItemBackInInventory")
+        if generated is not None:
+            validate_generated_mapping(generated, INVENTORY, "placeItemBackInInventory", INVENTORY_DESCRIPTOR, default)
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 

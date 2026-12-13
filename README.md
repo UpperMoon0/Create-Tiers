@@ -135,6 +135,8 @@ A direct upgrade target must satisfy all of these runtime checks:
 
 Rather than relying on a static "supported blocks" list, treat those five checks as authoritative for the installed Create version. `create:large_water_wheel` is a verified example of a direct target; other item-backed Create blocks are accepted only when their live implementation passes the same validation.
 
+Block-item aliases for the same block share upgrade authorization. For example, authorizing either `create:gearbox` or `create:vertical_gearbox` permits that block to retain the tier through placement, wrench rotation and the orientation-specific dropped item. Fallback recipes remain attached to the item registrations you declare.
+
 ### Direct upgrade targets vs compatibility states
 
 Not every Create state that participates in tier behavior is a valid `registerTierUpgrade` target.
@@ -213,11 +215,17 @@ Itemless states cannot mint tiers. Belt pulleys and powered shafts may carry a t
 
 Native tiered shafts also participate in Create's shaft-only interactions, including shaft-on-middle-belt pulley creation and Steam Engine shaft conversion. Registered upgraded vanilla shafts receive equivalent tier-preserving handling. Wrenching a tiered pulley back into a middle belt clears tier/source state and returns the corresponding intrinsic or upgraded shaft item.
 
+Direct mining of encased, powered and girder forms annotates the legitimate original source item with its authorized tier. Other loot, stack counts and empty-loot conditions keep their normal meaning. Belt extension, merging, splitting, unsuccessful splitting and shortening preserve the exact moved, consumed or refunded pulley identity.
+
+Schematic data and payment use the same tier/source identity. An upgraded blueprint requires a correctly upgraded source item; an ordinary item cannot purchase an upgraded machine. Supported safe schematic serialization retains that identity. A custom schematic requirement that cannot expose a consumed source item is rejected instead of printing an unpaid tier.
+
 ## Rendering and UI
 
 Upgraded components inherit the tier's custom colors. In-world kinetic rendering keeps Create's casing/base materials intact while coloring the mechanical parts exposed by Create's renderer. Recipe-produced upgraded item models use general `shaftColor` tinting where appropriate, while mixed-material models retain selective shaft/cogwheel tint channels.
 
-Tiered Rotation Speed Controllers keep Create's dedicated large-cog coupling and use a compact signed numeric input from `-Max RPM` through `+Max RPM` (excluding zero), avoiding Create's wide fixed value board at high tier limits.
+Tiered Rotation Speed Controllers keep Create's dedicated large-cog coupling and use a compact signed numeric input from `-Max RPM` through `+Max RPM` (excluding zero), avoiding Create's wide fixed value board at high tier limits. Pending text, cursor, selection and validation survive window resizing.
+
+Native components retain Create's overstress/recovery and supported diagnostic colors in both rendering backends. Attached item tinting uses dedicated internal channels, so an addon's existing ordinary color channels and item-color provider remain available. Tiered encased components reuse their source Create casing's model wrapper and connected-face policy.
 
 ## Jade
 
@@ -233,7 +241,13 @@ Untiered Create blocks receive no extra Create Tiers Jade lines.
 
 Create Tiers generates models, blockstates, translations, mining tags, and block loot for registered native tier components at runtime. Forge 1.20.1 and NeoForge 1.21.1 use their version-correct resource/data-pack layouts.
 
+Generated packs provide defaults below authored resource packs and datapacks. A normal higher-priority pack can replace generated models, textures, names, recipes and loot; replacement mining tags can remove generated entries. Saved pack selections from earlier versions are normalized without reordering the authored packs.
+
+Grayscale textures retain the effective source animation/texture metadata. Parent-only source models inherit their geometry and texture aliases before tier colors are applied; authored non-mechanical material faces remain unchanged. Tier names containing valid resource-path separators use Minecraft's corresponding translation keys.
+
 Standard Create encasings are discovered from Create's own encasing registry rather than maintained as an andesite/brass-only list. Special non-registry encasings such as the metal-girder shaft are handled explicitly when their interaction/loot semantics differ.
+
+The legacy Java `Tier.getMaxCapacity()` helper saturates at `Integer.MAX_VALUE` instead of overflowing. It remains a derived compatibility helper; `getMaxSU()` is the actual network cap and keeps the full supported positive integer range.
 
 ## Compatibility credit
 

@@ -10,15 +10,12 @@ import com.createtiers.content.kinetics.TieredPoweredShaftBlock;
 import com.createtiers.content.kinetics.TieredCogwheelBlockEntity;
 import com.createtiers.content.kinetics.TieredGearboxBlock;
 import com.createtiers.content.kinetics.TieredGearboxBlockEntity;
-import com.createtiers.mixin.KineticBlockEntityAccessor;
-import com.createtiers.mixin.KineticEffectHandlerAccessor;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.simibubi.create.AllPartialModels;
 import com.simibubi.create.content.kinetics.base.IRotate;
 import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
 import com.simibubi.create.content.kinetics.base.KineticBlockEntityRenderer;
-import com.simibubi.create.content.kinetics.base.KineticEffectHandler;
 import com.simibubi.create.content.kinetics.simpleRelays.BracketedKineticBlockEntityRenderer;
 import com.simibubi.create.content.kinetics.simpleRelays.ICogWheel;
 import com.simibubi.create.content.kinetics.simpleRelays.SimpleKineticBlockEntity;
@@ -28,7 +25,6 @@ import net.createmod.catnip.animation.AnimationTickHolder;
 import net.createmod.catnip.data.Iterate;
 import net.createmod.catnip.render.CachedBuffers;
 import net.createmod.catnip.render.SuperByteBuffer;
-import net.createmod.catnip.theme.Color;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
@@ -100,7 +96,8 @@ public class TieredKineticBlockEntityRenderer<T extends KineticBlockEntity> exte
 
     private void renderShaft(T be, TieredShaftBlock block, PoseStack ms, MultiBufferSource buffer, int light) {
         AllTieredPartialModels.TieredPartials partials = AllTieredPartialModels.forTier(block.getTier());
-        SuperByteBuffer superBuffer = CachedBuffers.partial(partials.SHAFT, be.getBlockState());
+        SuperByteBuffer superBuffer = CachedBuffers.partialFacingVertical(partials.SHAFT, be.getBlockState(),
+                Direction.get(AxisDirection.POSITIVE, getRotationAxisOf(be)));
         Direction.Axis axis = getRotationAxisOf(be);
         BlockPos pos = be.getBlockPos();
         if (pos == null) return;
@@ -112,7 +109,8 @@ public class TieredKineticBlockEntityRenderer<T extends KineticBlockEntity> exte
     private void renderPoweredShaft(T be, TieredPoweredShaftBlock block, PoseStack ms,
             MultiBufferSource buffer, int light) {
         AllTieredPartialModels.TieredPartials partials = AllTieredPartialModels.forTier(block.getTier());
-        SuperByteBuffer superBuffer = CachedBuffers.partial(partials.POWERED_SHAFT, be.getBlockState());
+        SuperByteBuffer superBuffer = CachedBuffers.partialFacingVertical(partials.POWERED_SHAFT, be.getBlockState(),
+                Direction.get(AxisDirection.POSITIVE, getRotationAxisOf(be)));
         Direction.Axis axis = getRotationAxisOf(be);
         BlockPos pos = be.getBlockPos();
         if (pos == null) return;
@@ -129,21 +127,25 @@ public class TieredKineticBlockEntityRenderer<T extends KineticBlockEntity> exte
         if (block.isLargeCog()) {
             VertexConsumer vc = buffer.getBuffer(RenderType.solid());
 
-            SuperByteBuffer wheel = CachedBuffers.partial(partials.LARGE_COGWHEEL_SHAFTLESS, be.getBlockState());
+            SuperByteBuffer wheel = CachedBuffers.partialFacingVertical(partials.LARGE_COGWHEEL_SHAFTLESS, be.getBlockState(),
+                Direction.get(AxisDirection.POSITIVE, getRotationAxisOf(be)));
             float wheelAngle = getAngleForBe(be, be.getBlockPos(), axis);
             transformAndRender(be, wheel, axis, wheelAngle, light, tier.getCogwheelColor(), ms, vc);
 
             float shaftAngle = getAngleForLargeCogShaft(be, axis);
-            SuperByteBuffer shaft = CachedBuffers.partial(partials.COGWHEEL_SHAFT, be.getBlockState());
+            SuperByteBuffer shaft = CachedBuffers.partialFacingVertical(partials.COGWHEEL_SHAFT, be.getBlockState(),
+                Direction.get(AxisDirection.POSITIVE, getRotationAxisOf(be)));
             transformAndRender(be, shaft, axis, shaftAngle, light, tier.getShaftColor(), ms, vc);
         } else {
             VertexConsumer vc = buffer.getBuffer(RenderType.solid());
 
-            SuperByteBuffer gear = CachedBuffers.partial(partials.COGWHEEL_SHAFTLESS, be.getBlockState());
+            SuperByteBuffer gear = CachedBuffers.partialFacingVertical(partials.COGWHEEL_SHAFTLESS, be.getBlockState(),
+                Direction.get(AxisDirection.POSITIVE, getRotationAxisOf(be)));
             float gearAngle = getAngleForBe(be, be.getBlockPos(), axis);
             transformAndRender(be, gear, axis, gearAngle, light, tier.getCogwheelColor(), ms, vc);
 
-            SuperByteBuffer shaft = CachedBuffers.partial(partials.COGWHEEL_SHAFT, be.getBlockState());
+            SuperByteBuffer shaft = CachedBuffers.partialFacingVertical(partials.COGWHEEL_SHAFT, be.getBlockState(),
+                Direction.get(AxisDirection.POSITIVE, getRotationAxisOf(be)));
             float shaftAngle = getAngleForBe(be, be.getBlockPos(), axis);
             transformAndRender(be, shaft, axis, shaftAngle, light, tier.getShaftColor(), ms, vc);
         }
@@ -151,7 +153,8 @@ public class TieredKineticBlockEntityRenderer<T extends KineticBlockEntity> exte
 
     private void renderEncasedShaft(T be, TieredEncasedShaftBlock block, PoseStack ms, MultiBufferSource buffer, int light) {
         AllTieredPartialModels.TieredPartials partials = AllTieredPartialModels.forTier(block.getTier());
-        SuperByteBuffer superBuffer = CachedBuffers.partial(partials.SHAFT, be.getBlockState());
+        SuperByteBuffer superBuffer = CachedBuffers.partialFacingVertical(partials.SHAFT, be.getBlockState(),
+                Direction.get(AxisDirection.POSITIVE, getRotationAxisOf(be)));
         Direction.Axis axis = getRotationAxisOf(be);
         BlockPos pos = be.getBlockPos();
         if (pos == null) return;
@@ -204,42 +207,12 @@ public class TieredKineticBlockEntityRenderer<T extends KineticBlockEntity> exte
         buffer.light(light);
         buffer.rotateCentered(angle, Direction.get(Direction.AxisDirection.POSITIVE, axis));
 
-        Color tierColor = new Color(colorHex);
-
-        float overStressedEffect = 0;
-        KineticEffectHandler effects = ((KineticBlockEntityAccessor) be).getEffects();
-        if (effects != null) {
-            overStressedEffect = ((KineticEffectHandlerAccessor) effects).getOverStressedEffect();
-        }
-
-        if (overStressedEffect != 0) {
-            boolean overstressed = overStressedEffect > 0;
-            Color mixColor = overstressed ? Color.RED : Color.SPRING_GREEN;
-            float weight = overstressed ? overStressedEffect : -overStressedEffect;
-            buffer.color(tierColor.mixWith(mixColor, weight));
-        } else {
-            buffer.color(tierColor);
-        }
+        buffer.color(AttachedTierVisuals.getRenderedColor(be, colorHex));
 
         buffer.renderInto(ms, vc);
     }
 
     private void applyColor(T be, SuperByteBuffer buffer, int colorHex) {
-        Color tierColor = new Color(colorHex);
-
-        float overStressedEffect = 0;
-        KineticEffectHandler effects = ((KineticBlockEntityAccessor) be).getEffects();
-        if (effects != null) {
-            overStressedEffect = ((KineticEffectHandlerAccessor) effects).getOverStressedEffect();
-        }
-
-        if (overStressedEffect != 0) {
-            boolean overstressed = overStressedEffect > 0;
-            Color mixColor = overstressed ? Color.RED : Color.SPRING_GREEN;
-            float weight = overstressed ? overStressedEffect : -overStressedEffect;
-            buffer.color(tierColor.mixWith(mixColor, weight));
-        } else {
-            buffer.color(tierColor);
-        }
+        buffer.color(AttachedTierVisuals.getRenderedColor(be, colorHex));
     }
 }

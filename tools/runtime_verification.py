@@ -53,6 +53,13 @@ REQUIRED_SCENARIOS = (
     "registered-kinetic-encasing-tier-preservation",
     "native-axe-or-pickaxe-parity",
     "tier-upgrade-creative-tab-entry",
+    "schematic-attached-tier-payment-and-safe-data",
+    "transformed-tier-source-drops-and-replacement",
+    "gearbox-upgrade-aliases-all-axes",
+    "belt-extension-all-source-identities-both-directions",
+    "belt-merge-exact-source-refunds",
+    "belt-split-exact-source-payment",
+    "belt-failed-split-exact-source-refund",
 )
 
 SCENARIO_MARKER = "CREATE_TIERS_SCENARIO_PASS:"

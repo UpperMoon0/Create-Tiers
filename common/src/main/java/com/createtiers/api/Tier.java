@@ -62,9 +62,10 @@ public class Tier implements Comparable<Tier> {
     /**
      * Legacy derived capacity helper retained for compatibility.
      * This is not the connected-network stress limit; use {@link #getMaxSU()} for that.
+     * Values outside the positive {@code int} range saturate at {@link Integer#MAX_VALUE}.
      */
     public int getMaxCapacity() {
-        return maxSU * 2;
+        return (int) Math.min(2L * maxSU, Integer.MAX_VALUE);
     }
 
     public static Builder builder() {

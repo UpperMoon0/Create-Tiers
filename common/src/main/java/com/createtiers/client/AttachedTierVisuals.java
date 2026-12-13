@@ -5,6 +5,7 @@ import com.createtiers.api.Tier;
 import com.createtiers.api.TieredNativeKineticBlock;
 import com.createtiers.mixin.KineticBlockEntityAccessor;
 import com.createtiers.mixin.KineticEffectHandlerAccessor;
+import com.simibubi.create.content.kinetics.KineticDebugger;
 import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
 import com.simibubi.create.content.kinetics.base.KineticEffectHandler;
 import com.simibubi.create.content.kinetics.belt.BeltBlockEntity;
@@ -64,19 +65,29 @@ public final class AttachedTierVisuals {
         return getRenderedColor(blockEntity);
     }
 
-    /** Apply Create's red/green kinetic stress feedback on top of the tier color. */
+    /** Apply Create's diagnostic override and red/green stress feedback to a tiered component. */
     public static Color getRenderedColor(KineticBlockEntity blockEntity) {
         Color base = getBaseColor(blockEntity);
         if (base == null) {
             return null;
         }
 
-        KineticEffectHandler effects = ((KineticBlockEntityAccessor) blockEntity).getEffects();
-        if (effects == null) {
-            return base;
+        return getRenderedColor(blockEntity, base.getRGB());
+    }
+
+    /** Shared by fallback buffers and every intrinsic Flywheel material instance. */
+    public static Color getRenderedColor(KineticBlockEntity blockEntity, int baseColor) {
+        if (KineticDebugger.isActive()) {
+            return blockEntity.hasNetwork() ? Color.generateFromLong(blockEntity.network) : Color.WHITE;
         }
 
-        float effect = ((KineticEffectHandlerAccessor) effects).getOverStressedEffect();
+        KineticEffectHandler effects = ((KineticBlockEntityAccessor) blockEntity).getEffects();
+        float effect = effects == null ? 0 : ((KineticEffectHandlerAccessor) effects).getOverStressedEffect();
+        return withStress(baseColor, effect);
+    }
+
+    static Color withStress(int baseColor, float effect) {
+        Color base = new Color(baseColor);
         if (effect == 0) {
             return base;
         }

@@ -32,7 +32,7 @@ public class DataEventHandler {
                     PackSource.BUILT_IN,
                     java.util.Optional.empty()
                 );
-                PackSelectionConfig selectionConfig = new PackSelectionConfig(true, Pack.Position.TOP, true);
+                PackSelectionConfig selectionConfig = new PackSelectionConfig(true, Pack.Position.BOTTOM, true);
                 Pack.ResourcesSupplier resourcesSupplier = new Pack.ResourcesSupplier() {
                     @Override
                     public net.minecraft.server.packs.PackResources openPrimary(PackLocationInfo loc) {
