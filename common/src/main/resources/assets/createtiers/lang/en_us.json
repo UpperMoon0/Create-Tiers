@@ -19,5 +19,5 @@
   "createtiers.schematic.material.plain": " \u2014 plain",
   "createtiers.schematic.material.stock": "\n %s / %s available",
   "createtiers.schematic.material.uses": "\n %s / %s uses",
-  "createtiers.schematic.unsupported_belt": "A tiered belt has an incomplete chain or incompatible material requirements and cannot be printed safely."
+  "createtiers.schematic.unsupported_belt": "A tiered belt has an incomplete chain, incompatible material requirements, or an unsafe replacement destination and cannot be printed safely."
 }

@@ -9,26 +9,25 @@ import com.simibubi.create.content.kinetics.belt.BeltBlock;
 import com.simibubi.create.content.kinetics.belt.BeltBlockEntity;
 import com.simibubi.create.content.kinetics.belt.BeltBlockEntity.CasingType;
 import com.simibubi.create.content.kinetics.belt.BeltPart;
-import com.simibubi.create.content.kinetics.belt.BeltSlope;
-import com.simibubi.create.content.kinetics.belt.item.BeltConnectorItem;
-import com.simibubi.create.content.kinetics.simpleRelays.AbstractSimpleShaftBlock;
 import com.simibubi.create.content.schematics.SchematicPrinter;
 import com.simibubi.create.content.schematics.cannon.LaunchedItem;
 import com.simibubi.create.content.schematics.cannon.SchematicannonBlockEntity;
 import com.simibubi.create.content.schematics.requirement.ItemRequirement;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtUtils;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.material.Fluids;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -119,7 +118,10 @@ public final class TierSchematicBelts {
                         .mapToInt(r -> r.stack.getCount()).sum() != 1))
                 return Plan.INVALID;
             for (var required : requirement.getRequiredItems()) {
-                if (!merge(payment, required)) return Plan.INVALID;
+                // Durability is supported by the ordinary shot transaction, but
+                // a belt's long-lived refundable escrow must contain physical items.
+                if (required.usage != ItemRequirement.ItemUseType.CONSUME) return Plan.INVALID;
+                if (!required.stack.isEmpty()) payment.add(required);
             }
         }
         return new Plan(List.copyOf(chain), new ItemRequirement(payment));
@@ -131,33 +133,6 @@ public final class TierSchematicBelts {
             return null;
         return new Segment(pos.immutable(), state, entity, state.getValue(BeltBlock.PART) == BeltPart.MIDDLE
                 ? ItemStack.EMPTY : BeltPulleySourcePolicy.sourceStack(entity));
-    }
-
-    /** Aggregate equivalent costs before Create's simulate-then-extract loop.
-     * Reject ambiguous addon predicates instead of allowing overlapping simulations to double spend.
-     */
-    private static boolean merge(List<ItemRequirement.StackRequirement> payment,
-            ItemRequirement.StackRequirement required) {
-        if (required.usage != ItemRequirement.ItemUseType.CONSUME || required.stack.isEmpty()) return false;
-        boolean tiered = required instanceof TierSchematicRequirements.TierRequirement;
-        if (tiered && !((TierSchematicRequirements.TierRequirement) required).hasStandardPredicate()
-                || !tiered && required.getClass() != ItemRequirement.StackRequirement.class)
-            return false;
-        for (var existing : payment) {
-            boolean same = existing instanceof TierSchematicRequirements.TierRequirement a
-                    && required instanceof TierSchematicRequirements.TierRequirement b && a.sameMaterial(b)
-                    || existing.getClass() == ItemRequirement.StackRequirement.class
-                    && required.getClass() == ItemRequirement.StackRequirement.class
-                    && existing.stack.is(required.stack.getItem());
-            if (same) {
-                existing.stack.grow(required.stack.getCount());
-                return true;
-            }
-            if (existing.matches(required.stack) || required.matches(existing.stack)) return false;
-        }
-        payment.add(tiered ? ((TierSchematicRequirements.TierRequirement) required).withCount(required.stack.getCount())
-                : new ItemRequirement.StackRequirement(required.stack.copy(), required.usage));
-        return true;
     }
 
     public static final class Plan {
@@ -200,7 +175,24 @@ public final class TierSchematicBelts {
             return chain.stream().map(s -> s.entity.casing).toArray(CasingType[]::new);
         }
 
-        public CompoundTag flightData() {
+        public boolean allLoaded(Level world) {
+            return chain.stream().allMatch(part -> world.isLoaded(part.pos));
+        }
+
+        public boolean requiresChanges(Level world) {
+            return chain.stream().anyMatch(part -> world.getBlockState(part.pos) != part.state
+                    || part.pulley() && !sameShaft(part.shaft,
+                        BeltPulleySourcePolicy.sourceStack(world.getBlockEntity(part.pos))));
+        }
+
+        /** Existing block entities may have irreversible onRemove side effects. */
+        public boolean canStage(Level world) {
+            return chain.stream().noneMatch(part -> world.getBlockState(part.pos).hasBlockEntity()
+                    || !world.getWorldBorder().isWithinBounds(part.pos)
+                    || world.getBlockState(part.pos).getDestroySpeed(world, part.pos) == -1);
+        }
+
+        public CompoundTag flightData(Level world) {
             ListTag shafts = new ListTag();
             for (Segment part : chain) {
                 CompoundTag identity = new CompoundTag();
@@ -209,6 +201,8 @@ public final class TierSchematicBelts {
                     Tier tier = TierUpgradeItemData.getTier(part.shaft);
                     if (tier != null) identity.putString("Tier", TierRegistry.getId(tier).toString());
                 }
+                identity.put("State", NbtUtils.writeBlockState(part.state));
+                identity.put("Previous", NbtUtils.writeBlockState(world.getBlockState(part.pos)));
                 shafts.add(identity);
             }
             CompoundTag tag = new CompoundTag();
@@ -225,62 +219,223 @@ public final class TierSchematicBelts {
         return flight.data != null && flight.data.contains(PAYLOAD);
     }
 
-    /** Server-only placement of the already-paid and persisted payload. */
-    public static void place(Level world, LaunchedItem.ForBelt flight) {
-        if (world.isClientSide) return;
-        ListTag encoded = flight.data.getList(PAYLOAD, Tag.TAG_COMPOUND);
-        if (flight.length < 2 || encoded.size() != flight.length || flight.casings.length != flight.length) return;
-        List<ItemStack> shafts = new ArrayList<>();
-        BlockPos offset = BeltBlock.nextSegmentPosition(flight.state, BlockPos.ZERO,
+    private static final String PAID = "CreateTiersPayment";
+    private static final String ORIGIN = "CreateTiersOrigin";
+    private static final String RECOVERING = "CreateTiersRecovering";
+    private static final String ROLLBACK = "CreateTiersRollback";
+    // Suppress neighbor shape changes and Create's belt-chain destruction while
+    // staging a complete chain. Notify neighbors only after every write succeeds.
+    private static final int STAGE_FLAGS = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE
+            | Block.UPDATE_MOVE_BY_PISTON;
+
+    public static void recordPayment(Level world, LaunchedItem.ForBelt flight,
+            BlockPos origin, List<ItemStack> paid) {
+        flight.data.putIntArray(ORIGIN, new int[]{origin.getX(), origin.getY(), origin.getZ()});
+        ListTag receipts = new ListTag();
+        for (ItemStack stack : paid) receipts.add(TierSchematicRecovery.save(world, stack));
+        flight.data.put(PAID, receipts);
+    }
+
+    private static BlockPos origin(LaunchedItem.ForBelt flight) {
+        int[] coordinates = flight.data.getIntArray(ORIGIN);
+        return coordinates.length == 3 ? new BlockPos(coordinates[0], coordinates[1], coordinates[2]) : null;
+    }
+
+    private static SchematicannonBlockEntity cannon(Level world, LaunchedItem.ForBelt flight) {
+        BlockPos at = origin(flight);
+        return at != null && world.isLoaded(at)
+                && world.getBlockEntity(at) instanceof SchematicannonBlockEntity cannon ? cannon : null;
+    }
+
+    private static void updateStatus(Level world, LaunchedItem.ForBelt flight, String status, boolean failed) {
+        SchematicannonBlockEntity cannon = cannon(world, flight);
+        if (cannon == null) return;
+        if (!failed && "targetNotLoaded".equals(status) && status.equals(cannon.statusMsg)) return;
+        cannon.statusMsg = status;
+        if (failed) {
+            cannon.state = SchematicannonBlockEntity.State.STOPPED;
+            cannon.positionNotLoaded = false;
+            cannon.missingItem = null;
+        }
+        cannon.sendUpdate = true;
+        cannon.setChanged();
+    }
+
+    private static ItemStack readShaft(CompoundTag identity) {
+        if (!identity.contains("Item")) return ItemStack.EMPTY;
+        ResourceLocation itemId = ResourceLocation.tryParse(identity.getString("Item"));
+        if (itemId == null) return ItemStack.EMPTY;
+        ItemStack shaft = new ItemStack(BuiltInRegistries.ITEM.get(itemId));
+        if (!BeltPulleySourcePolicy.isShaftStack(shaft)) return ItemStack.EMPTY;
+        if (identity.contains("Tier")) {
+            ResourceLocation tierId = ResourceLocation.tryParse(identity.getString("Tier"));
+            Tier tier = tierId == null ? null : TierRegistry.get(tierId);
+            if (tier == null || !AttachedTierAuthorization.isRegisteredForItem(shaft.getItem(), tierId))
+                return ItemStack.EMPTY;
+            shaft = TierUpgradeItemData.upgradedCopy(shaft, tier);
+        }
+        return shaft;
+    }
+
+    private static List<BlockPos> positions(LaunchedItem.ForBelt flight) {
+        if (flight.length < 2 || flight.length > 1000 || !AllBlocks.BELT.has(flight.state)) return List.of();
+        BlockPos step = BeltBlock.nextSegmentPosition(flight.state, BlockPos.ZERO,
                 flight.state.getValue(BeltBlock.PART) == BeltPart.START);
-        if (offset == null) return;
-        for (int i = 0; i < encoded.size(); i++) {
-            CompoundTag identity = encoded.getCompound(i);
-            BlockPos at = flight.target.offset(offset.getX() * i, offset.getY() * i, offset.getZ() * i);
-            if (!world.isLoaded(at) || !world.getWorldBorder().isWithinBounds(at)
-                    || world.getBlockState(at).getDestroySpeed(world, at) == -1) return;
-            if (!identity.contains("Item")) {
-                if (i == 0 || i == encoded.size() - 1) return;
-                shafts.add(ItemStack.EMPTY);
-                continue;
+        if (step == null) return List.of();
+        List<BlockPos> positions = new ArrayList<>();
+        for (int i = 0; i < flight.length; i++)
+            positions.add(flight.target.offset(step.getX() * i, step.getY() * i, step.getZ() * i));
+        return positions;
+    }
+
+    /**
+     * Called instead of Create's unconditional place/finish path once the flight
+     * reaches its target. A false result retains the serialized escrow in flight.
+     */
+    public static boolean finishFlight(Level world, LaunchedItem.ForBelt flight) {
+        if (world.isClientSide) return false;
+        ListTag segments = flight.data.getList(PAYLOAD, Tag.TAG_COMPOUND);
+        List<BlockPos> positions = positions(flight);
+        if (flight.data.getBoolean(RECOVERING)) {
+            if (flight.data.getBoolean(ROLLBACK)) {
+                if (positions.size() != segments.size() || !rollback(world, positions, segments)) return false;
+                flight.data.remove(ROLLBACK);
             }
-            ResourceLocation itemId = ResourceLocation.tryParse(identity.getString("Item"));
-            if (itemId == null) return;
-            ItemStack shaft = new ItemStack(BuiltInRegistries.ITEM.get(itemId));
-            if (!BeltPulleySourcePolicy.isShaftStack(shaft)) return;
-            if (identity.contains("Tier")) {
-                ResourceLocation tierId = ResourceLocation.tryParse(identity.getString("Tier"));
-                Tier tier = tierId == null ? null : TierRegistry.get(tierId);
-                if (tier == null || !AttachedTierAuthorization.isRegisteredForItem(shaft.getItem(), tierId)) return;
-                shaft = TierUpgradeItemData.upgradedCopy(shaft, tier);
+            return refund(world, flight);
+        }
+
+        if (positions.size() != segments.size() || positions.isEmpty()
+                || flight.casings == null || flight.casings.length != segments.size())
+            return fail(world, flight, false);
+        for (BlockPos pos : positions)
+            if (!world.isLoaded(pos)) {
+                updateStatus(world, flight, "targetNotLoaded", false);
+                return false;
             }
+
+        List<ItemStack> shafts = new ArrayList<>();
+        List<BlockState> desired = new ArrayList<>();
+        for (int i = 0; i < positions.size(); i++) {
+            BlockPos at = positions.get(i);
+            CompoundTag identity = segments.getCompound(i);
+            BlockState existing = world.getBlockState(at);
+            // Never overwrite a destination that changed after admission, nor
+            // remove an inventory or an existing connected belt as a side effect.
+            if (!identity.contains("Previous", Tag.TAG_COMPOUND)
+                    || !identity.contains("State", Tag.TAG_COMPOUND)
+                    || !NbtUtils.writeBlockState(existing).equals(identity.getCompound("Previous"))
+                    || !world.getWorldBorder().isWithinBounds(at)
+                    || existing.getDestroySpeed(world, at) == -1 || existing.hasBlockEntity())
+                return fail(world, flight, false);
+            ItemStack shaft = readShaft(identity);
+            BlockState state = TierSchematicRecovery.readState(world, identity.getCompound("State"));
+            if (!AllBlocks.BELT.has(state)
+                    || (state.getValue(BeltBlock.PART) == BeltPart.MIDDLE) != shaft.isEmpty()
+                    || (i == 0 || i == positions.size() - 1) && shaft.isEmpty())
+                return fail(world, flight, false);
+            // Match native Create's destination-water handling, not copied fluid.
+            state = state.setValue(BeltBlock.CASING, flight.casings[i] != CasingType.NONE)
+                    .setValue(BlockStateProperties.WATERLOGGED, world.getFluidState(at).is(Fluids.WATER));
             shafts.add(shaft);
+            desired.add(state);
         }
-        Direction.Axis axis = flight.state.getValue(BeltBlock.SLOPE) == BeltSlope.SIDEWAYS ? Direction.Axis.Y
-                : flight.state.getValue(BeltBlock.HORIZONTAL_FACING).getClockWise().getAxis();
-        for (int i = 0; i < shafts.size(); i++) {
-            BlockPos at = flight.target.offset(offset.getX() * i, offset.getY() * i, offset.getZ() * i);
-            ItemStack shaft = shafts.get(i);
-            if (shaft.isEmpty()) {
-                // An existing shaft here must not silently add an unpaid pulley.
-                if (world.getBlockState(at).getBlock() instanceof AbstractSimpleShaftBlock)
-                    world.destroyBlock(at, false);
-                continue;
+        // Validate the complete geometry before invoking native belt init.
+        for (int i = 0; i < positions.size(); i++) {
+            BlockPos at = positions.get(i);
+            boolean forward = flight.state.getValue(BeltBlock.PART) == BeltPart.START;
+            BlockPos next = BeltBlock.nextSegmentPosition(desired.get(i), at, forward);
+            if (!Objects.equals(next, i + 1 == positions.size() ? null : positions.get(i + 1)))
+                return fail(world, flight, false);
+            BlockPos previous = BeltBlock.nextSegmentPosition(desired.get(i), at, !forward);
+            if (!Objects.equals(previous, i == 0 ? null : positions.get(i - 1)))
+                return fail(world, flight, false);
+        }
+
+        for (int i = 0; i < positions.size(); i++) {
+            BlockPos at = positions.get(i);
+            CompoundTag identity = segments.getCompound(i);
+            identity.putBoolean("Written", true);
+            if (!world.setBlock(at, desired.get(i), STAGE_FLAGS)
+                    || !(world.getBlockEntity(at) instanceof BeltBlockEntity belt))
+                return fail(world, flight, true);
+            if (!shafts.get(i).isEmpty()) BeltPulleySourcePolicy.restoreStack(world, at, shafts.get(i));
+            belt.setCasingType(flight.casings[i]);
+            if (!matchesSegment(world, at, desired.get(i), shafts.get(i), flight.casings[i]))
+                return fail(world, flight, true);
+        }
+
+        BlockPos controller = flight.state.getValue(BeltBlock.PART) == BeltPart.START
+                ? positions.get(0) : positions.get(positions.size() - 1);
+        BeltBlock.initBelt(world, controller);
+        for (int i = 0; i < positions.size(); i++) {
+            BlockPos at = positions.get(i);
+            if (!matchesSegment(world, at, desired.get(i), shafts.get(i), flight.casings[i])
+                    || !(world.getBlockEntity(at) instanceof BeltBlockEntity belt)
+                    || belt.beltLength != positions.size() || !controller.equals(belt.getController()))
+                return fail(world, flight, true);
+        }
+        for (BlockPos at : positions)
+            world.updateNeighborsAt(at, world.getBlockState(at).getBlock());
+
+        // No refund after a verified completed chain. Mark the owner dirty so the
+        // finished flight is removed from the next save, not replayed on reload.
+        flight.data.remove(PAID);
+        updateStatus(world, flight, "placing", false);
+        return true;
+    }
+
+    private static boolean matchesSegment(Level world, BlockPos at, BlockState state, ItemStack shaft,
+            CasingType casing) {
+        return world.getBlockState(at) == state
+                && world.getBlockEntity(at) instanceof BeltBlockEntity belt
+                && belt.casing == casing
+                && (shaft.isEmpty() || sameShaft(shaft, BeltPulleySourcePolicy.sourceStack(belt)));
+    }
+
+    private static boolean fail(Level world, LaunchedItem.ForBelt flight, boolean wrote) {
+        flight.data.putBoolean(RECOVERING, true);
+        if (wrote) flight.data.putBoolean(ROLLBACK, true);
+        updateStatus(world, flight, "schematicErrored", true);
+        return finishFlight(world, flight);
+    }
+
+    /** Restore only positions owned by this attempt, without breaking adjacent belts. */
+    private static boolean rollback(Level world, List<BlockPos> positions, ListTag segments) {
+        for (int i = 0; i < positions.size(); i++) {
+            CompoundTag entry = segments.getCompound(i);
+            if (!entry.getBoolean("Written")) continue;
+            BlockPos at = positions.get(i);
+            if (!world.isLoaded(at)) return false;
+            BlockState original = TierSchematicRecovery.readState(world, entry.getCompound("Previous"));
+            BlockState current = world.getBlockState(at);
+            if (current != original) {
+                if (!AllBlocks.BELT.has(current)) return false; // not ours to overwrite
+                if (!world.setBlock(at, original, STAGE_FLAGS) || world.getBlockState(at) != original) return false;
             }
-            Block block = ((BlockItem) shaft.getItem()).getBlock();
-            world.setBlockAndUpdate(at, block.defaultBlockState().setValue(AbstractSimpleShaftBlock.AXIS, axis));
-            BeltPulleySourcePolicy.restoreStack(world, at, shaft);
+            entry.remove("Written");
         }
-        int last = shafts.size() - 1;
-        BeltConnectorItem.createBelts(world, flight.target,
-                flight.target.offset(offset.getX() * last, offset.getY() * last, offset.getZ() * last));
-        for (int i = 0; i < shafts.size(); i++) {
-            BlockPos at = flight.target.offset(offset.getX() * i, offset.getY() * i, offset.getZ() * i);
-            BlockEntity entity = world.getBlockEntity(at);
-            if (entity instanceof BeltBlockEntity belt) {
-                if (!shafts.get(i).isEmpty()) BeltPulleySourcePolicy.restoreStack(world, at, shafts.get(i));
-                belt.setCasingType(flight.casings[i]);
-            }
+        return true;
+    }
+
+    private static boolean refund(Level world, LaunchedItem.ForBelt flight) {
+        BlockPos origin = origin(flight);
+        // Missing escrow (e.g. an old development flight) is not permission to
+        // synthesize items. Keep it recoverable instead of silently deleting it.
+        if (origin == null || !world.isLoaded(origin) || !flight.data.contains(PAID, Tag.TAG_LIST))
+            return false;
+        ListTag receipts = flight.data.getList(PAID, Tag.TAG_COMPOUND);
+        while (!receipts.isEmpty()) {
+            ItemStack stack = TierSchematicRecovery.read(world, receipts.getCompound(0));
+            if (stack.isEmpty()) return false;
+            ItemEntity item = new ItemEntity(world, origin.getX() + .5, origin.getY() + 1.1,
+                    origin.getZ() + .5, stack);
+            item.setDefaultPickUpDelay();
+            if (!world.addFreshEntity(item)) return false;
+            receipts.remove(0);
+            SchematicannonBlockEntity cannon = cannon(world, flight);
+            if (cannon != null) cannon.setChanged();
         }
+        updateStatus(world, flight, "schematicErrored", true);
+        return true;
     }
 }

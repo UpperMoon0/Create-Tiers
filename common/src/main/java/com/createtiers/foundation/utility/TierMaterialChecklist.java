@@ -71,7 +71,8 @@ public final class TierMaterialChecklist {
         if (itemRequirement.isInvalid() || itemRequirement.isEmpty()) return;
         for (var requirement : itemRequirement.getRequiredItems()) {
             if (requirement.stack.isEmpty()) continue;
-            if (requirement instanceof TierSchematicRequirements.TierRequirement) tierSensitive = true;
+            if (requirement.getClass() != ItemRequirement.StackRequirement.class
+                    || requirement.usage == ItemRequirement.ItemUseType.DAMAGE) tierSensitive = true;
             Cost found = null;
             for (Cost cost : costs) {
                 if (sameMaterial(cost.requirement, requirement)) {
@@ -106,34 +107,14 @@ public final class TierMaterialChecklist {
     }
 
     public List<Row> rows() {
-        // Reserve specific costs before broad predicates. A physical stack is
-        // allocated only once, including BlockItem aliases of a placed variant.
-        List<Cost> ordered = new ArrayList<>(costs);
-        ordered.sort(Comparator.comparingInt(c ->
-                c.requirement.getClass() == ItemRequirement.StackRequirement.class ? 1 : 0));
-        List<ItemStack> remaining = stock.stream().map(ItemStack::copy).toList();
+        List<TierMaterialAllocation.Demand> demands = costs.stream()
+                .map(c -> new TierMaterialAllocation.Demand(c.requirement, c.count)).toList();
+        TierMaterialAllocation.Plan plan = TierMaterialAllocation.allocate(demands, stock);
         List<Row> rows = new ArrayList<>();
-        for (Cost cost : ordered) {
-            int available = 0;
-            boolean damage = cost.requirement.usage == ItemRequirement.ItemUseType.DAMAGE;
-            for (ItemStack stack : remaining) {
-                if (available >= cost.count) break;
-                if (stack.isEmpty() || !cost.requirement.matches(stack)) continue;
-                if (damage) {
-                    if (!stack.isDamageableItem()) continue;
-                    // Track remaining usable durability on the copied inventory.
-                    int uses = Math.min(cost.count - available,
-                            Math.max(0, stack.getMaxDamage() - stack.getDamageValue() + 1));
-                    available += uses;
-                    if (stack.getDamageValue() + uses > stack.getMaxDamage()) stack.shrink(1);
-                    else stack.setDamageValue(stack.getDamageValue() + uses);
-                } else {
-                    int consumed = Math.min(cost.count - available, stack.getCount());
-                    available += consumed;
-                    stack.shrink(consumed);
-                }
-            }
-            rows.add(new Row(cost.requirement.stack.copy(), cost.count, available, damage,
+        for (int i = 0; i < costs.size(); i++) {
+            Cost cost = costs.get(i);
+            rows.add(new Row(cost.requirement.stack.copy(), cost.count, plan.available()[i],
+                    cost.requirement.usage == ItemRequirement.ItemUseType.DAMAGE,
                     cost.requirement instanceof TierSchematicRequirements.TierRequirement));
         }
         rows.sort(Comparator.comparing((Row r) -> r.missing() == 0)

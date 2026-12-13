@@ -51,8 +51,14 @@ public abstract class TierSchematicPrinterMixin implements TierSchematicPrinterA
         for (BlockPos relative : blockReader.getAllPositions()) {
             BlockPos target = relative.offset(getAnchor());
             TierSchematicBelts.Plan plan = createtiers$beltPlan(target);
-            if (plan != null && plan.isInvalid())
+            if (plan == null) continue;
+            if (plan.isInvalid())
                 ((TierMaterialChecklistAccess) checklist).createtiers$materials().warnUnsupportedBelt();
+            else if (plan.isFinal(target)) {
+                if (!plan.allLoaded(world)) checklist.warnBlockNotLoaded();
+                else if (plan.requiresChanges(world) && !plan.canStage(world))
+                    ((TierMaterialChecklistAccess) checklist).createtiers$materials().warnUnsupportedBelt();
+            }
         }
     }
 

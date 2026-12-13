@@ -11,6 +11,12 @@ import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.NbtUtils;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.gametest.framework.GameTestHelper;
+import com.createtiers.foundation.utility.TierSchematicPayment;
+import com.simibubi.create.content.schematics.cannon.SchematicannonBlockEntity;
+import com.simibubi.create.content.schematics.requirement.ItemRequirement;
+import net.neoforged.neoforge.items.ItemStackHandler;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
 
 import java.io.IOException;
@@ -47,6 +53,32 @@ final class SchematicCannonPlatform {
 
     static LaunchedItem roundTrip(LaunchedItem flight, ServerLevel level) {
         return LaunchedItem.fromNBT(flight.serializeNBT(level.registryAccess()), level.registryAccess(), level.holderLookup(Registries.BLOCK));
+    }
+
+    static void verifyRollback(GameTestHelper helper, SchematicannonBlockEntity cannon) {
+        var handler = new ItemStackHandler(2) {
+            @Override public ItemStack extractItem(int slot, int amount, boolean simulate) {
+                if (!simulate && slot == 1) return ItemStack.EMPTY;
+                return super.extractItem(slot, amount, simulate);
+            }
+        };
+        ItemStack tool = new ItemStack(Items.IRON_PICKAXE);
+        tool.setDamageValue(4);
+        handler.setStackInSlot(0, tool.copy());
+        handler.setStackInSlot(1, new ItemStack(Items.IRON_INGOT));
+        var wear = new ItemRequirement.StackRequirement(tool.copy(), ItemRequirement.ItemUseType.DAMAGE);
+        var consume = new ItemRequirement.StackRequirement(new ItemStack(Items.IRON_INGOT),
+                ItemRequirement.ItemUseType.CONSUME);
+        var payment = new TierSchematicPayment();
+        payment.begin();
+        payment.requirements(new ItemRequirement(java.util.List.of(wear, consume)));
+        if (!payment.reserve(wear, java.util.List.of(handler))
+                || !payment.reserve(consume, java.util.List.of(handler)))
+            helper.fail("Rollback fixture failed to simulate both requirements");
+        if (payment.consume(wear, cannon) || !payment.failed() || !payment.paid().isEmpty()
+                || !ItemStack.matches(handler.getStackInSlot(0), tool)
+                || !handler.getStackInSlot(1).is(Items.IRON_INGOT))
+            helper.fail("Failed real extraction did not roll back the original undamaged tool");
     }
 
     static String bookData(ItemStack book, ServerLevel level) {

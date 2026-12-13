@@ -7,6 +7,12 @@ import com.createtiers.api.TierMaterialChecklistAccess;
 import com.createtiers.foundation.item.TierUpgradeItemData;
 import com.createtiers.foundation.utility.BeltPulleySourcePolicy;
 import com.createtiers.foundation.utility.TierSchematicBelts;
+import com.createtiers.foundation.utility.TierMaterialAllocation;
+import com.simibubi.create.api.schematic.requirement.SchematicRequirementRegistries;
+import com.simibubi.create.content.schematics.requirement.ItemRequirement;
+import com.simibubi.create.content.schematics.cannon.MaterialChecklist;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.phys.AABB;
 import com.simibubi.create.AllBlocks;
 import com.simibubi.create.AllItems;
 import com.simibubi.create.content.equipment.clipboard.ClipboardEntry;
@@ -48,7 +54,7 @@ final class SchematicCannonGameTestSupport {
     private final ChestBlockEntity other;
 
     static void run(GameTestHelper helper, Tier firstTier, ItemStack intrinsic) {
-        new SchematicCannonGameTestSupport(helper, firstTier, intrinsic).startShafts();
+        new SchematicCannonGameTestSupport(helper, firstTier, intrinsic).startAddonPayment();
     }
 
     private SchematicCannonGameTestSupport(GameTestHelper helper, Tier firstTier, ItemStack intrinsic) {
@@ -85,6 +91,163 @@ final class SchematicCannonGameTestSupport {
 
     private BlockPos at(int x, int y, int z) {
         return helper.absolutePos(new BlockPos(x, y, z));
+    }
+
+    private static ItemStack tool(int damage) {
+        ItemStack stack = new ItemStack(Items.IRON_PICKAXE);
+        stack.setDamageValue(damage);
+        return stack;
+    }
+
+    private static ItemRequirement addonCosts(boolean reversed) {
+        var broad = new ItemRequirement.StackRequirement(tool(0), ItemRequirement.ItemUseType.CONSUME);
+        var strict = new ItemRequirement.StrictNbtStackRequirement(tool(1), ItemRequirement.ItemUseType.CONSUME);
+        var wear = new ItemRequirement.StackRequirement(tool(2), ItemRequirement.ItemUseType.DAMAGE) {
+            @Override public boolean matches(ItemStack stack) {
+                return stack.is(Items.IRON_PICKAXE) && stack.getDamageValue() == 2;
+            }
+        };
+        return new ItemRequirement(reversed ? java.util.List.of(wear, strict, broad)
+                : java.util.List.of(broad, strict, wear));
+    }
+
+    private void verifyAllocationOrders() {
+        for (boolean reverseRequirements : new boolean[]{false, true}) {
+            for (boolean reverseSlots : new boolean[]{false, true}) {
+                ItemRequirement requirement = addonCosts(reverseRequirements);
+                java.util.List<ItemStack> stock = reverseSlots
+                        ? java.util.List.of(tool(0), tool(1), tool(2))
+                        : java.util.List.of(tool(2), tool(1), tool(0));
+                var demands = TierMaterialAllocation.demands(requirement.getRequiredItems());
+                require(TierMaterialAllocation.allocate(demands, stock).complete(demands),
+                        "Overlapping addon predicates depend on requirement or slot order");
+                MaterialChecklist checklist = new MaterialChecklist();
+                checklist.require(requirement);
+                stock.forEach(checklist::collect);
+                var materialRows = ((TierMaterialChecklistAccess) checklist).createtiers$materials().rows();
+                require(materialRows.size() == 3 && materialRows.stream().allMatch(row -> row.missing() == 0),
+                        "Checklist and complete-shot allocation disagree");
+                require(ClipboardEntry.readAll(checklist.createWrittenClipboard()).stream()
+                                .flatMap(java.util.Collection::stream).allMatch(entry -> entry.checked),
+                        "Clipboard falsely reports a payable addon requirement as missing");
+                require(SchematicCannonPlatform.bookData(checklist.createWrittenBook(), helper.getLevel())
+                                .contains("createtiers.schematic.material.uses"),
+                        "Written book omitted a durability requirement");
+            }
+        }
+    }
+
+    private void startAddonPayment() {
+        verifyAllocationOrders();
+        SchematicCannonPlatform.verifyRollback(helper, cannon);
+        // The registration is only made by this native test, not by production init.
+        // Two ordinary vanilla fixture blocks expose real addon-style requirements
+        // in opposite orders to the schematic printer and cannon.
+        SchematicRequirementRegistries.BLOCKS.registerProvider(block ->
+                block == Blocks.CUT_RED_SANDSTONE ? (state, be) -> addonCosts(false)
+                        : block == Blocks.CHISELED_RED_SANDSTONE ? (state, be) -> addonCosts(true) : null);
+        startAddonOrder(false);
+    }
+
+    private void startAddonOrder(boolean reverse) {
+        chest.clearContent();
+        other.clearContent();
+        BlockPos source = at(1, 1, 3), target = at(reverse ? 3 : 2, 1, 3);
+        Block fixture = reverse ? Blocks.CHISELED_RED_SANDSTONE : Blocks.CUT_RED_SANDSTONE;
+        helper.getLevel().setBlock(source, fixture.defaultBlockState(), 3);
+        // One slot matches the broad consume and strict consume, the other
+        // matches consume and damage. Independent simulations cannot spend both.
+        chest.setItem(reverse ? 1 : 0, tool(1));
+        chest.setItem(reverse ? 0 : 1, tool(2));
+        deploy(source, new Vec3i(1, 1, 1), target, () -> {
+            var materials = ((TierMaterialChecklistAccess) cannon.checklist).createtiers$materials();
+            require(materials.rows().stream().anyMatch(row -> row.missing() > 0),
+                    "Checklist double-counted a tool needed for consumption and durability");
+            cannon.state = SchematicannonBlockEntity.State.RUNNING;
+            await(() -> cannon.state == SchematicannonBlockEntity.State.PAUSED && cannon.missingItem != null,
+                    100, "mixed addon shot must reject insufficient tools", () -> {
+                        require(helper.getLevel().isEmptyBlock(target)
+                                        && chest.getItem(reverse ? 1 : 0).getDamageValue() == 1
+                                        && chest.getItem(reverse ? 0 : 1).getDamageValue() == 2
+                                        && !chest.getItem(0).isEmpty() && !chest.getItem(1).isEmpty(),
+                                "Mixed unpaid shot mutated inventory or world");
+                        other.setItem(0, tool(0));
+                        cannon.updateChecklist();
+                        require(materials.rows().stream().allMatch(row -> row.missing() == 0),
+                                "Checklist rejects the same now-payable addon inventory");
+                        await(this::finished, 140, "mixed addon shot with enough tools", () -> {
+                            require(helper.getLevel().getBlockState(target).is(fixture),
+                                    "Payable mixed addon shot did not place");
+                            require(chest.getItem(reverse ? 1 : 0).isEmpty()
+                                            && other.getItem(0).isEmpty()
+                                            && chest.getItem(reverse ? 0 : 1).is(Items.IRON_PICKAXE)
+                                            && chest.getItem(reverse ? 0 : 1).getDamageValue() == 3,
+                                    "Mixed addon shot consumed the wrong tool or applied incorrect wear");
+                            if (reverse) {
+                                chest.clearContent();
+                                other.clearContent();
+                                helper.getLevel().setBlock(source, Blocks.AIR.defaultBlockState(), 3);
+                                startShafts();
+                            } else startAddonOrder(true);
+                        });
+                    });
+        });
+    }
+
+    private void startFailedBelt(BlockPos source) {
+        chest.clearContent();
+        other.clearContent();
+        chest.setItem(0, counted(first, 2));
+        chest.setItem(1, second.copy());
+        chest.setItem(2, intrinsic.copy());
+        chest.setItem(3, connector.copy());
+        BlockPos target = at(1, 1, 6);
+        deploy(source, new Vec3i(5, 1, 1), target, () -> {
+            cannon.state = SchematicannonBlockEntity.State.RUNNING;
+            await(() -> cannon.flyingBlocks.stream().anyMatch(LaunchedItem.ForBelt.class::isInstance),
+                    120, "paid belt before destination changes", () -> {
+                        require(count(first) == 0 && count(second) == 0 && count(intrinsic) == 0
+                                        && count(connector) == 0,
+                                "Failed-flight fixture did not actually collect the complete payment");
+                        helper.getLevel().setBlock(target.east(2), Blocks.BEDROCK.defaultBlockState(), 3);
+                        LaunchedItem restored = SchematicCannonPlatform.roundTrip(cannon.flyingBlocks.get(0), helper.getLevel());
+                        // Exercise the actual flight update against an unloaded
+                        // destination, then reload its persisted state at the original target.
+                        BlockPos loadedTarget = restored.target;
+                        int remaining = restored.ticksRemaining;
+                        restored.target = loadedTarget.offset(16000, 0, 16000);
+                        restored.ticksRemaining = 0;
+                        require(!helper.getLevel().isLoaded(restored.target)
+                                        && !restored.update(helper.getLevel()),
+                                "Unloaded paid flight was incorrectly completed");
+                        restored = SchematicCannonPlatform.roundTrip(restored, helper.getLevel());
+                        restored.target = loadedTarget;
+                        restored.ticksRemaining = remaining;
+                        cannon.flyingBlocks.set(0, restored);
+                        await(() -> cannon.flyingBlocks.isEmpty() && "schematicErrored".equals(cannon.statusMsg),
+                                120, "changed destination must refund rather than vanish", () -> {
+                                    for (int i = 0; i < 5; i++)
+                                        require(i == 2 ? helper.getLevel().getBlockState(target.east(i)).is(Blocks.BEDROCK)
+                                                        : helper.getLevel().isEmptyBlock(target.east(i)),
+                                                "Failed flight modified the changed destination or left an unpaid partial belt");
+                                    assertRefunds();
+                                    helper.runAfterDelay(3, () -> {
+                                        assertRefunds();
+                                        GameTestSupport.succeed(helper, "schematic-attached-tier-payment-and-safe-data");
+                                    });
+                                });
+                    });
+        });
+    }
+
+    private void assertRefunds() {
+        java.util.List<ItemEntity> drops = helper.getLevel().getEntitiesOfClass(ItemEntity.class,
+                new AABB(cannon.getBlockPos()).inflate(4));
+        for (ItemStack expected : java.util.List.of(counted(first, 2), second, intrinsic, connector)) {
+            int recovered = drops.stream().map(ItemEntity::getItem)
+                    .filter(s -> sameMaterial(expected, s)).mapToInt(ItemStack::getCount).sum();
+            require(recovered == expected.getCount(), "Failed belt did not recover exactly once: " + expected);
+        }
     }
 
     private void startShafts() {
@@ -188,7 +351,7 @@ final class SchematicCannonGameTestSupport {
                             require(count(plain) == 5 && count(first) == 1 && count(second) == 0
                                     && count(intrinsic) == 0 && count(connector) == 0,
                                     "Belt consumed an incorrect shaft identity or quantity");
-                            GameTestSupport.succeed(helper, "schematic-attached-tier-payment-and-safe-data");
+                            startFailedBelt(origin);
                         });
                     });
                 });

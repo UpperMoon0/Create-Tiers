@@ -470,3 +470,7 @@ This route updates Markdown description text only. It does not update
 CurseForge's separate **License** field/tab. Repository `LICENSE`, packaged
 license text, the description's MIT paragraph, and the provider's selected
 license must agree, but the provider license is a separate owner-admin change.
+
+### Schematic payment failure and addon allocation
+
+The shared survival cannon scenario additionally exercises overlapping addon consume/damage predicates in both requirement orders, checks book and clipboard allocation, rejects an underfunded shot without mutation, and verifies rollback when simulated extraction succeeds but real extraction fails. It round-trips a paid belt while its destination is unloaded, resumes placement at the original loaded target, and changes a second paid flight's destination to bedrock before arrival. The failed flight must leave the destination intact and recover the actual extracted shaft/connector identities once. Tiered belt replacement over pre-existing block entities and belt-specific durability costs are explicitly refused before payment because they cannot be safely rolled back as physical belt escrow. Ordinary Create shots retain consume/damage support.

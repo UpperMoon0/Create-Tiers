@@ -3,90 +3,158 @@ package com.createtiers.foundation.utility;
 import com.simibubi.create.content.schematics.cannon.SchematicannonBlockEntity;
 import com.simibubi.create.content.schematics.requirement.ItemRequirement;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.block.Block;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import java.util.function.Function;
 import net.neoforged.neoforge.items.IItemHandler;
 import net.neoforged.neoforge.items.ItemHandlerHelper;
 
 import java.util.ArrayList;
-import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Map;
 
-/**
- * One cannon tick's consume-only material reservation. Every slot is reserved
- * at most once per item count, even when addon predicates overlap or aliases
- * do not stack. Failed real extraction never authorizes a shot.
- */
+/** Validate a complete shot; stage real extractions before committing consumption or wear. */
 public final class TierSchematicPayment {
-    private record Removal(IItemHandler handler, int slot, int count) {}
-    private record Reservation(ItemRequirement.StackRequirement required, List<Removal> removals) {}
-    private record Receipt(IItemHandler handler, int slot, ItemStack stack) {}
+    private record Slot(IItemHandler handler, int index, ItemStack stock) {}
+    private record Receipt(Slot slot, ItemStack original, int damage) {}
 
-    private final Map<IItemHandler, int[]> reserved = new IdentityHashMap<>();
-    private final List<Reservation> reservations = new ArrayList<>();
-    private final List<Receipt> receipts = new ArrayList<>();
-    private int next;
-    private ItemStack missing = ItemStack.EMPTY;
+    private List<TierMaterialAllocation.Demand> demands = List.of();
+    private final List<Slot> slots = new ArrayList<>();
+    private final List<ItemStack> paid = new ArrayList<>();
+    // Failed reinsertion must not depend on the block-drop gamerule.
+    private final List<ItemStack> rollbackEscrow = new ArrayList<>();
 
-    public void begin() {
-        reserved.clear();
-        reservations.clear();
-        receipts.clear();
-        next = 0;
-        missing = ItemStack.EMPTY;
+    public ListTag writeRecovery(Function<ItemStack, CompoundTag> encode) {
+        ListTag tag = new ListTag();
+        for (ItemStack stack : rollbackEscrow) tag.add(encode.apply(stack));
+        return tag;
     }
 
-    public boolean failed() { return !missing.isEmpty(); }
+    public void readRecovery(ListTag tag, Function<CompoundTag, ItemStack> decode) {
+        rollbackEscrow.clear();
+        for (int i = 0; i < tag.size(); i++) {
+            ItemStack stack = decode.apply(tag.getCompound(i));
+            if (!stack.isEmpty()) rollbackEscrow.add(stack);
+        }
+    }
+
+    public void flushRecovery(SchematicannonBlockEntity cannon) {
+        var world = cannon.getLevel();
+        if (world == null || world.isClientSide || rollbackEscrow.isEmpty()) return;
+        var pos = cannon.getBlockPos();
+        while (!rollbackEscrow.isEmpty()) {
+            ItemEntity item = new ItemEntity(world, pos.getX() + .5, pos.getY() + 1.1,
+                    pos.getZ() + .5, rollbackEscrow.get(0).copy());
+            item.setDefaultPickUpDelay();
+            if (!world.addFreshEntity(item)) return;
+            rollbackEscrow.remove(0);
+            cannon.setChanged();
+        }
+    }
+    private TierMaterialAllocation.Plan plan;
+    private ItemStack missing = ItemStack.EMPTY;
+    private boolean committed;
+    private boolean failed;
+    private int simulated;
+
+    public void begin() {
+        demands = List.of();
+        slots.clear();
+        paid.clear();
+        plan = null;
+        missing = ItemStack.EMPTY;
+        committed = false;
+        failed = false;
+        simulated = 0;
+    }
+
+    public void requirements(ItemRequirement requirement) {
+        demands = TierMaterialAllocation.demands(requirement.getRequiredItems());
+    }
+
+    public boolean failed() { return failed; }
     public ItemStack missing() { return missing.copy(); }
+    public List<ItemStack> paid() { return paid.stream().map(ItemStack::copy).toList(); }
 
     public boolean reserve(ItemRequirement.StackRequirement required, List<IItemHandler> handlers) {
-        int remaining = required.stack.getCount();
-        List<Removal> plan = new ArrayList<>();
-        for (IItemHandler handler : handlers) {
-            int[] used = reserved.computeIfAbsent(handler, h -> new int[h.getSlots()]);
-            for (int slot = 0; slot < used.length && remaining > 0; slot++) {
-                ItemStack visible = handler.getStackInSlot(slot);
-                if (visible.isEmpty()) continue;
-                ItemStack extractable = handler.extractItem(slot, visible.getCount(), true);
-                if (extractable.isEmpty() || !required.matches(extractable)) continue;
-                int count = Math.min(remaining, Math.max(0, extractable.getCount() - used[slot]));
-                if (count == 0) continue;
-                plan.add(new Removal(handler, slot, count));
-                remaining -= count;
-            }
-            if (remaining == 0) break;
+        if (plan == null) {
+            for (IItemHandler handler : handlers)
+                for (int slot = 0; slot < handler.getSlots(); slot++) {
+                    ItemStack visible = handler.getStackInSlot(slot);
+                    if (visible.isEmpty()) continue;
+                    ItemStack extractable = handler.extractItem(slot, visible.getCount(), true);
+                    if (!extractable.isEmpty()) slots.add(new Slot(handler, slot, extractable.copy()));
+                }
+            plan = TierMaterialAllocation.allocate(demands, slots.stream().map(Slot::stock).toList());
         }
-        if (remaining != 0) return false;
-        for (Removal removal : plan) reserved.get(removal.handler())[removal.slot()] += removal.count();
-        reservations.add(new Reservation(required, plan));
-        return true;
+        if (simulated >= demands.size() || demands.get(simulated).requirement() != required) return false;
+        int row = simulated++;
+        return plan.available()[row] == demands.get(row).count();
     }
 
     public boolean consume(ItemRequirement.StackRequirement required, SchematicannonBlockEntity cannon) {
-        if (failed()) return false;
-        if (next >= reservations.size() || reservations.get(next).required() != required) {
-            rollback(required, cannon);
+        if (failed) return false;
+        if (committed) return true;
+        if (plan == null || simulated != demands.size() || !plan.complete(demands)) {
+            fail(required.stack);
             return false;
         }
-        for (Removal removal : reservations.get(next++).removals()) {
-            ItemStack extracted = removal.handler().extractItem(removal.slot(), removal.count(), false);
-            if (!extracted.isEmpty()) receipts.add(new Receipt(removal.handler(), removal.slot(), extracted));
-            if (extracted.getCount() != removal.count() || !required.matches(extracted)) {
-                rollback(required, cannon);
+
+        List<Receipt> staged = new ArrayList<>();
+        for (int j = 0; j < slots.size(); j++) {
+            int count = 0, damage = 0;
+            ItemStack expected = ItemStack.EMPTY;
+            for (int i = 0; i < demands.size(); i++) {
+                int assigned = plan.assigned()[i][j];
+                if (assigned == 0) continue;
+                expected = demands.get(i).requirement().stack;
+                if (demands.get(i).damage()) damage += assigned; else count += assigned;
+            }
+            if (count == 0 && damage == 0) continue;
+            Slot slot = slots.get(j);
+            int extracting = damage > 0 ? 1 : count;
+            ItemStack wanted = slot.stock().copy();
+            wanted.setCount(extracting);
+            ItemStack extracted = slot.handler().extractItem(slot.index(), extracting, false);
+            if (!extracted.isEmpty()) staged.add(new Receipt(slot, extracted.copy(), damage));
+            if (!ItemStack.matches(wanted, extracted)) {
+                fail(expected);
+                for (int k = staged.size() - 1; k >= 0; k--)
+                    restore(staged.get(k).slot(), staged.get(k).original(), cannon);
                 return false;
             }
         }
+
+        // No inventory mutations after this point can invalidate the payment.
+        // Broken tools are consumed; surviving tools are returned or dropped,
+        // so a handler refusing insertion cannot silently eat a tool.
+        for (Receipt receipt : staged) {
+            if (receipt.damage() == 0) {
+                paid.add(receipt.original());
+                continue;
+            }
+            ItemStack worn = receipt.original().copy();
+            long nextDamage = (long) worn.getDamageValue() + receipt.damage();
+            if (nextDamage <= worn.getMaxDamage()) {
+                worn.setDamageValue((int) nextDamage);
+                restore(receipt.slot(), worn, cannon);
+            }
+        }
+        committed = true;
         return true;
     }
 
-    private void rollback(ItemRequirement.StackRequirement required, SchematicannonBlockEntity cannon) {
-        missing = required.stack.copy();
-        for (int i = receipts.size() - 1; i >= 0; i--) {
-            Receipt receipt = receipts.get(i);
-            ItemStack remainder = receipt.handler().insertItem(receipt.slot(), receipt.stack(), false);
-            if (!remainder.isEmpty()) remainder = ItemHandlerHelper.insertItemStacked(receipt.handler(), remainder, false);
-            if (!remainder.isEmpty()) Block.popResource(cannon.getLevel(), cannon.getBlockPos(), remainder);
+    private void fail(ItemStack stack) {
+        failed = true;
+        missing = stack.copy();
+    }
+
+    private void restore(Slot slot, ItemStack original, SchematicannonBlockEntity cannon) {
+        ItemStack remainder = slot.handler().insertItem(slot.index(), original.copy(), false);
+        if (!remainder.isEmpty()) remainder = ItemHandlerHelper.insertItemStacked(slot.handler(), remainder, false);
+        if (!remainder.isEmpty()) {
+            rollbackEscrow.add(remainder.copy());
+            cannon.setChanged();
         }
-        receipts.clear();
     }
 }
