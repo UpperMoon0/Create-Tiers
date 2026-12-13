@@ -11,6 +11,8 @@
     "GirderBlockTieredShaftMixin",
     "KineticBlockEntityTierMixin",
     "TierUpgradeBlockDropsMixin",
+    "TierSchematicRequirementMixin",
+    "TierSchematicSafeDataMixin",
     "ArmBlockEntityMixin",
     "SpeedGaugeBlockEntityMixin",
     "SpeedControllerTierRangeMixin",
@@ -25,12 +27,14 @@
     "SteamEngineBlockMixin",
     "SteamEnginePlacementHelperMixin",
     "PlacementOffsetTierDataMixin",
-    "BeltTieredShaftInteractionMixin"
+    "BeltTieredShaftInteractionMixin",
+    "GeneratedPackOrderMixin"
   ],
   "client": [
     "AbstractBlockEntityVisualAccessor",
     "BeltVisualMixin",
     "KineticBlockEntityRendererTierColorMixin",
+    "ItemColorsTierMixin",
     "ModelManagerMixin",
     "RotatingInstanceTierColorMixin",
     "SafeBlockEntityRendererTierAccentMixin",

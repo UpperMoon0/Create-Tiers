@@ -20,7 +20,8 @@ import java.util.List;
 /**
  * Adds tier tint channels to ordinary Create item models without replacing their
  * geometry. Untiered stacks remain visually identical because their item-color
- * handler returns the vanilla no-tint sentinel.
+ * lookup returns the vanilla no-tint sentinel for our reserved channels.
+ * Existing addon tint channels and their provider remain unchanged.
  */
 public final class TierUpgradeTintedItemModel extends BakedModelWrapper<BakedModel> {
 
@@ -77,7 +78,7 @@ public final class TierUpgradeTintedItemModel extends BakedModelWrapper<BakedMod
                 continue;
             }
             int tintIndex = mode == TierUpgradeItemTintPolicy.Mode.FULL
-                    ? 0
+                    ? TierUpgradeItemTintPolicy.SHAFT_TINT
                     : TierUpgradeItemTintPolicy.tintIndex(mode, quad.getSprite().contents().name());
             if (tintIndex < 0) {
                 result.add(quad);

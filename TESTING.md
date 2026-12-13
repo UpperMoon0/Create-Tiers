@@ -13,6 +13,7 @@ gates green.
 | JVM tests | Loader-independent tier policy and render math on both targets, plus loader-owned API/resource/KubeJS regressions | Real kinetic graph behavior |
 | Forge + NeoForge GameTests | Real Create kinetic propagation, overspeed semantics, stress caps, tier-upgrade/persistence behavior, native relay/control registration, adjustable Create components, and native tiered-shaft belt/steam-engine interoperability | Final rendered pixels, every third-party Create addon |
 | Native NeoForge client regression | Actual constructor-error screen, known-bad published binary control, and healthy integrated-world model/tint checks after two reloads | Other loader/pack-specific behavior or pixel-perfect visual parity |
+| Production Forge client | Published missing-refmap negative control; exact packaged candidate boot/join, production drop overload, real survival breaking and dropped-item re-placement | Full-pack compatibility or every Forge distribution |
 | Release gate | The same core and runtime contract completed for the exact release commit before packaging | Behavior outside the declared contract |
 
 The native client regression uses an independent post-render observer and screenshots of a real Xvfb client. It does not compare pixels against a golden image.
@@ -49,7 +50,7 @@ each of the four input faces and both input signs, against ordinary Create
 gearboxes, plus disconnect/reconnect from another face, custom entity NBT round-trip and wrench rotation. They also require
 tier preservation on both the simple and tool-aware drop paths.
 
-The Gradle Forge verifier also compares refmap members against the generated named-to-SRG mappings. Production Forge boot/join and survival breaking, and FTB pack compatibility remain separate acceptance checks; mapped GameTests cannot prove them.
+The Gradle Forge verifier also compares refmap members against the generated named-to-SRG mappings. The separate production Forge acceptance below verifies boot/join and survival breaking against the exact packaged JAR; mapped GameTests cannot prove those paths. Full-pack compatibility remains a separate acceptance check.
 
 ## Native NeoForge client acceptance (#4)
 
@@ -202,7 +203,7 @@ Progression-bypass GameTests start from **untiered** vanilla shafts and verify t
 
 Interaction-path GameTests execute Create's real helpers on both loaders. They verify that recipe-produced upgraded shafts retain their tier through normal shaft-extension `PlacementOffset` placement and direct shaft-on-Steam-Engine placement. They also exercise both registered upgraded and intrinsic tiered shaft items on an existing middle belt, then wrench the resulting pulley back to `MIDDLE` and assert that runtime state **and persisted NBT** contain no stale tier/source provenance while the correct shaft item is returned.
 
-Client-side JVM tests execute the numeric Rotation Speed Controller input validation directly at positive/negative tier limits and invalid values. Loader-specific model tests transform real `BakedQuad` instances through `TierUpgradeTintedItemModel`, asserting that generic full-item tinting inserts channel 0 while pre-existing selective tint channels are preserved.
+Client-side JVM tests execute the numeric Rotation Speed Controller input validation directly at positive/negative tier limits and invalid values. Loader-specific model tests transform real `BakedQuad` instances through `TierUpgradeTintedItemModel`, asserting that attached-tier tinting uses reserved internal channels while pre-existing addon channels retain their original provider behavior. The healthy native NeoForge fixture installs addon providers at both registration priorities and checks ordinary channels, tier channels and both gearbox item aliases after initial loading and two resource reloads.
 
 
 ### Creative-tab upgrade entries
@@ -220,3 +221,51 @@ Runtime GameTests cover both registered-upgraded vanilla shafts and intrinsic ti
 - BeltSlicer shortening must preserve endpoint tier/source provenance and refund the exact source shaft.
 
 These scenarios run on Forge 1.20.1 and NeoForge 1.21.1 and are part of the required exact-head runtime evidence.
+
+### Paid identity and resource semantics
+
+The required scenario catalog also covers schematic payment and safe tier data, transformed source-item drops/re-placement, gearbox aliases on every axis, belt extension in both endpoint directions, merge, successful split and failed split. Each case emits its own pass marker only after the assertions complete; both loader receipts must include all seven markers.
+
+Focused JVM tests cover effective source-texture metadata (including replacement PNG precedence, duplicate pack IDs, the kinetic source directory and reload), inherited geometry and texture-alias tint roles, saved generated-pack ordering and integer-capacity boundaries. The resource-order policy changes only this mod's generated defaults and preserves authored pack ordering. Runtime visual parity and the complete FTB/ATM/Craftoria profiles still require their own pack acceptance; unit/source conformance is not a screenshot comparison.
+
+## Production Forge packaged-JAR acceptance (#9)
+
+The separate `tools/forge_production_acceptance.py` harness runs the actual
+reobfuscated Forge release artifact in a fresh Minecraft 1.20.1 installation.
+Its two cases use Forge **47.4.29**, matching issue #9, and released Create
+**6.0.8**. This observation profile does not change the configured Forge 47.4.16
+compilation/GameTest baseline.
+
+The published Forge 0.3.0 JAR is pinned by SHA-256 and must reproduce the exact
+`TierUpgradeBlockDropsMixin` missing-refmap selector failure. An unrelated
+dependency, graphics or installation error does not satisfy that control.
+
+The exact candidate then joins a disposable integrated **survival** world.
+A separately packaged observer registers one ordinary shaft upgrade through the
+public startup API. It places that upgraded item using the real server-player
+interaction, checks the simple production drop overload, mines the block through
+`ServerPlayerGameMode.destroyBlock`, requires exactly one shaft item with the
+same attached tier, and places the dropped item again. A nonblank world screenshot,
+all seven raw assertions, exact input hashes and a clean candidate exit are required.
+The observer itself is reobfuscated, has no dependency on compiled product classes,
+and is written under `build/forge-acceptance`; it is never a release JAR.
+
+Build the candidate and probe in one invocation for a manual run:
+
+~~~sh
+./gradlew :forge-1.20.1:verifyForgeArtifact :forge-1.20.1:forgeAcceptanceArtifacts
+version="$(sed -n 's/^mod_version=//p' gradle.properties | tr -d '\r')"
+xvfb-run -a -s '-screen 0 1440x900x24' /tmp/ct-acceptance-venv/bin/python \
+  tools/forge_production_acceptance.py --head "$(git rev-parse HEAD)" \
+  --candidate "forge-1.20.1/build/libs/create-tiers-forge-1.20.1-$version.jar" \
+  --observer forge-1.20.1/build/forge-acceptance/ct-forge-production-observer.jar \
+  --java /path/to/jdk17/bin/java \
+  --installation "$(mktemp -d)/launcher" --evidence build/forge-production-acceptance
+~~~
+
+Use the same isolated graphical prerequisites as the NeoForge client harness.
+The probe-only `forgeAcceptanceArtifacts` task leaves an already-built candidate
+unchanged, so CI can run it after core verification without replacing the tested
+JAR. The `--verify-only` mode rechecks archived raw logs, survival observations,
+screen digest and both pinned/candidate artifact identities. Passing helper tests
+alone does not constitute a successful native production run.

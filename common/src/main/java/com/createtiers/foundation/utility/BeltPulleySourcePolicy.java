@@ -7,7 +7,11 @@ import com.createtiers.content.kinetics.TieredShaftBlock;
 import com.createtiers.foundation.item.TierUpgradeItemData;
 import com.simibubi.create.AllBlocks;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 
@@ -18,6 +22,19 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 public final class BeltPulleySourcePolicy {
 
     private BeltPulleySourcePolicy() {
+    }
+
+    public static boolean isShaftStack(ItemStack stack) {
+        return stack.getItem() instanceof BlockItem item
+                && (item.getBlock() == AllBlocks.SHAFT.get() || item.getBlock() instanceof TieredShaftBlock);
+    }
+
+    /** Applies the paid shaft identity to a newly created pulley, never to a middle segment. */
+    public static void restoreStack(Level level, BlockPos pos, ItemStack stack) {
+        if (level.isClientSide || !isShaftStack(stack)) return;
+        Block block = ((BlockItem) stack.getItem()).getBlock();
+        AttachedTierTransfer.restore(level, pos, TierUpgradeItemData.getTier(stack),
+                BuiltInRegistries.BLOCK.getKey(block));
     }
 
     /**

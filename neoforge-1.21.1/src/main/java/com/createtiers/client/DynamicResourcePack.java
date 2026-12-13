@@ -250,6 +250,12 @@ public class DynamicResourcePack implements PackResources {
             }
         }
 
+        if (path.startsWith("textures/block/grayscale/") && path.endsWith(".png.mcmeta")) {
+            ResourceLocation image = Compat.rl(namespace, path.substring(0, path.length() - ".mcmeta".length()));
+            return GeneratedTextureSource.metadata(
+                    net.minecraft.client.Minecraft.getInstance().getResourceManager(), image);
+        }
+
         // Handle textures - Minecraft requests "textures/block/grayscale/shaft.png"
         if (path.startsWith("textures/block/grayscale/") && path.endsWith(".png")) {
             return getGrayscaleTextureStream(location);
@@ -281,29 +287,13 @@ public class DynamicResourcePack implements PackResources {
                 net.minecraft.server.packs.resources.ResourceManager rm = net.minecraft.client.Minecraft.getInstance()
                         .getResourceManager();
 
-                // Try different possible paths for the original texture in Create
-                String[] possiblePaths = {
-                        "textures/block/" + fileName,
-                        "textures/block/kinetic/" + fileName
-                };
-
-                net.minecraft.server.packs.resources.Resource originalResource = null;
-                ResourceLocation usedLoc = null;
-
-                for (String p : possiblePaths) {
-                    ResourceLocation loc = Compat.rl("create", p);
-                    java.util.Optional<net.minecraft.server.packs.resources.Resource> res = rm.getResource(loc);
-                    if (res.isPresent()) {
-                        originalResource = res.get();
-                        usedLoc = loc;
-                        break;
-                    }
-                }
-
-                if (originalResource == null) {
+                GeneratedTextureSource.Source source = GeneratedTextureSource.find(rm, location);
+                if (source == null) {
                     CreateTiers.LOGGER.error("Could not find original Create texture for grayscaling: {}", fileName);
                     return null;
                 }
+                var originalResource = source.texture();
+                ResourceLocation usedLoc = source.location();
 
                 CreateTiers.LOGGER.debug("Grayscaling texture {} from {}", location, usedLoc);
 
@@ -384,6 +374,9 @@ public class DynamicResourcePack implements PackResources {
             GRAYSCALE_TEXTURES.forEach(loc -> {
                 if (loc.getPath().startsWith(path)) {
                     output.accept(loc, getGrayscaleTextureStream(loc));
+                    IoSupplier<InputStream> metadata = GeneratedTextureSource.metadata(
+                            net.minecraft.client.Minecraft.getInstance().getResourceManager(), loc);
+                    if (metadata != null) output.accept(Compat.withSuffix(loc, ".mcmeta"), metadata);
                 }
             });
         }

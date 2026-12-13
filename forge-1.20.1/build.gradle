@@ -232,3 +232,29 @@ def prepareGameTestKubeJs = tasks.register('prepareGameTestKubeJs', Copy) {
 tasks.matching { it.name == 'runGameTestServer' }.configureEach {
     dependsOn prepareGameTestKubeJs
 }
+
+// Production Forge acceptance must use a reobfuscated probe as well as the
+// reobfuscated mod. Test probes stay outside build/libs and the release bundle.
+def forgeAcceptance = sourceSets.create('forgeAcceptance')
+forgeAcceptance.compileClasspath += sourceSets.main.compileClasspath
+tasks.named(forgeAcceptance.compileJavaTaskName, JavaCompile).configure {
+    options.compilerArgs += ['-proc:none']
+}
+
+tasks.register('forgeAcceptanceJar', Jar) {
+    group = 'verification'
+    description = 'Build the test-only production Forge client observer.'
+    archiveFileName = 'ct-forge-production-observer.jar'
+    destinationDirectory = layout.buildDirectory.dir('forge-acceptance')
+    from(forgeAcceptance.output)
+}
+
+reobf {
+    forgeAcceptanceJar {}
+}
+
+tasks.register('forgeAcceptanceArtifacts') {
+    group = 'verification'
+    // Preserve the exact candidate produced by the earlier core gate.
+    dependsOn 'reobfForgeAcceptanceJar'
+}

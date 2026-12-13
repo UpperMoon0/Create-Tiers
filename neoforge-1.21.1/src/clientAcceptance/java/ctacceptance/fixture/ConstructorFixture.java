@@ -18,6 +18,16 @@ public final class ConstructorFixture {
                 Class.forName("com.createtiers.api.TierRegistry")
                         .getMethod("register", ResourceLocation.class, tier)
                         .invoke(null, ResourceLocation.fromNamespaceAndPath("createtiers", "acceptance"), value);
+                if (!Boolean.getBoolean("ct.acceptance.failConstructor")) {
+                    // The healthy case uses only the candidate; historical error controls
+                    // must never depend on the newer attached-upgrade API.
+                    var register = Class.forName("com.createtiers.api.TierUpgradeRegistry")
+                            .getMethod("register", ResourceLocation.class, ResourceLocation.class, boolean.class);
+                    ResourceLocation tierId = ResourceLocation.fromNamespaceAndPath("createtiers", "acceptance");
+                    for (String item : new String[] {"shaft", "cogwheel", "vertical_gearbox"}) {
+                        register.invoke(null, ResourceLocation.fromNamespaceAndPath("create", item), tierId, false);
+                    }
+                }
                 System.out.println("CT_ACCEPTANCE_TIER_SEEDED");
             } catch (ReflectiveOperationException e) {
                 throw new IllegalStateException("CT_ACCEPTANCE_FIXTURE_SETUP_FAILED", e);

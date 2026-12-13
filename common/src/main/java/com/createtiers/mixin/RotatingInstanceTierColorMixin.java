@@ -54,10 +54,6 @@ public abstract class RotatingInstanceTierColorMixin {
     private void createtiers$keepAttachedTierColorFromBlockEntity(KineticBlockEntity blockEntity,
             CallbackInfoReturnable<RotatingInstance> cir) {
         createtiers$blockEntity = blockEntity;
-        if (KineticDebugger.isActive()) {
-            return;
-        }
-
         Color color = AttachedTierVisuals.getWholeRotatingModelColor(blockEntity);
         if (color != null) {
             createtiers$setColorAndReturn(color, cir);
@@ -69,7 +65,7 @@ public abstract class RotatingInstanceTierColorMixin {
             at = @At("HEAD"), cancellable = true)
     private void createtiers$keepAttachedTierColor(Color requestedColor,
             CallbackInfoReturnable<RotatingInstance> cir) {
-        if (KineticDebugger.isActive() || createtiers$blockEntity == null) {
+        if (createtiers$blockEntity == null) {
             return;
         }
 
@@ -89,7 +85,7 @@ public abstract class RotatingInstanceTierColorMixin {
 
     @Unique
     private void createtiers$applyAttachedTierColor(RotatingInstance instance) {
-        if (KineticDebugger.isActive() || createtiers$blockEntity == null) {
+        if (createtiers$blockEntity == null) {
             return;
         }
 

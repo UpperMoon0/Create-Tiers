@@ -36,17 +36,24 @@ public final class TieredSpeedControllerInputScreen extends Screen {
     @Override
     protected void init() {
         int fieldWidth = 150;
-        input = new EditBox(
+        if (input == null) {
+            input = new EditBox(
                 font,
                 (width - fieldWidth) / 2,
                 height / 2 - 4,
                 fieldWidth,
                 20,
                 Component.translatable("createtiers.speed_controller.input.field"));
-        input.setMaxLength(11);
-        input.setFilter(TieredSpeedControllerInputScreen::isPartialSignedInteger);
-        input.setValue(Integer.toString(initialValue));
-        input.setResponder(ignored -> validate());
+            input.setMaxLength(11);
+            input.setFilter(TieredSpeedControllerInputScreen::isPartialSignedInteger);
+            input.setValue(Integer.toString(initialValue));
+            input.setResponder(ignored -> validate());
+        } else {
+            // Screen rebuilds its widget list on resize. Reuse the editor so its
+            // pending text, selection, cursor and horizontal scroll all survive.
+            input.setX((width - fieldWidth) / 2);
+            input.setY(height / 2 - 4);
+        }
         addRenderableWidget(input);
         setInitialFocus(input);
         validate();

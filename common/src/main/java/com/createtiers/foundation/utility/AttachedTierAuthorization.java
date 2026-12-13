@@ -8,6 +8,7 @@ import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 
@@ -18,10 +19,24 @@ public final class AttachedTierAuthorization {
         if (block == null || tier == null) return false;
         ResourceLocation tierId = TierRegistry.getId(tier);
         if (tierId == null) return false;
-        Item item = block.asItem();
-        if (item == Items.AIR) return false;
+        return isRegisteredBlockAlias(block, tierId);
+    }
+
+    /** BlockItem aliases (for example Create's vertical gearbox) share one placed variant. */
+    public static boolean isRegisteredForItem(Item item, ResourceLocation tierId) {
+        if (item == Items.AIR || tierId == null) return false;
         ResourceLocation itemId = BuiltInRegistries.ITEM.getKey(item);
-        return itemId != null && TierUpgradeRegistry.isRegistered(itemId, tierId);
+        if (itemId != null && TierUpgradeRegistry.isRegistered(itemId, tierId)) return true;
+        return item instanceof BlockItem blockItem && isRegisteredBlockAlias(blockItem.getBlock(), tierId);
+    }
+
+    private static boolean isRegisteredBlockAlias(Block block, ResourceLocation tierId) {
+        for (TierUpgradeRegistry.Registration registration : TierUpgradeRegistry.getAll()) {
+            if (!registration.tierId().equals(tierId)) continue;
+            Item registered = BuiltInRegistries.ITEM.get(registration.itemId());
+            if (registered instanceof BlockItem blockItem && blockItem.getBlock() == block) return true;
+        }
+        return false;
     }
 
     public static boolean canCarry(KineticBlockEntity kinetic, Tier tier) {

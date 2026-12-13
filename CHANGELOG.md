@@ -10,6 +10,21 @@
 - Include the MIT license text in source and packaged JARs, matching the declared mod license.
 - Align build dependencies and their companions with stable Create 6.0.8 on Forge 1.20.1 and 6.0.10 on NeoForge 1.21.1; retain the released 6.0.10 graphical regression controls.
 
+- Bind schematic tier/source serialization to the correctly paid upgraded source item; preserve valid block-item aliases such as both gearbox orientations.
+- Preserve attached tiers on legitimate transformed-block source drops and exact pulley identities through extension, merge, split, failed split and shortening.
+- Align fallback partial geometry on all axes and match Create's negative-facing gearbox animation signs.
+- Preserve stress/debug feedback and addon item-color providers while applying intrinsic and attached tier colors.
+- Put generated packs below authored overrides, including previously saved pack selections; retain effective animated-texture metadata and inherited model geometry/material tint semantics.
+- Reuse Create's casing-connected model/face behavior for native tiered encased components and gearboxes.
+- Correct slash-containing translation IDs, retain unfinished RPM edits on resize, use the runtime's Forge data-pack format and saturate the legacy integer capacity helper.
+- Make compile-only Flywheel APIs available when compiling NeoForge unit tests.
+
+### Verification
+
+- Require independent schematic/payment, transformed-drop, gearbox-alias and belt-editing GameTest evidence on both loaders.
+- Add packaged Forge 47.4.29 boot/join/survival-drop acceptance against the reported production environment, with the published broken binary as a required negative control.
+- Check addon item-color providers at both registration priorities and gearbox aliases in the healthy native NeoForge client through resource reloads.
+
 ## 0.3.0
 
 ### Compatibility
