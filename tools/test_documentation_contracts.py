@@ -13,7 +13,7 @@ BINDING = (ROOT / "common/src/main/java/com/createtiers/integration/kubejs/Creat
 class PackAuthorDocumentationContracts(unittest.TestCase):
     def test_supported_versions_and_dependencies_are_prominent(self):
         self.assertIn("Create 6.0.8", README)
-        self.assertIn("Create 6.0.11", README)
+        self.assertIn("Create 6.0.10", README)
         self.assertIn("KubeJS is the supported script configuration route", README)
         self.assertIn("Jade is optional", README)
 

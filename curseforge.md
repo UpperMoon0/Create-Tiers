@@ -20,10 +20,12 @@ Create Tiers was inspired by the tiered kinetic progression found in [Greate](ht
 
 ## Supported Versions
 
-Current tested baselines:
+Current dependency targets:
 
 * **Minecraft 1.20.1** — Forge 47.x — Create 6.0.8
-* **Minecraft 1.21.1** — NeoForge 21.1.x — Create 6.0.11
+* **Minecraft 1.21.1** — NeoForge 21.1.x — Create 6.0.10
+
+These entries describe the configured dependency targets. Check the [verification and pack compatibility notes](https://github.com/UpperMoon0/Create-Tiers/blob/main/TESTING.md) for exact-build Java/Minecraft acceptance requirements before relying on a particular build or modpack as verified.
 
 ## KubeJS Integration
 
