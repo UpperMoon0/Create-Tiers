@@ -158,18 +158,51 @@ public final class ForgeProductionObserver {
         require(level.isEmptyBlock(position), "Survival break left the shaft in the world");
         List<ItemEntity> drops = level.getEntitiesOfClass(ItemEntity.class, new AABB(position).inflate(2));
         require(drops.size() == 1, "Survival break did not produce exactly one item entity");
-        ItemStack dropped = drops.get(0).getItem();
-        require(dropped.is(shaft.asItem()) && dropped.getCount() == 1,
+        ItemEntity drop = drops.get(0);
+        ItemStack dropped = drop.getItem();
+        int observedDropCount = dropped.getCount();
+        require(dropped.is(shaft.asItem()) && observedDropCount == 1,
                 "Survival tool break returned the wrong item or quantity");
         assertTier(dropped);
 
+        ItemStack recovered = pickUpDrop(player, drop, shaft);
         BlockPos replacement = position.east(3);
-        placeWithPlayer(player, replacement, dropped.copy());
+        placeWithPlayer(player, replacement, recovered);
         assertPlacedTier(player, replacement, shaft);
+        require(recovered.isEmpty() && player.getMainHandItem().isEmpty(),
+                "Survival replacement did not consume the recovered drop");
+        require(player.getInventory().countItem(shaft.asItem()) == 0,
+                "Survival replacement left a duplicate shaft in the inventory");
+        require(drop.isRemoved() && level.getEntitiesOfClass(ItemEntity.class, new AABB(position).inflate(2)).isEmpty(),
+                "Survival replacement left the original drop in the world");
         return Map.of("head", HEAD, "passed", true, "assertions", ASSERTIONS,
                 "game_mode", "survival", "drop_item", SHAFT_ID.toString(),
-                "drop_count", dropped.getCount(), "tier", TIER_ID.toString(),
+                "drop_count", observedDropCount, "tier", TIER_ID.toString(),
                 "player_joined", player.getUUID().toString());
+    }
+
+    private static ItemStack pickUpDrop(ServerPlayer player, ItemEntity drop, Block shaft) {
+        var inventory = player.getInventory();
+        require(inventory.countItem(shaft.asItem()) == 0, "Player already held a replacement shaft before pickup");
+        CompoundTag originalTag = drop.getItem().getTag();
+        require(originalTag != null, "Original drop had no tier data before pickup");
+        CompoundTag expectedTag = originalTag.copy();
+        player.teleportTo(drop.getX(), drop.getY(), drop.getZ());
+        drop.setNoPickUpDelay();
+        drop.playerTouch(player);
+        require(drop.isRemoved(), "Survival player did not pick up the original drop entity");
+        require(inventory.countItem(shaft.asItem()) == 1, "Pickup did not recover exactly one shaft");
+        for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
+            if (!inventory.getItem(slot).is(shaft.asItem())) continue;
+            ItemStack recovered = inventory.removeItemNoUpdate(slot);
+            assertTier(recovered);
+            require(expectedTag.equals(recovered.getTag()), "Pickup changed the original dropped item's data");
+            require(slot != inventory.selected, "Pickup unexpectedly replaced the survival tool");
+            inventory.setItem(slot, player.getMainHandItem());
+            player.setItemInHand(InteractionHand.MAIN_HAND, recovered);
+            return recovered;
+        }
+        throw new AssertionError("Picked-up shaft was absent from the player's inventory");
     }
 
     private static void placeWithPlayer(ServerPlayer player, BlockPos position, ItemStack stack) {
