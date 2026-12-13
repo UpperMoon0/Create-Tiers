@@ -27,6 +27,10 @@ class ForgeArtifactTest(unittest.TestCase):
                 "reload": f"L{verifier.MODEL_MANAGER};m_300_{verifier.RELOAD_DESCRIPTOR}"
             },
         }
+        self.override_methods = {}
+        for i, (name, selector, target, declaration, method, desc) in enumerate(verifier.OVERRIDE_SELECTORS):
+            member = self.override_methods.setdefault((declaration, method, desc), f"m_{400+i}_")
+            self.mappings.setdefault(verifier.MIXIN_PREFIX + name, {})[selector] = f"L{target};{member}{desc}"
         self.refmap = {"mappings": copy.deepcopy(self.mappings),
                        "data": {"searge": copy.deepcopy(self.mappings)}}
 
@@ -36,13 +40,15 @@ class ForgeArtifactTest(unittest.TestCase):
             verifier.CONFIG: json.dumps({
                 "refmap": verifier.REFMAP,
                 "package": "com.createtiers.mixin",
-                "mixins": ["TierUpgradeBlockDropsMixin", "BeltSlicerMixin"],
-                "client": ["ModelManagerMixin"],
+                "mixins": ["TierUpgradeBlockDropsMixin", "BeltSlicerMixin"] + sorted({
+                    row[0] for row in verifier.OVERRIDE_SELECTORS if row[0] != "SafeBlockEntityRendererTierAccentMixin"}),
+                "client": ["ModelManagerMixin", "SafeBlockEntityRendererTierAccentMixin"],
             }),
             verifier.REFMAP: json.dumps(self.refmap),
             verifier.MIXIN + ".class": b"class",
             verifier.MODEL_MIXIN + ".class": b"class",
             verifier.BELT_MIXIN + ".class": b"class",
+            **{verifier.MIXIN_PREFIX + row[0] + ".class": b"class" for row in verifier.OVERRIDE_SELECTORS},
         }
 
     def make(self, entries=None, duplicate=None):
@@ -75,8 +81,30 @@ class ForgeArtifactTest(unittest.TestCase):
             content += f"{owner} {owner}\n"
             for selector, member in methods:
                 content += f"\t{selector} {member}\n"
+        for owner in sorted({key[0] for key in self.override_methods}):
+            content += f"{owner} {owner}\n"
+            for (declaration, method, desc), member in self.override_methods.items():
+                if declaration == owner:
+                    content += f"\t{method} {desc} {member}\n"
         mapping.write_text(content, encoding="utf-8")
         return mapping
+
+    def test_missing_inherited_override_or_vanilla_call_rejected(self):
+        original = copy.deepcopy(self.refmap)
+        for name, selector, *_ in verifier.OVERRIDE_SELECTORS:
+            with self.subTest(name=name, selector=selector):
+                self.refmap = copy.deepcopy(original)
+                del self.refmap["mappings"][verifier.MIXIN_PREFIX + name][selector]
+                self.make()
+                self.reject("unusable SRG mapping")
+
+    def test_inherited_override_must_match_generated_declaration(self):
+        name, selector, target, _, _, desc = verifier.OVERRIDE_SELECTORS[0]
+        for namespace in (self.refmap["mappings"], self.refmap["data"]["searge"]):
+            namespace[verifier.MIXIN_PREFIX + name][selector] = f"L{target};m_999999_{desc}"
+        self.make()
+        with self.assertRaisesRegex(ValueError, "differs from generated mapping"):
+            verifier.verify(self.path, self.write_mappings())
 
     def test_matches_exact_generated_srg_members(self):
         self.make()

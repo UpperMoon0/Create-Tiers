@@ -28,7 +28,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(value = GirderBlock.class, remap = false)
 public abstract class GirderBlockTieredShaftMixin {
 
-    @Inject(method = "use", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "use", remap = true, at = @At("HEAD"), cancellable = true)
     private void createtiers$acceptTieredShaft(BlockState state, Level level, BlockPos pos, Player player,
             InteractionHand hand, BlockHitResult hit, CallbackInfoReturnable<InteractionResult> cir) {
         if (player == null) return;

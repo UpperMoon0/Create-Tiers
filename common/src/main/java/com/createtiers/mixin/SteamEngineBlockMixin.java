@@ -30,19 +30,19 @@ public abstract class SteamEngineBlockMixin {
         cir.setReturnValue(shaftState.getValue(ShaftBlock.AXIS) != SteamEngineBlock.getFacing(engineState).getAxis());
     }
 
-    @Inject(method = "onPlace", at = @At("HEAD"))
+    @Inject(method = "onPlace", remap = true, at = @At("HEAD"))
     private void createtiers$captureAttachedTierBeforePoweredShaftReplacement(
             BlockState state, Level level, BlockPos pos, BlockState oldState, boolean movedByPiston, CallbackInfo ci) {
         AttachedTierTransfer.begin(level, SteamEngineBlock.getShaftPos(state, pos));
     }
 
-    @Inject(method = "onPlace", at = @At("RETURN"))
+    @Inject(method = "onPlace", remap = true, at = @At("RETURN"))
     private void createtiers$restoreAttachedTierAfterPoweredShaftReplacement(
             BlockState state, Level level, BlockPos pos, BlockState oldState, boolean movedByPiston, CallbackInfo ci) {
         AttachedTierTransfer.end(level, SteamEngineBlock.getShaftPos(state, pos));
     }
 
-    @Inject(method = "onRemove", at = @At("RETURN"))
+    @Inject(method = "onRemove", remap = true, at = @At("RETURN"))
     private void createtiers$scheduleTieredPoweredShaftRevert(BlockState state, Level level, BlockPos pos,
             BlockState newState, boolean movedByPiston, CallbackInfo ci) {
         if (state.is(newState.getBlock())) {

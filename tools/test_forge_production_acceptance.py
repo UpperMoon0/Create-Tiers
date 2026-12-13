@@ -3,6 +3,8 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
+import zipfile
 
 import forge_production_acceptance as acceptance
 
@@ -12,6 +14,15 @@ MIXIN_FAILURE = (
     "org.spongepowered.asm.mixin.injection.throwables.InvalidInjectionException: "
     "createtiers$preserveTierSimple could not find any targets matching "
     "'getDrops(Lnet/minecraft/world/level/block/state/BlockState;' No refMap loaded."
+)
+POWERED_FAILURE = (
+    "Mixin apply failed createtiers.mixins.json:PoweredShaftBlockMixin -> "
+    "com.simibubi.create.content.kinetics.steamEngine.PoweredShaftBlock: "
+    "org.spongepowered.asm.mixin.injection.throwables.InvalidInjectionException "
+    "Critical injection failure: @Inject annotation on "
+    "createtiers$captureAttachedTierBeforePoweredShaftRevert could not find any targets "
+    "matching 'tick' in com.simibubi.create.content.kinetics.steamEngine.PoweredShaftBlock. "
+    "Using refmap createtiers-refmap.json"
 )
 HEALTHY_LOG = "CT_FORGE_PRODUCTION_TIER_SEEDED\nCT_FORGE_PRODUCTION_SURVIVAL_PASS\n"
 
@@ -31,6 +42,45 @@ class ForgeProductionEvidenceTests(unittest.TestCase):
             self.assertFalse(acceptance.reported_mixin_failure(MIXIN_FAILURE.replace(part, "unrelated")))
         self.assertFalse(acceptance.reported_mixin_failure("Missing Create dependency"))
 
+    def test_exact_observed_powered_shaft_failure_is_not_generic(self):
+        self.assertTrue(acceptance.powered_shaft_remap_failure(POWERED_FAILURE))
+        for part in ("PoweredShaftBlockMixin", "InvalidInjectionException", "'tick'",
+                     "createtiers$captureAttachedTierBeforePoweredShaftRevert", "createtiers-refmap.json"):
+            self.assertFalse(acceptance.powered_shaft_remap_failure(POWERED_FAILURE.replace(part, "unrelated")))
+        self.assertNotIn(acceptance.classify("candidate", POWERED_FAILURE + HEALTHY_LOG,
+                         observation(), HEAD, True, False, False), acceptance.expected_statuses("candidate"))
+
+    def test_observed_control_requires_exact_raw_missing_refmap_archive(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            candidate, evidence, summary = self.fixture(Path(temporary))
+            directory = evidence / "published-0.3.0"
+            row = summary["cases"][0]
+            row["status"] = acceptance.HISTORICAL_FAILURES[1]
+            (directory / "process.log").write_text(POWERED_FAILURE)
+            (directory / "result.json").write_text(json.dumps(row))
+            (evidence / "summary.json").write_text(json.dumps(summary))
+            with self.assertRaisesRegex(ValueError, "control archive differs"):
+                acceptance.validate_evidence(evidence, HEAD, candidate)
+            archive = directory / "mods" / acceptance.PUBLISHED_FILE
+            archive.parent.mkdir()
+            with zipfile.ZipFile(archive, "w") as z:
+                z.writestr("createtiers.mixins.json", json.dumps({
+                    "refmap": "createtiers-refmap.json",
+                    "mixins": ["TierUpgradeBlockDropsMixin", "PoweredShaftBlockMixin"]}))
+            with self.assertRaisesRegex(ValueError, "control archive differs"):
+                acceptance.validate_evidence(evidence, HEAD, candidate)
+            old_spec = acceptance.DOWNLOADS["published-0.3.0"]
+            new_spec = (old_spec[0], old_spec[1], acceptance.digest(archive))
+            next(item for item in row["jars"] if item["role"] == "candidate")["sha256"] = new_spec[2]
+            (directory / "result.json").write_text(json.dumps(row))
+            (evidence / "summary.json").write_text(json.dumps(summary))
+            with patch.dict(acceptance.DOWNLOADS, {"published-0.3.0": new_spec}):
+                acceptance.validate_evidence(evidence, HEAD, candidate)
+                row["timed_out"] = True
+                (directory / "result.json").write_text(json.dumps(row))
+                (evidence / "summary.json").write_text(json.dumps(summary))
+                with self.assertRaisesRegex(ValueError, "did not fail naturally"):
+                    acceptance.validate_evidence(evidence, HEAD, candidate)
     def test_candidate_requires_survival_world_drop_and_frame_evidence(self):
         args = ("candidate", HEALTHY_LOG, observation(), HEAD, True, False, False)
         self.assertEqual(acceptance.classify(*args), "survival-drop-pass")

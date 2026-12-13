@@ -1,7 +1,7 @@
 """Verify #9 with real production Forge JARs, a joined world and survival drops.
 
 Run on a dedicated Xvfb display. The published 0.3.0 binary must reproduce its
-specific missing-refmap injection failure; the exact candidate must boot and
+a precisely identified missing-remap injection failure; the exact candidate must boot and
 preserve a registered upgrade through real player placement and survival mining.
 """
 from __future__ import annotations
@@ -16,6 +16,7 @@ import signal
 import subprocess
 import sys
 import time
+import zipfile
 
 from client_acceptance import digest, download, logs, screenshot, stop_client, text_file, write_json
 
@@ -25,6 +26,8 @@ CREATE_VERSION = "6.0.8"
 CREATE_SHA256 = "6fbb910c367dbce8e4fc7e5bf64b6edd4de980906ed00af8e47e4af843c0d9b0"
 USER_ID = "00000000-0000-4000-8000-000000000043"
 CASES = ("published-0.3.0", "candidate")
+PUBLISHED_FILE = "create-tiers-forge-1.20.1-0.3.0.jar"
+HISTORICAL_FAILURES = ("reported-mixin-failure", "published-powered-shaft-remap-failure")
 ASSERTIONS = [
     "integrated-world-joined", "survival-player", "upgraded-item-placed",
     "simple-production-drop", "survival-tool-break", "single-preserved-drop", "dropped-item-replaced",
@@ -52,6 +55,37 @@ def reported_mixin_failure(log: str) -> bool:
     )) for line in log.splitlines())
 
 
+def powered_shaft_remap_failure(log: str) -> bool:
+    # Build #11 observed a different first failing injection on the exact
+    # published binary. Never classify an arbitrary crash as this control.
+    return any(all(part in line for part in (
+        "PoweredShaftBlockMixin", "InvalidInjectionException",
+        "createtiers$captureAttachedTierBeforePoweredShaftRevert",
+        "could not find any targets matching 'tick' in "
+        "com.simibubi.create.content.kinetics.steamEngine.PoweredShaftBlock",
+        "Using refmap createtiers-refmap.json",
+    )) for line in log.splitlines())
+
+
+def verify_published_archive(path: Path) -> None:
+    # Raw historical bytes are required when the first observed failure is
+    # not the exact #9 log. A missing configured refmap in that immutable
+    # release, plus the exact runtime selector failure, proves the control.
+    if not path.is_file() or path.is_symlink() or digest(path) != DOWNLOADS["published-0.3.0"][2]:
+        raise ValueError("Published Forge control archive differs")
+    with zipfile.ZipFile(path) as archive:
+        config = json.loads(archive.read("createtiers.mixins.json"))
+        if (config.get("refmap") != "createtiers-refmap.json"
+                or config["refmap"] in archive.namelist()
+                or "PoweredShaftBlockMixin" not in config.get("mixins", [])
+                or "TierUpgradeBlockDropsMixin" not in config.get("mixins", [])):
+            raise ValueError("Published Forge control does not demonstrate the missing configured refmap")
+
+
+def expected_statuses(case: str) -> tuple[str, ...]:
+    return HISTORICAL_FAILURES if case == "published-0.3.0" else ("survival-drop-pass",)
+
+
 def valid_observation(observation: dict, head: str) -> bool:
     expected = {
         "head": head, "passed": True, "assertions": ASSERTIONS, "game_mode": "survival",
@@ -70,6 +104,8 @@ def classify(case: str, log: str, observation: dict, head: str,
         return "setup-failure"
     if reported_mixin_failure(log):
         return "reported-mixin-failure"
+    if powered_shaft_remap_failure(log):
+        return "published-powered-shaft-remap-failure"
     if (case == "candidate" and screenshot_ok and not timed_out
             and valid_observation(observation, head)
             and "CT_FORGE_PRODUCTION_TIER_SEEDED" in log
@@ -169,9 +205,12 @@ def run_case(case: str, root: Path, installation: Path, installed_version: str,
                       (observations / "observer-failure.txt").exists(), timed_out)
     if case == "candidate" and proc.returncode != 0:
         status = "unexpected-exit"
-    expected = "reported-mixin-failure" if case == "published-0.3.0" else "survival-drop-pass"
+    if case == "published-0.3.0" and (timed_out or proc.returncode == 0 or observation):
+        status = "unexpected-exit"
+    expected = expected_statuses(case)
     result.update({
-        "status": status, "expected": expected, "passed": status == expected,
+        "status": status, "expected": list(expected), "passed": status in expected,
+        "timed_out": timed_out,
         "elapsed_seconds": round(time.monotonic() - start, 2), "screenshot": screen,
         "capture_error": capture_error, "observation": observation,
         "observer_failure": text_file(observations / "observer-failure.txt"),
@@ -224,9 +263,15 @@ def validate_evidence(root: Path, head: str, candidate: Path) -> None:
             raise ValueError("Production Forge historical binary differs")
         actual = classify(case, logs(directory), observation, head, screen_ok,
                           (directory / "observations/observer-failure.txt").exists(), False)
-        expected_status = "reported-mixin-failure" if case == "published-0.3.0" else "survival-drop-pass"
-        if actual != expected_status or row.get("status") != actual:
+        if actual not in expected_statuses(case) or row.get("status") != actual:
             raise ValueError("Production Forge raw log and result differ")
+        if case == "published-0.3.0":
+            if (type(row.get("exit_code")) is not int or row["exit_code"] == 0
+                    or row.get("timed_out", False) or observation):
+                raise ValueError("Published Forge control did not fail naturally")
+            historical = directory / "mods" / PUBLISHED_FILE
+            if actual == HISTORICAL_FAILURES[1] or historical.exists():
+                verify_published_archive(historical)
 
 
 def main() -> int:
@@ -273,6 +318,7 @@ def main() -> int:
         cache = installation / "acceptance-inputs"
         cache.mkdir()
         jars = {name: download(cache, spec) for name, spec in DOWNLOADS.items()}
+        verify_published_archive(jars["published-0.3.0"])
         jars["candidate"] = candidate
         version = install_client(installation, java, args.install_timeout)
         for case in CASES:

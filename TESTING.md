@@ -488,3 +488,19 @@ A fully paid native cannon flight is partially staged with the production segmen
 ### Staged belt lifecycle
 
 The same native survival scenario now stages two paid pulley block entities, rejects the following segment, round-trips both leases, and detaches the failed flight. The fixture temporarily substitutes an unloaded coordinate for the second serialized recovery position to exercise the real rollback WAIT branch while leaving the native test chunk ticking; this is fault injection, not a real chunk unload/reload test. Eight ordinary server ticks must preserve both leases, zero belt length, the pending escrow and exact drop counts. Restoring the actual journal coordinate permits rollback, followed by a deliberately denied refund, compressed save/reload and exactly-once full repayment. Committed complete belts must still have their native length and no lease after subsequent normal ticks. Both loaders use the same assertions.
+
+### Forge inherited production selectors
+
+Owner build #11 at `8ca26d2` passed core verification but both native Forge clients
+failed at `PoweredShaftBlockMixin.tick` before survival could run. The exact
+published 0.3.0 binary lacks a refmap, while the candidate had a refmap for the
+original reported Block.getDrops issue but omitted inherited Create overrides.
+Compare the pinned Create 6.0.8-289 production bytecode with ForgeGradle's
+Minecraft mappings: remap Minecraft override selectors and vanilla invocation
+targets explicitly, leaving native Create method names unmapped. Archive
+validation additionally requires all eight inherited selectors and three
+vanilla invocation selectors in both namespaces, matches the generated vanilla
+declaration, and rejects a missing or incorrect member. Targeted annotation
+processing is not a substitute for actual production client acceptance. The
+published control's first observed failure is a different selector from issue
+#9; do not claim the original issue's exact log was reproduced.

@@ -42,7 +42,7 @@ public abstract class BeltConnectorItemMixin {
             method = "createBelts",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/world/level/Level;destroyBlock(Lnet/minecraft/core/BlockPos;Z)Z",
+                    target = "Lnet/minecraft/world/level/Level;destroyBlock(Lnet/minecraft/core/BlockPos;Z)Z", remap = true,
                     ordinal = 0))
     private static boolean createtiers$captureTierBeforePulleyDestroy(Level level, BlockPos pos, boolean drop) {
         BlockState state = level.getBlockState(pos);

@@ -35,6 +35,48 @@ RELOAD_DESCRIPTOR = ("(Lnet/minecraft/server/packs/resources/PreparableReloadLis
                      "Ljava/util/concurrent/Executor;Ljava/util/concurrent/Executor;)"
                      "Ljava/util/concurrent/CompletableFuture;")
 
+# Create's own method names are not remapped, but its Minecraft overrides
+# and calls to vanilla members are. Verify both namespaces and match the
+# exact inherited declaration in ForgeGradle's generated mapping file.
+MIXIN_PREFIX = "com/createtiers/mixin/"
+CREATE_PREFIX = "com/simibubi/create/"
+BLOCK_BEHAVIOUR = "net/minecraft/world/level/block/state/BlockBehaviour"
+LEVEL = "net/minecraft/world/level/Level"
+LEVEL_WRITER = "net/minecraft/world/level/LevelWriter"
+STATE = "Lnet/minecraft/world/level/block/state/BlockState;"
+POS = "Lnet/minecraft/core/BlockPos;"
+BLOCK_CHANGE = "(" + STATE + "L" + LEVEL + ";" + POS + STATE + "Z)V"
+BLOCK_USE = ("(" + STATE + "L" + LEVEL + ";" + POS
+             + "Lnet/minecraft/world/entity/player/Player;Lnet/minecraft/world/InteractionHand;"
+             "Lnet/minecraft/world/phys/BlockHitResult;)Lnet/minecraft/world/InteractionResult;")
+BELT = CREATE_PREFIX + "content/kinetics/belt/BeltBlock"
+ENGINE = CREATE_PREFIX + "content/kinetics/steamEngine/SteamEngineBlock"
+# mixin, named selector, runtime owner, vanilla mapping owner, method, descriptor
+OVERRIDE_SELECTORS = (
+    ("PoweredShaftBlockMixin", "tick", CREATE_PREFIX + "content/kinetics/steamEngine/PoweredShaftBlock",
+     BLOCK_BEHAVIOUR, "tick", "(" + STATE + "Lnet/minecraft/server/level/ServerLevel;" + POS
+     + "Lnet/minecraft/util/RandomSource;)V"),
+    ("SteamEngineBlockMixin", "onPlace", ENGINE, BLOCK_BEHAVIOUR, "onPlace", BLOCK_CHANGE),
+    ("SteamEngineBlockMixin", "onRemove", ENGINE, BLOCK_BEHAVIOUR, "onRemove", BLOCK_CHANGE),
+    ("BeltBlockMixin", "getDrops", BELT, BLOCK_BEHAVIOUR, "getDrops",
+     "(" + STATE + "Lnet/minecraft/world/level/storage/loot/LootParams$Builder;)Ljava/util/List;"),
+    ("BeltBlockMixin", "onRemove", BELT, BLOCK_BEHAVIOUR, "onRemove", BLOCK_CHANGE),
+    ("BeltTieredShaftInteractionMixin", "use", BELT, BLOCK_BEHAVIOUR, "use", BLOCK_USE),
+    ("GirderBlockTieredShaftMixin", "use", CREATE_PREFIX + "content/decoration/girder/GirderBlock",
+     BLOCK_BEHAVIOUR, "use", BLOCK_USE),
+    ("SafeBlockEntityRendererTierAccentMixin", "render",
+     CREATE_PREFIX + "foundation/blockEntity/renderer/SafeBlockEntityRenderer",
+     "net/minecraft/client/renderer/blockentity/BlockEntityRenderer", "render",
+     "(Lnet/minecraft/world/level/block/entity/BlockEntity;FLcom/mojang/blaze3d/vertex/PoseStack;"
+     "Lnet/minecraft/client/renderer/MultiBufferSource;II)V"),
+    ("BeltBlockMixin", "L" + LEVEL + ";removeBlockEntity(" + POS + ")V",
+     LEVEL, LEVEL, "removeBlockEntity", "(" + POS + ")V"),
+    ("BeltBlockMixin", "L" + LEVEL + ";setBlock(" + POS + STATE + "I)Z",
+     LEVEL, LEVEL, "setBlock", "(" + POS + STATE + "I)Z"),
+    ("BeltConnectorItemMixin", "L" + LEVEL + ";destroyBlock(" + POS + "Z)Z",
+     LEVEL, LEVEL_WRITER, "destroyBlock", "(" + POS + "Z)Z"),
+)
+
 
 def require(condition: bool, message: str) -> None:
     if not condition:
@@ -159,6 +201,18 @@ def verify(path: Path, mapping_path: Path | None = None) -> str:
                 "default and Forge namespace disagree on Inventory.placeItemBackInInventory")
         if generated is not None:
             validate_generated_mapping(generated, INVENTORY, "placeItemBackInInventory", INVENTORY_DESCRIPTOR, default)
+        for name, selector, target, declaration, method, desc in OVERRIDE_SELECTORS:
+            mixin = MIXIN_PREFIX + name
+            require(name in config.get("mixins", []) or name in config.get("client", []),
+                    f"{name} missing from mixin config")
+            unique_entry(archive, mixin + ".class")
+            default = check_mapping(mappings, mixin, selector, target, desc)
+            require(default == check_mapping(srg, mixin, selector, target, desc),
+                    f"default and Forge namespace disagree on {name}.{selector}")
+            if generated is not None:
+                # The refmap intentionally names the actual Create override
+                # or invocation owner, not its Minecraft declaring ancestor.
+                validate_generated_mapping(generated, declaration, method, desc, default.removeprefix(f"L{target};"))
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 

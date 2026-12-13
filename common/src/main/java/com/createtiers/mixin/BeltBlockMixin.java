@@ -83,7 +83,7 @@ public abstract class BeltBlockMixin {
         cir.setReturnValue(InteractionResult.SUCCESS);
     }
 
-    @Inject(method = "getDrops", at = @At("RETURN"), cancellable = true)
+    @Inject(method = "getDrops", remap = true, at = @At("RETURN"), cancellable = true)
     private void createtiers$replacePulleyShaftDrop(
             BlockState state, LootParams.Builder builder, CallbackInfoReturnable<List<ItemStack>> cir) {
         if (!state.hasProperty(BeltBlock.PART)) {
@@ -112,10 +112,10 @@ public abstract class BeltBlockMixin {
     }
 
     @Redirect(
-            method = "onRemove",
+            method = "onRemove", remap = true,
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/world/level/Level;removeBlockEntity(Lnet/minecraft/core/BlockPos;)V"))
+                    target = "Lnet/minecraft/world/level/Level;removeBlockEntity(Lnet/minecraft/core/BlockPos;)V", remap = true))
     private void createtiers$captureTierBeforeBeltEntityRemoval(Level level, BlockPos pos) {
         BlockEntity blockEntity = level.getBlockEntity(pos);
         if (blockEntity instanceof IAttachedTierBlockEntity tiered) {
@@ -132,10 +132,10 @@ public abstract class BeltBlockMixin {
     }
 
     @Redirect(
-            method = "onRemove",
+            method = "onRemove", remap = true,
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/world/level/Level;setBlock(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;I)Z"))
+                    target = "Lnet/minecraft/world/level/Level;setBlock(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;I)Z", remap = true))
     private boolean createtiers$restoreTieredPulley(Level level, BlockPos pos, BlockState requestedState, int flags) {
         PulleySource source = CREATETIERS$REMOVED_PULLEY_SOURCES.get().remove(pos);
         if (source == null || !AllBlocks.SHAFT.has(requestedState)) {
@@ -158,7 +158,7 @@ public abstract class BeltBlockMixin {
         return changed;
     }
 
-    @Inject(method = "onRemove", at = @At("RETURN"))
+    @Inject(method = "onRemove", remap = true, at = @At("RETURN"))
     private void createtiers$clearRemovedPulleyTiers(BlockState state, Level level, BlockPos pos,
             BlockState newState, boolean movedByPiston, CallbackInfo ci) {
         CREATETIERS$REMOVED_PULLEY_SOURCES.remove();
