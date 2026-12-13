@@ -26,6 +26,17 @@ public abstract class TierStagedBeltMixin implements TierStagedBeltAccess {
         createtiers$owner = TierSchematicWrite.claim((BeltBlockEntity) (Object) this, pos, state);
     }
 
+    /**
+     * A staged belt is not a live kinetic chain yet. In particular Create's
+     * ordinary tick initializes length-zero belts and destroys incomplete
+     * chains with drops. The cannon explicitly initializes the verified whole
+     * chain before releasing these leases; that direct static call is unchanged.
+     */
+    @Inject(method = "tick", at = @At("HEAD"), cancellable = true)
+    private void createtiers$suspendStagedBeltTick(CallbackInfo ci) {
+        if (createtiers$owner != null) ci.cancel();
+    }
+
     @Override
     public UUID createtiers$placementOwner() { return createtiers$owner; }
 

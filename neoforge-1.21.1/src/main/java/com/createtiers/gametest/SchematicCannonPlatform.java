@@ -101,6 +101,35 @@ final class SchematicCannonPlatform {
         level.setBlockEntity(restored);
     }
 
+    /**
+     * Fault injection in the native test only: temporarily make one actual
+     * journaled write unavailable to recovery, without unloading the test
+     * chunk whose block-entity ticks must be exercised. The real world queue
+     * encounters its ordinary isLoaded=false WAIT branch.
+     */
+    static void relocateRecoveryPosition(ServerLevel level, BlockPos origin, BlockPos from, BlockPos to) {
+        CompoundTag saved = TierSchematicEscrowData.get(level).save(new CompoundTag(), level.registryAccess());
+        var pending = saved.getList("Pending", net.minecraft.nbt.Tag.TAG_COMPOUND);
+        int changed = 0;
+        for (int i = 0; i < pending.size(); i++) {
+            CompoundTag entry = pending.getCompound(i);
+            if (entry.getLong("Origin") != origin.asLong()) continue;
+            CompoundTag flight = entry.getCompound("Flight");
+            long[] positions = flight.getLongArray("CreateTiersRecoveryPositions");
+            for (int j = 0; j < positions.length; j++) {
+                if (positions[j] == from.asLong()) {
+                    positions[j] = to.asLong();
+                    changed++;
+                }
+            }
+            flight.putLongArray("CreateTiersRecoveryPositions", positions);
+        }
+        if (changed != 1) throw new IllegalStateException("Expected one deferred recovery position, got " + changed);
+        var restored = TierSchematicEscrowData.load(saved, level.registryAccess());
+        level.getDataStorage().set(TierSchematicEscrowData.ID, restored);
+        restored.setDirty();
+    }
+
     static void reloadRecovery(ServerLevel level) {
         // Exercise the actual SavedData serializer and compressed disk format,
         // replacing the live cache with a fresh decoded instance.

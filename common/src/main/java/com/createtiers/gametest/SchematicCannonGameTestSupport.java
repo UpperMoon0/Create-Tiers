@@ -20,6 +20,7 @@ import com.simibubi.create.AllBlocks;
 import com.simibubi.create.AllItems;
 import com.simibubi.create.content.equipment.clipboard.ClipboardEntry;
 import com.simibubi.create.content.kinetics.belt.BeltBlock;
+import com.simibubi.create.content.kinetics.belt.BeltBlockEntity;
 import com.simibubi.create.content.kinetics.belt.BeltPart;
 import com.simibubi.create.content.kinetics.belt.item.BeltConnectorItem;
 import com.simibubi.create.content.kinetics.simpleRelays.ShaftBlock;
@@ -513,16 +514,38 @@ final class SchematicCannonGameTestSupport {
                         require(TierSchematicBelts.stageSegment(level, staged, stagedState, shaft,
                                         flight.casings[0], journal.getCompound(0), cannon::setChanged),
                                 "Could not stage the first paid pulley");
-                        level.setBlock(next, Blocks.CHEST.defaultBlockState(), 3);
-                        require(!TierSchematicBelts.stageSegment(level, next,
+                        // In the still-owned case stage a second paid pulley so
+                        // recovery can wait for another outstanding position.
+                        BlockPos obstruction;
+                        int refused;
+                        if (mode == PartialRollback.OWNED) {
+                            BlockPos secondSource = source.east(start ? 1 : 3);
+                            BlockState secondState = level.getBlockState(secondSource);
+                            ItemStack secondShaft = BeltPulleySourcePolicy.sourceStack(level.getBlockEntity(secondSource));
+                            require(TierSchematicBelts.stageSegment(level, next, secondState, secondShaft,
+                                            flight.casings[1], journal.getCompound(1), cannon::setChanged),
+                                    "Could not stage the second paid pulley");
+                            obstruction = BeltBlock.nextSegmentPosition(secondState, next, start);
+                            refused = 2;
+                        } else {
+                            obstruction = next;
+                            refused = 1;
+                        }
+                        level.setBlock(obstruction, Blocks.CHEST.defaultBlockState(), 3);
+                        require(!TierSchematicBelts.stageSegment(level, obstruction,
                                         stagedState.setValue(BeltBlock.PART, BeltPart.PULLEY), ItemStack.EMPTY,
-                                        flight.casings[1], journal.getCompound(1), cannon::setChanged),
-                                "Partial-write fixture did not reject the second write");
+                                        flight.casings[refused], journal.getCompound(refused), cannon::setChanged),
+                                "Partial-write fixture did not reject the next write");
                         require(TierSchematicWrite.owns(level, staged, journal.getCompound(0)),
                                 "Actual staged BE was not leased by its flight");
                         SchematicCannonPlatform.reloadBelt(level, staged);
                         require(TierSchematicWrite.owns(level, staged, journal.getCompound(0)),
                                 "Placement ownership did not survive block-entity NBT reload");
+                        if (mode == PartialRollback.OWNED) {
+                            SchematicCannonPlatform.reloadBelt(level, next);
+                            require(TierSchematicWrite.owns(level, next, journal.getCompound(1)),
+                                    "Second placement lease did not survive block-entity reload");
+                        }
                         int conflicts = TierSchematicEscrowData.get(level).conflictsAt(cannonPos);
                         require(level.destroyBlock(cannonPos, true), "Could not detach a partially staged flight");
                         require(TierSchematicEscrowData.get(level).pendingAt(cannonPos) == 1,
@@ -530,19 +553,8 @@ final class SchematicCannonGameTestSupport {
                         SchematicCannonPlatform.reloadRecovery(level);
 
                         if (mode == PartialRollback.OWNED) {
-                            try (var gate = SchematicCannonPlatform.denyRecoverySpawns(level, cannonPos, this::isBeltReceipt)) {
-                                TierSchematicEscrowData.tick(level);
-                                require(level.isEmptyBlock(staged) && level.getBlockState(next).is(Blocks.CHEST)
-                                                && gate.attempts() > 0
-                                                && TierSchematicEscrowData.get(level).pendingAt(cannonPos) == 1,
-                                        "Owned write was not restored before its delayed refund");
-                                SchematicCannonPlatform.reloadRecovery(level);
-                                gate.close();
-                                TierSchematicEscrowData.tick(level);
-                                require(TierSchematicEscrowData.get(level).conflictsAt(cannonPos) == conflicts,
-                                        "An already restored journal entry became a false ownership conflict");
-                            }
-                            assertRefunds();
+                            verifyDeferredOwnedRollback(source, cannonPos, staged, next, obstruction, journal, conflicts);
+                            return;
                         } else {
                             // An external break may have recovered paid shaft
                             // materials. Even the original AIR state is ambiguous.
@@ -587,6 +599,74 @@ final class SchematicCannonGameTestSupport {
                         else startPartialRollback(source, PartialRollback.values()[mode.ordinal() + 1]);
                     });
         });
+    }
+
+    private void verifyDeferredOwnedRollback(BlockPos source, BlockPos cannonPos, BlockPos staged,
+            BlockPos second, BlockPos obstruction, net.minecraft.nbt.ListTag journal, int conflicts) {
+        var level = helper.getLevel();
+        BlockPos unavailable = second.offset(16000, 0, 16000);
+        require(!level.isLoaded(unavailable), "Rollback denial fixture unexpectedly loaded");
+        // Both leases are real, paid, installed block entities. Substitute an
+        // unavailable position for the second journal write solely in this
+        // fixture, so the first loaded incomplete belt gets ordinary ticks
+        // while production rollback encounters its actual WAIT branch.
+        SchematicCannonPlatform.relocateRecoveryPosition(level, cannonPos, second, unavailable);
+        var before = receiptCounts(cannonPos);
+        int drops = beltMaterialDropsNear(staged);
+        TierSchematicEscrowData.tick(level);
+        require(TierSchematicEscrowData.get(level).pendingAt(cannonPos) == 1
+                        && TierSchematicWrite.owns(level, staged, journal.getCompound(0))
+                        && TierSchematicWrite.owns(level, second, journal.getCompound(1)),
+                "Temporary rollback denial did not retain the staged writes");
+
+        // Do not call the block entities' tick methods ourselves. Allow the
+        // server's normal block-entity and dimension recovery ticks to run.
+        helper.runAfterDelay(8, () -> {
+            require(!level.isLoaded(unavailable)
+                            && TierSchematicEscrowData.get(level).pendingAt(cannonPos) == 1
+                            && TierSchematicEscrowData.get(level).conflictsAt(cannonPos) == conflicts,
+                    "Deferred rollback was removed or incorrectly quarantined while waiting");
+            require(TierSchematicWrite.owns(level, staged, journal.getCompound(0))
+                            && TierSchematicWrite.owns(level, second, journal.getCompound(1))
+                            && level.getBlockEntity(staged) instanceof BeltBlockEntity firstBelt && firstBelt.beltLength == 0
+                            && level.getBlockEntity(second) instanceof BeltBlockEntity secondBelt && secondBelt.beltLength == 0,
+                    "Ordinary ticking destroyed or initialized a leased incomplete belt");
+            require(before.equals(receiptCounts(cannonPos)) && drops == beltMaterialDropsNear(staged),
+                    "Staged belt emitted materials before rollback");
+
+            // Restore the actual journal coordinate, then also deny the first
+            // refund so we exercise the persisted restored-write path.
+            SchematicCannonPlatform.relocateRecoveryPosition(level, cannonPos, unavailable, second);
+            try (var gate = SchematicCannonPlatform.denyRecoverySpawns(level, cannonPos, this::isBeltReceipt)) {
+                TierSchematicEscrowData.tick(level);
+                require(level.isEmptyBlock(staged) && level.isEmptyBlock(second)
+                                && level.getBlockState(obstruction).is(Blocks.CHEST)
+                                && gate.attempts() > 0
+                                && TierSchematicEscrowData.get(level).pendingAt(cannonPos) == 1,
+                        "Owned writes were not restored before the delayed refund");
+                require(drops == beltMaterialDropsNear(staged),
+                        "Restoring the staged writes emitted automatic block drops");
+                SchematicCannonPlatform.reloadRecovery(level);
+                gate.close();
+                TierSchematicEscrowData.tick(level);
+            }
+            require(TierSchematicEscrowData.get(level).pendingAt(cannonPos) == 0
+                            && TierSchematicEscrowData.get(level).conflictsAt(cannonPos) == conflicts,
+                    "Recoverable rollback produced a false ownership conflict");
+            assertRefunds();
+            SchematicCannonPlatform.reloadRecovery(level);
+            TierSchematicEscrowData.tick(level);
+            assertRefunds();
+            recreateCannon(cannonPos);
+            startPartialRollback(source, PartialRollback.REPLACED_BELT);
+        });
+    }
+
+    private int beltMaterialDropsNear(BlockPos pos) {
+        return helper.getLevel().getEntitiesOfClass(ItemEntity.class, new AABB(pos).inflate(3)).stream()
+                .map(ItemEntity::getItem)
+                .filter(stack -> BeltPulleySourcePolicy.isShaftStack(stack) || stack.is(connector.getItem()))
+                .mapToInt(ItemStack::getCount).sum();
     }
 
     private java.util.List<Integer> receiptCounts(BlockPos pos) {
@@ -712,7 +792,18 @@ final class SchematicCannonGameTestSupport {
                             require(count(plain) == 5 && count(first) == 1 && count(second) == 0
                                     && count(intrinsic) == 0 && count(connector) == 0,
                                     "Belt consumed an incorrect shaft identity or quantity");
-                            startFailedBelt(origin);
+                            // Commit releases every lease, and native ticking
+                            // remains enabled on the initialized complete chain.
+                            helper.runAfterDelay(3, () -> {
+                                for (int i = 0; i < 5; i++) {
+                                    var entity = helper.getLevel().getBlockEntity(target.east(i));
+                                    require(entity instanceof BeltBlockEntity belt && belt.beltLength == 5
+                                                    && entity instanceof TierStagedBeltAccess access
+                                                    && access.createtiers$placementOwner() == null,
+                                            "Committed belt did not retain native initialization and release its lease");
+                                }
+                                startFailedBelt(origin);
+                            });
                         });
                     });
                 });
