@@ -156,11 +156,10 @@ public class DynamicResourcePack implements PackResources {
                 if (!resourcesGenerated) {
                     // Check if tiers are registered yet
                     if (TierRegistry.size() == 0) {
-                        CreateTiers.LOGGER.warn("TierRegistry is empty - cannot generate resources yet.");
+                        CreateTiers.LOGGER.debug("TierRegistry is empty - cannot generate resources yet.");
                         return;
                     }
 
-                    CreateTiers.LOGGER.info("Generating Create-Tiers dynamic resources...");
                     // We need a resource manager here. Since this is called from getResource, we
                     // can't easily get it.
                     // But generateAllModels is also called from ModelManagerMixin which DOES have

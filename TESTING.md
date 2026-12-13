@@ -37,6 +37,24 @@ and commit match. Missing, extra, malformed, or stale receipts still fail the fi
 required runtime gate. Each runtime run also writes
 `build/runtime-evidence/<target>/result.json` and `process.log`.
 
+## Forge production archive and gearbox regression
+
+The Forge final reobfuscated archive is verified by
+\`:forge-1.20.1:verifyForgeArtifact\` (also required by \`buildAllTargets\` and release packaging).
+The check rejects missing or duplicate reference maps, missing vanilla block-drop
+selectors, non-SRG mappings and wrong descriptors, and prints the candidate hash.
+The harness tests also construct deliberately broken archives. Run the verifier
+against the exact distributed Forge JAR independently of a development launch.
+
+Both GameTest targets require signed gearbox output checks for all closed axes,
+each of the four input faces and both input signs, against ordinary Create
+gearboxes, plus disconnect/reconnect from another face. They also require
+tier preservation on both the simple and tool-aware drop paths.
+
+Production Forge boot/join and survival breaking, a real NeoForge error-screen
+negative control and healthy client reloads, and FTB pack compatibility remain
+separate acceptance checks; mapped GameTests cannot prove them.
+
 ## Root commands
 
 On Linux/macOS:

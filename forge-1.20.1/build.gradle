@@ -145,6 +145,38 @@ mixin {
     add sourceSets.main, "createtiers-refmap.json"
     config "createtiers.mixins.json"
 }
+
+// MixinGradle writes both the AP map and its artifact-named copy under the
+// compiler's temporary directory. They are not Java class files: declare all
+// of them as compile outputs so cache hits cannot silently omit the refmap.
+// Keep MixinGradle responsible for generating and contributing the map once.
+tasks.named('compileJava', JavaCompile).configure { compileTask ->
+    options.incremental = false // The refmap aggregates selectors across the source set.
+    inputs.files(tasks.named('createMcpToSrg'))
+    outputs.files(providers.provider {
+        [
+            compileTask.ext.refMapFile,
+            compileTask.ext.outTsrgFile,
+            new File(compileTask.ext.refMapFile.parentFile, compileTask.ext.refMap.toString())
+        ]
+    })
+}
+
+def forgeArchive = tasks.named('jar', Jar).flatMap { it.archiveFile }
+def pythonCommand = System.getProperty('os.name').toLowerCase().contains('windows')
+        ? ['py', '-3']
+        : ['python3']
+tasks.register('verifyForgeArtifact', Exec) {
+    group = 'verification'
+    description = 'Check the final reobfuscated Forge JAR contains its usable production refmap.'
+    dependsOn 'reobfJar'
+    inputs.file(forgeArchive)
+    inputs.file(rootProject.file('tools/verify_forge_artifact.py'))
+    doFirst {
+        commandLine(*(pythonCommand + [rootProject.file('tools/verify_forge_artifact.py').absolutePath,
+                                       forgeArchive.get().asFile.absolutePath]))
+    }
+}
 jar {
     manifest {
         attributes([

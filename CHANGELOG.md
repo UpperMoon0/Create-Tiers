@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Preserve the original mod-loading error when Create registrations are incomplete; retry dynamic models when registration becomes available (#4).
+- Restore Create's signed gearbox output directions on both loaders. Existing contraptions relying on the incorrect signs may require adjustment (#7).
+- Restore and validate the Forge production mixin reference map for both block-drop overloads (#9).
+
 ## 0.3.0
 
 ### Compatibility

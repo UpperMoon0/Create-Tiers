@@ -1,0 +1,130 @@
+"""Validate the actual Forge production JAR, not a mapped development classpath."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import sys
+import zipfile
+
+CONFIG = "createtiers.mixins.json"
+REFMAP = "createtiers-refmap.json"
+MIXIN = "com/createtiers/mixin/TierUpgradeBlockDropsMixin"
+MODEL_MIXIN = "com/createtiers/mixin/ModelManagerMixin"
+BLOCK = "net/minecraft/world/level/block/Block"
+MODEL_MANAGER = "net/minecraft/client/resources/model/ModelManager"
+SIMPLE_DESCRIPTOR = ("(Lnet/minecraft/world/level/block/state/BlockState;"
+                     "Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/core/BlockPos;"
+                     "Lnet/minecraft/world/level/block/entity/BlockEntity;")
+DROP_DESCRIPTORS = (
+    SIMPLE_DESCRIPTOR + ")Ljava/util/List;",
+    SIMPLE_DESCRIPTOR + "Lnet/minecraft/world/entity/Entity;"
+    "Lnet/minecraft/world/item/ItemStack;)Ljava/util/List;",
+)
+RELOAD_DESCRIPTOR = ("(Lnet/minecraft/server/packs/resources/PreparableReloadListener$PreparationBarrier;"
+                     "Lnet/minecraft/server/packs/resources/ResourceManager;"
+                     "Lnet/minecraft/util/profiling/ProfilerFiller;"
+                     "Lnet/minecraft/util/profiling/ProfilerFiller;"
+                     "Ljava/util/concurrent/Executor;Ljava/util/concurrent/Executor;)"
+                     "Ljava/util/concurrent/CompletableFuture;")
+
+
+def require(condition: bool, message: str) -> None:
+    if not condition:
+        raise ValueError(message)
+
+
+def unique_entry(archive: zipfile.ZipFile, name: str) -> bytes:
+    matches = [entry for entry in archive.infolist() if entry.filename == name]
+    require(len(matches) == 1, f"expected exactly one {name}, found {len(matches)}")
+    return archive.read(matches[0])
+
+
+def manifest_attributes(raw: bytes) -> dict[str, str]:
+    # Continuations append bytes to the previous attribute; only the main
+    # section contains the launch manifest's MixinConfigs.
+    lines: list[bytes] = []
+    for line in raw.splitlines():
+        if not line:
+            break
+        if line.startswith(b" "):
+            require(bool(lines), "manifest continuation without an attribute")
+            lines[-1] += line[1:]
+        else:
+            lines.append(line)
+    attrs: dict[str, str] = {}
+    for line in lines:
+        key, sep, value = line.decode("utf-8").partition(": ")
+        require(bool(sep), f"malformed manifest line: {line!r}")
+        key = key.lower()
+        require(key not in attrs, f"duplicate manifest attribute: {key}")
+        attrs[key] = value
+    return attrs
+
+
+def check_mapping(mappings: dict, mixin: str, selector: str, owner: str,
+                  descriptor: str) -> str:
+    entries = mappings.get(mixin)
+    require(isinstance(entries, dict), f"missing mapping class {mixin}")
+    mapped = entries.get(selector)
+    # Mixin AP stores a member reference in the Forge SRG namespace. Some
+    # references include the owner; either form must match the full descriptor.
+    pattern = rf"(?:L{re.escape(owner)};)?m_[0-9]+_{re.escape(descriptor)}"
+    require(isinstance(mapped, str) and re.fullmatch(pattern, mapped) is not None,
+            f"{mixin}: unusable SRG mapping for {selector}: {mapped!r}")
+    return mapped
+
+
+def verify(path: Path) -> str:
+    with zipfile.ZipFile(path) as archive:
+        manifest = manifest_attributes(unique_entry(archive, "META-INF/MANIFEST.MF"))
+        require(CONFIG in {value.strip() for value in manifest.get("mixinconfigs", "").split(",")},
+                f"manifest MixinConfigs does not declare {CONFIG}")
+        config = json.loads(unique_entry(archive, CONFIG))
+        require(config.get("refmap") == REFMAP, f"config must declare {REFMAP}")
+        require(config.get("package") == "com.createtiers.mixin", "wrong mixin package")
+        require("TierUpgradeBlockDropsMixin" in config.get("mixins", []),
+                "TierUpgradeBlockDropsMixin missing from common mixins")
+        require("ModelManagerMixin" in config.get("client", []),
+                "ModelManagerMixin missing from client mixins")
+        unique_entry(archive, MIXIN + ".class")
+        unique_entry(archive, MODEL_MIXIN + ".class")
+        refmap = json.loads(unique_entry(archive, REFMAP))
+        mappings = refmap.get("mappings")
+        data = refmap.get("data")
+        require(isinstance(mappings, dict), "missing default refmap mappings")
+        require(isinstance(data, dict) and isinstance(data.get("searge"), dict),
+                "missing Forge searge namespace")
+        srg = data["searge"]
+        checked = []
+        for desc in DROP_DESCRIPTORS:
+            selector = "getDrops" + desc
+            default = check_mapping(mappings, MIXIN, selector, BLOCK, desc)
+            require(default == check_mapping(srg, MIXIN, selector, BLOCK, desc),
+                    f"default and Forge namespace disagree on {selector}")
+            checked.append(default)
+        require(checked[0] != checked[1], "both drop overloads map to the same member")
+        default = check_mapping(mappings, MODEL_MIXIN, "reload", MODEL_MANAGER, RELOAD_DESCRIPTOR)
+        require(default == check_mapping(srg, MODEL_MIXIN, "reload", MODEL_MANAGER, RELOAD_DESCRIPTOR),
+                "default and Forge namespace disagree on ModelManager.reload")
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("archive", type=Path)
+    args = parser.parse_args()
+    try:
+        digest = verify(args.archive)
+    except (OSError, ValueError, TypeError, AttributeError, zipfile.BadZipFile) as exc:
+        print(f"{args.archive}: {exc}", file=sys.stderr)
+        return 1
+    print(f"Verified Forge production archive: {args.archive} SHA-256={digest}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -4,6 +4,7 @@ import com.createtiers.Compat;
 import net.minecraft.core.registries.BuiltInRegistries;
 
 import java.util.List;
+import java.util.function.Predicate;
 
 /**
  * Do not read Create's Registrate holders during NeoForge's error-screen
@@ -23,7 +24,10 @@ public final class CreateRegistryReadiness {
     }
 
     public static boolean canGenerateModels() {
-        return REQUIRED_BLOCKS.stream()
-                .allMatch(path -> BuiltInRegistries.BLOCK.containsKey(Compat.rl("create", path)));
+        return canGenerateModels(path -> BuiltInRegistries.BLOCK.containsKey(Compat.rl("create", path)));
+    }
+
+    static boolean canGenerateModels(Predicate<String> registered) {
+        return REQUIRED_BLOCKS.stream().allMatch(registered);
     }
 }

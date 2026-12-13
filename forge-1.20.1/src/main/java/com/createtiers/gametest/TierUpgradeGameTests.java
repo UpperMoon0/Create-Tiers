@@ -109,7 +109,36 @@ public final class TierUpgradeGameTests {
             helper.fail("Breaking a tier-upgraded Create kinetic block did not preserve tier data on its item drop");
         }
 
-        GameTestSupport.succeed(helper, "tier-upgrade-item-roundtrip");
+        var player = helper.makeMockPlayer();
+        ItemStack tool = new ItemStack(Items.IRON_PICKAXE);
+        ItemStack toolDrop = Block.getDrops(kinetic.getBlockState(), helper.getLevel(), absolute, kinetic, player, tool)
+                .stream()
+                .filter(stack -> stack.is(AllBlocks.SHAFT.get().asItem()))
+                .findFirst()
+                .orElse(ItemStack.EMPTY);
+        if (toolDrop.isEmpty() || !tier.equals(TierUpgradeItemData.getTier(toolDrop))) {
+            helper.fail("Tool-aware block drops did not preserve the registered tier");
+        }
+        for (ItemStack drop : java.util.List.of(preservedDrop, toolDrop)) {
+            BlockPos placed = new BlockPos(3, 1, 1);
+            KineticBlockEntity replacement = GameTestSupport.placeKinetic(helper, placed);
+            var replacementTier = GameTestSupport.requireAttachable(helper, replacement);
+            replacementTier.clearAttachedTier();
+            if (!BlockItem.updateCustomBlockEntityTag(helper.getLevel(), null, helper.absolutePos(placed), drop)) {
+                helper.fail("Dropped tier item could not restore block entity data");
+            }
+            GameTestSupport.assertAttachedTier(helper, replacementTier, tier, "Dropped tier did not survive placement");
+        }
+        // Neither overload may invent tier data without a valid attached entity.
+        attachable.clearAttachedTier();
+        for (var drops : java.util.List.of(
+                Block.getDrops(kinetic.getBlockState(), helper.getLevel(), absolute, null),
+                Block.getDrops(kinetic.getBlockState(), helper.getLevel(), absolute, kinetic, player, tool))) {
+            if (drops.isEmpty() || drops.stream().anyMatch(stack -> TierUpgradeItemData.getTier(stack) != null)) {
+                helper.fail("Untiered shaft drops changed or acquired tier data");
+            }
+        }
+        GameTestSupport.succeed(helper, "tier-upgrade-item-roundtrip", "tier-upgrade-tool-drop");
     }
 
 

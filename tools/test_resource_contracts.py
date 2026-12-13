@@ -180,6 +180,9 @@ class ResourceContractTests(unittest.TestCase):
 
         neo_mixin = (ROOT / "neoforge-1.21.1/src/main/java/com/createtiers/mixin/ModelManagerMixin.java").read_text(encoding="utf-8")
         self.assertNotIn("DynamicResourcePack.clear()", neo_mixin)
+        neo_events = (ROOT / "neoforge-1.21.1/src/main/java/com/createtiers/client/ClientEventHandler.java").read_text(encoding="utf-8")
+        self.assertNotIn("DynamicResourcePack.clear()", neo_events)
+        self.assertNotIn("dynamic models generated successfully", neo_events)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,114 @@
+import copy
+import json
+from pathlib import Path
+import tempfile
+import unittest
+import warnings
+import zipfile
+
+import verify_forge_artifact as verifier
+
+
+class ForgeArtifactTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path = Path(self.temp.name) / "forge.jar"
+        drop_mappings = {
+            "getDrops" + descriptor: f"L{verifier.BLOCK};m_{100+i}_{descriptor}"
+            for i, descriptor in enumerate(verifier.DROP_DESCRIPTORS)
+        }
+        self.mappings = {
+            verifier.MIXIN: drop_mappings,
+            verifier.MODEL_MIXIN: {
+                "reload": f"L{verifier.MODEL_MANAGER};m_300_{verifier.RELOAD_DESCRIPTOR}"
+            },
+        }
+        self.refmap = {"mappings": copy.deepcopy(self.mappings),
+                       "data": {"searge": copy.deepcopy(self.mappings)}}
+
+    def entries(self):
+        return {
+            "META-INF/MANIFEST.MF": b"Manifest-Version: 1.0\r\nMixinConfigs: createtiers.\r\n mixins.json\r\n\r\n",
+            verifier.CONFIG: json.dumps({
+                "refmap": verifier.REFMAP,
+                "package": "com.createtiers.mixin",
+                "mixins": ["TierUpgradeBlockDropsMixin"],
+                "client": ["ModelManagerMixin"],
+            }),
+            verifier.REFMAP: json.dumps(self.refmap),
+            verifier.MIXIN + ".class": b"class",
+            verifier.MODEL_MIXIN + ".class": b"class",
+        }
+
+    def make(self, entries=None, duplicate=None):
+        entries = self.entries() if entries is None else entries
+        with zipfile.ZipFile(self.path, "w") as jar:
+            for name, data in entries.items():
+                jar.writestr(name, data)
+            if duplicate:
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore", UserWarning)
+                    jar.writestr(duplicate, entries[duplicate])
+
+    def reject(self, message):
+        with self.assertRaisesRegex(ValueError, message):
+            verifier.verify(self.path)
+
+    def test_valid_archive(self):
+        self.make()
+        self.assertRegex(verifier.verify(self.path), r"^[0-9a-f]{64}$")
+
+    def test_missing_map(self):
+        entries = self.entries()
+        del entries[verifier.REFMAP]
+        self.make(entries)
+        self.reject("expected exactly one createtiers-refmap")
+
+    def test_malformed_map(self):
+        entries = self.entries()
+        entries[verifier.REFMAP] = "{"
+        self.make(entries)
+        self.reject("Expecting")
+
+    def test_duplicate_map(self):
+        self.make(duplicate=verifier.REFMAP)
+        self.reject("found 2")
+
+    def test_one_overload_missing(self):
+        del self.refmap["data"]["searge"][verifier.MIXIN]["getDrops" + verifier.DROP_DESCRIPTORS[1]]
+        self.make()
+        self.reject("unusable SRG mapping")
+
+    def test_wrong_namespace(self):
+        self.refmap["data"] = {"named": self.mappings}
+        self.make()
+        self.reject("missing Forge searge")
+
+    def test_wrong_descriptor(self):
+        key = "getDrops" + verifier.DROP_DESCRIPTORS[1]
+        self.refmap["mappings"][verifier.MIXIN][key] = "m_101_" + verifier.DROP_DESCRIPTORS[0]
+        self.make()
+        self.reject("unusable SRG mapping")
+
+    def test_identity_mapping(self):
+        key = "getDrops" + verifier.DROP_DESCRIPTORS[0]
+        self.refmap["mappings"][verifier.MIXIN][key] = key
+        self.make()
+        self.reject("unusable SRG mapping")
+
+    def test_wrong_manifest(self):
+        entries = self.entries()
+        entries["META-INF/MANIFEST.MF"] = "Manifest-Version: 1.0\nMixinConfigs: another.mixins.json\n"
+        self.make(entries)
+        self.reject("manifest MixinConfigs")
+
+    def test_missing_class(self):
+        entries = self.entries()
+        del entries[verifier.MIXIN + ".class"]
+        self.make(entries)
+        self.reject("TierUpgradeBlockDropsMixin.class")
+
+
+if __name__ == "__main__":
+    unittest.main()

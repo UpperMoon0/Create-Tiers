@@ -60,8 +60,10 @@ class RuntimeVerificationTest(unittest.TestCase):
         observed = list(verification.REQUIRED_SCENARIOS)
         self.assertEqual(observed, verification.validate_scenario_evidence(observed))
 
-        with self.assertRaisesRegex(ValueError, "missing="):
-            verification.validate_scenario_evidence(observed[:-1])
+        for missing in observed:
+            with self.subTest(missing=missing):
+                with self.assertRaisesRegex(ValueError, "missing="):
+                    verification.validate_scenario_evidence([s for s in observed if s != missing])
 
         with self.assertRaisesRegex(ValueError, "extra="):
             verification.validate_scenario_evidence(observed + ["undeclared-scenario"])

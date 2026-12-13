@@ -46,10 +46,6 @@ public class ClientEventHandler {
 
             SuperByteBufferCache.getInstance().registerCompartment(KineticBlockEntityRenderer.KINETIC_BLOCK);
 
-            DynamicResourcePack.clear();
-
-            CreateTiers.LOGGER.info("Create-Tiers dynamic models generated successfully!");
-
             dynamicResourcePack = new DynamicResourcePack();
 
             event.addRepositorySource((packConsumer) -> {
