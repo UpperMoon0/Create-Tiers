@@ -59,6 +59,37 @@ class ForgeArtifactTest(unittest.TestCase):
         self.make()
         self.assertRegex(verifier.verify(self.path), r"^[0-9a-f]{64}$")
 
+    def write_mappings(self):
+        mapping = Path(self.temp.name) / "output.tsrg"
+        content = "tsrg2 named srg\n"
+        for owner, methods in (
+            (verifier.BLOCK, [(f"getDrops {desc}", f"m_{100+i}_")
+                              for i, desc in enumerate(verifier.DROP_DESCRIPTORS)]),
+            (verifier.MODEL_MANAGER, [(f"reload {verifier.RELOAD_DESCRIPTOR}", "m_300_")]),
+        ):
+            content += f"{owner} {owner}\n"
+            for selector, member in methods:
+                content += f"\t{selector} {member}\n"
+        mapping.write_text(content, encoding="utf-8")
+        return mapping
+
+    def test_matches_exact_generated_srg_members(self):
+        self.make()
+        mapping = self.write_mappings()
+        self.assertRegex(verifier.verify(self.path, mapping), r"^[0-9a-f]{64}$")
+        key = "getDrops" + verifier.DROP_DESCRIPTORS[0]
+        for namespace in (self.refmap["mappings"], self.refmap["data"]["searge"]):
+            namespace[verifier.MIXIN][key] = "m_999_" + verifier.DROP_DESCRIPTORS[0]
+        self.make()
+        with self.assertRaisesRegex(ValueError, "differs from generated mapping"):
+            verifier.verify(self.path, mapping)
+
+    def test_stripped_candidate_rejected_without_mutation(self):
+        self.make()
+        original = self.path.read_bytes()
+        verifier.verify_stripped_control(self.path, self.write_mappings())
+        self.assertEqual(original, self.path.read_bytes())
+
     def test_missing_map(self):
         entries = self.entries()
         del entries[verifier.REFMAP]

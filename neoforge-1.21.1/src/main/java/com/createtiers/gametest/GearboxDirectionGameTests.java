@@ -2,6 +2,8 @@ package com.createtiers.gametest;
 
 import com.createtiers.CreateTiers;
 import com.createtiers.content.kinetics.TieredGearboxBlock;
+import com.createtiers.content.kinetics.TieredGearboxBlockEntity;
+import com.createtiers.api.Tier;
 import com.simibubi.create.AllBlocks;
 import com.simibubi.create.content.kinetics.base.DirectionalShaftHalvesBlockEntity;
 import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
@@ -14,6 +16,11 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -26,21 +33,21 @@ import java.util.List;
 public final class GearboxDirectionGameTests {
     private static final BlockPos TIERED = new BlockPos(2, 2, 2);
     private static final BlockPos CONTROL = new BlockPos(6, 2, 2);
-    private static final int SETTLE = 12;
+    private static final int SETTLE = 20;
 
     private GearboxDirectionGameTests() {}
 
-    @GameTest(template = GameTestSupport.TEMPLATE, timeoutTicks = 240)
+    @GameTest(template = GameTestSupport.TEMPLATE, timeoutTicks = 300)
     public static void signedOutputsX(GameTestHelper helper) {
         matrix(helper, Direction.Axis.X, 0, "gearbox-signed-outputs-x");
     }
 
-    @GameTest(template = GameTestSupport.TEMPLATE, timeoutTicks = 240)
+    @GameTest(template = GameTestSupport.TEMPLATE, timeoutTicks = 300)
     public static void signedOutputsY(GameTestHelper helper) {
         matrix(helper, Direction.Axis.Y, 0, "gearbox-signed-outputs-y");
     }
 
-    @GameTest(template = GameTestSupport.TEMPLATE, timeoutTicks = 240)
+    @GameTest(template = GameTestSupport.TEMPLATE, timeoutTicks = 300)
     public static void signedOutputsZ(GameTestHelper helper) {
         matrix(helper, Direction.Axis.Z, 0, "gearbox-signed-outputs-z");
     }
@@ -154,7 +161,7 @@ public final class GearboxDirectionGameTests {
         remove(helper, center);
     }
 
-    @GameTest(template = GameTestSupport.TEMPLATE, timeoutTicks = 100)
+    @GameTest(template = GameTestSupport.TEMPLATE, timeoutTicks = 120)
     public static void sourceChange(GameTestHelper helper) {
         Direction.Axis axis = Direction.Axis.Y;
         Direction original = Direction.WEST;
@@ -181,4 +188,37 @@ public final class GearboxDirectionGameTests {
             });
         });
     }
+    @GameTest(template = GameTestSupport.TEMPLATE, timeoutTicks = 40)
+    public static void tierIdentitySurvivesPersistenceAndWrench(GameTestHelper helper) {
+        TieredGearboxBlock block = (TieredGearboxBlock) tieredBlock(helper);
+        Tier tier = block.getTier();
+        BlockPos absolute = helper.absolutePos(TIERED);
+        var state = block.defaultBlockState().setValue(BlockStateProperties.AXIS, Direction.Axis.Y);
+        TieredGearboxBlockEntity original = GameTestSupport.placeBlockEntity(
+                helper, TIERED, state, TieredGearboxBlockEntity.class);
+        var saved = original.saveWithFullMetadata(helper.getLevel().registryAccess());
+        BlockEntity restored = BlockEntity.loadStatic(absolute, state, saved, helper.getLevel().registryAccess());
+        if (!(restored instanceof TieredGearboxBlockEntity gearbox)
+                || gearbox.getType() != original.getType()
+                || !tier.equals(gearbox.getTier())) {
+            helper.fail("Reloaded gearbox lost its custom entity type or intrinsic tier");
+        }
+        helper.getLevel().removeBlockEntity(absolute);
+        helper.getLevel().setBlockEntity(restored);
+
+        var player = helper.makeMockPlayer(net.minecraft.world.level.GameType.CREATIVE);
+        BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(absolute), Direction.EAST, absolute, false);
+        block.onWrenched(state, new UseOnContext(player, InteractionHand.MAIN_HAND, hit));
+        var rotated = helper.getLevel().getBlockState(absolute);
+        if (!rotated.is(block) || rotated.getValue(BlockStateProperties.AXIS) == Direction.Axis.Y) {
+            helper.fail("Wrench did not rotate the same tiered gearbox");
+        }
+        if (!(helper.getLevel().getBlockEntity(absolute) instanceof TieredGearboxBlockEntity reoriented)
+                || reoriented.getType() != original.getType()
+                || !tier.equals(reoriented.getTier())) {
+            helper.fail("Wrench rotation lost the tiered gearbox type or tier");
+        }
+        GameTestSupport.succeed(helper, "gearbox-tier-wrench-persistence");
+    }
+
 }

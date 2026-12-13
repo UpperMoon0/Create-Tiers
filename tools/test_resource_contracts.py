@@ -174,9 +174,20 @@ class ResourceContractTests(unittest.TestCase):
 
         for generator in (FORGE_MODEL_GENERATOR, NEO_MODEL_GENERATOR):
             source = generator.read_text(encoding="utf-8")
-            guard = source.index("CreateRegistryReadiness.canGenerateModels()")
+            guard = source.index("CreateRegistryReadiness::canGenerateModels")
             first_generation = source.index("Generating tiered models with grayscale textures")
             self.assertLess(guard, first_generation)
+            self.assertIn("DynamicResourcePack.generateIfReady(onlyIfMissing", source)
+            self.assertIn("generateModels(false,", source)
+            self.assertIn("generateModels(true,", source)
+
+        for pack in (
+            ROOT / "common/src/main/java/com/createtiers/client/DynamicResourcePack.java",
+            ROOT / "neoforge-1.21.1/src/main/java/com/createtiers/client/DynamicResourcePack.java",
+        ):
+            source = pack.read_text(encoding="utf-8")
+            self.assertIn("TieredModelGenerator.ensureModelsGenerated(", source)
+            self.assertLess(source.index("!ready.getAsBoolean()"), source.index("generate.run()"))
 
         neo_mixin = (ROOT / "neoforge-1.21.1/src/main/java/com/createtiers/mixin/ModelManagerMixin.java").read_text(encoding="utf-8")
         self.assertNotIn("DynamicResourcePack.clear()", neo_mixin)

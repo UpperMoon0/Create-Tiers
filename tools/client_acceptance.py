@@ -1,0 +1,356 @@
+"""Run the #4 regression in real NeoForge 1.21.1 clients on a dedicated Xvfb display.
+
+The failure fixture and frame observer are different test-only mods. A successful
+launch is not sufficient: a rendered error row must identify the original mod and
+constructor exception, and the historical binary must exhibit the exact regression.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import time
+import urllib.request
+from dataclasses import dataclass
+
+
+MC = "1.21.1"
+NEOFORGE = "21.1.228"
+CREATE_VERSION = "6.0.10"
+SENTINEL = "CT_SENTINEL_CONSTRUCTOR_FAILURE"
+FIXTURE_ID = "ct_acceptance_fixture"
+SEED = "CT_ACCEPTANCE_TIER_SEEDED"
+USER_AGENT = "UpperMoon0/Create-Tiers production regression harness"
+
+# Immutable published inputs. Candidate is the explicit exact-head Gradle archive.
+DOWNLOADS = {
+    "create": (
+        "https://cdn.modrinth.com/data/LNytGWDc/versions/UjX6dr61/create-1.21.1-6.0.10.jar",
+        "sha512",
+        "11cc8fc049d2f67f6548c7abfada6b82a3adb5c7ca410a742de04bbca76e03862c518721b88d806f6e6d768a4d68531fdb903a85859b25d1484d550cc7bafd4b",
+    ),
+    "historical": (
+        "https://github.com/UpperMoon0/Create-Tiers/releases/download/v0.2.4/create-tiers-neoforge-1.21.1-0.2.4.jar",
+        "sha256", "8f326dbe82e69641d8c0ad791ea36f5e861adf3f84cfc6fc9ff56ce48b3d0e55",
+    ),
+    "main": (
+        "https://github.com/UpperMoon0/Create-Tiers/releases/download/v0.3.0/create-tiers-neoforge-1.21.1-0.3.0.jar",
+        "sha256", "d2eecb252a6da27c13e0564d6199d642789e8f8ca9fe8cb1c7adfafbe0cdeafa",
+    ),
+}
+
+
+@dataclass(frozen=True)
+class Case:
+    name: str
+    tier_jar: str | None
+    fail_constructor: bool
+    expected: tuple[str, ...]
+
+
+CASES = (
+    Case("control", None, True, ("rendered-error",)),
+    Case("historical", "historical", True, ("secondary-crash",)),
+    Case("main-comparison", "main", True, ("rendered-error", "secondary-crash")),
+    Case("candidate", "candidate", True, ("rendered-error",)),
+    Case("healthy", "candidate", False, ("healthy-world",)),
+)
+
+
+def digest(path: Path, algorithm: str = "sha256") -> str:
+    with path.open("rb") as stream:
+        result = hashlib.new(algorithm)
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            result.update(chunk)
+    return result.hexdigest()
+
+
+def download(cache: Path, source: tuple[str, str, str]) -> Path:
+    url, algorithm, expected = source
+    path = cache / url.rsplit("/", 1)[-1]
+    if path.is_file() and digest(path, algorithm) == expected:
+        return path
+    part = path.with_suffix(".part")
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response, part.open("wb") as output:
+            shutil.copyfileobj(response, output)
+        if digest(part, algorithm) != expected:
+            raise ValueError(f"Checksum mismatch: {url}")
+        part.replace(path)
+    finally:
+        part.unlink(missing_ok=True)
+    return path
+
+
+def secondary_crash(log: str) -> bool:
+    # Do not count arbitrary bootstrap/display/dependency failures as reproduction.
+    return bool(re.search(r"Trying to access unbound value:\s*ResourceKey\[minecraft:block\s*/\s*create:shaft\]", log)) and all(
+        text in log for text in ("DeferredHolder.get", "CreateEncasingVariants.shaftVariants", "TieredModelGenerator")
+    )
+
+
+def classify(case: Case, log: str, error_row: str, healthy: str,
+             screenshot_ok: bool, observer_failed: bool, timed_out: bool) -> str:
+    if observer_failed or "CT_ACCEPTANCE_FIXTURE_SETUP_FAILED" in log:
+        return "setup-failure"
+    if case.tier_jar is not None and SEED not in log:
+        return "setup-failure"
+    if case.fail_constructor:
+        if SENTINEL not in log:
+            return "setup-failure"
+        if secondary_crash(log):
+            return "secondary-crash"
+        if (screenshot_ok and SENTINEL in error_row
+                and (FIXTURE_ID in error_row or "CT Acceptance Fixture" in error_row)):
+            return "rendered-error"
+    elif (screenshot_ok and healthy == "world joined; two resource reloads; placed and item models/tints valid"
+          and SENTINEL not in log and not secondary_crash(log)):
+        return "healthy-world"
+    return "timeout" if timed_out else "unexpected-exit"
+
+
+def text_file(path: Path) -> str:
+    return path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
+
+
+def logs(directory: Path) -> str:
+    paths = [directory / "process.log", directory / "logs" / "latest.log"]
+    paths.extend(sorted((directory / "crash-reports").glob("*.txt")))
+    return "\n".join(text_file(path) for path in paths)
+
+
+def write_json(path: Path, data: dict) -> None:
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    temporary.replace(path)
+
+
+def screenshot(proc: subprocess.Popen, destination: Path) -> dict:
+    if proc.poll() is not None:
+        raise RuntimeError("Client exited before screenshot")
+    # A dedicated Xvfb display contains only this test client. Match PID and
+    # title first; GLFW may not expose a PID on all X11 configurations.
+    search = ["xdotool", "search", "--onlyvisible", "--all", "--pid", str(proc.pid), "--name", "Minecraft"]
+    windows = subprocess.run(search, capture_output=True, text=True, timeout=10)
+    if windows.returncode:
+        windows = subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "Minecraft"],
+                                 capture_output=True, text=True, timeout=10)
+    if windows.returncode:
+        raise RuntimeError("Rendered frame marker exists but no visible Minecraft window was found")
+    for window in reversed(windows.stdout.splitlines()):
+        if not window.isdecimal():
+            continue
+        captured = subprocess.run(["import", "-window", window, str(destination)],
+                                  capture_output=True, text=True, timeout=15)
+        if captured.returncode:
+            continue
+        image = subprocess.run(["identify", "-format", "%w %h %k", str(destination)],
+                               capture_output=True, text=True, timeout=15, check=True)
+        width, height, colors = map(int, image.stdout.split())
+        if width >= 320 and height >= 240 and colors > 1 and proc.poll() is None:
+            return {"width": width, "height": height, "colors": colors, "sha256": digest(destination)}
+    raise RuntimeError("No nonblank Minecraft frame could be captured")
+
+
+def stop_client(proc: subprocess.Popen, observations: Path, graceful: bool) -> None:
+    if proc.poll() is not None:
+        return
+    if graceful:
+        (observations / "stop-request").touch()
+        try:
+            proc.wait(timeout=30)
+            return
+        except subprocess.TimeoutExpired:
+            pass
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        return
+    try:
+        proc.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        os.killpg(proc.pid, signal.SIGKILL)
+        proc.wait(timeout=10)
+
+
+def run_case(case: Case, root: Path, install: Path, version: str,
+             jars: dict[str, Path], fixture: Path, observer: Path, java: str,
+             head: str, timeout: int) -> dict:
+    from minecraft_launcher_lib import command, utils
+
+    directory = root / case.name
+    directory.mkdir()
+    observations = directory / "observations"
+    observations.mkdir()
+    mod_dir = directory / "mods"
+    mod_dir.mkdir()
+    inputs = [jars["create"], fixture, observer]
+    if case.tier_jar:
+        inputs.append(jars[case.tier_jar])
+    for jar in inputs:
+        shutil.copy2(jar, mod_dir / jar.name)
+
+    (directory / "options.txt").write_text(
+        "lang:en_us\nrenderDistance:4\nsimulationDistance:4\nguiScale:2\nmaxFps:30\n"
+        "enableVsync:false\npauseOnLostFocus:false\ntutorialStep:none\nonboardAccessibility:false\n",
+        encoding="utf-8",
+    )
+    result = {
+        "case": case.name, "head": head, "minecraft": MC, "neoforge": NEOFORGE,
+        "create": CREATE_VERSION, "fixture_version": "1.0", "observer_version": "1.0",
+        "java": java, "installed_version": version,
+        "jars": [{"file": jar.name, "sha256": digest(jar)} for jar in inputs],
+        "expected": list(case.expected), "passed": False,
+    }
+    write_json(directory / "result.json", result)
+    # Library-documented local test account only; no real credentials, no public
+    # multiplayer connection, and each case has its own isolated game directory.
+    options = utils.generate_test_options()
+    options.update({
+        "username": "CTAcceptance", "uuid": "00000000-0000-4000-8000-000000000042",
+        "token": "", "gameDirectory": str(directory), "executablePath": java,
+        "customResolution": True, "resolutionWidth": "1280", "resolutionHeight": "720",
+        "disableMultiplayer": True, "disableChat": True,
+        "jvmArguments": [
+            "-Xmx3G", "-Dct.acceptance.resultDir=" + str(observations),
+            "-Dct.acceptance.mode=" + ("failure" if case.fail_constructor else "healthy"),
+            "-Dct.acceptance.failConstructor=" + str(case.fail_constructor).lower(),
+            "-Dct.acceptance.seedTier=" + str(case.tier_jar is not None).lower(),
+        ],
+    })
+    launch = command.get_minecraft_command(version, install, options)
+    env = os.environ.copy()
+    env.update({"LIBGL_ALWAYS_SOFTWARE": "1", "ALSOFT_DRIVERS": "null"})
+    marker = observations / ("rendered-error.txt" if case.fail_constructor else "healthy-rendered.txt")
+    observer_failure = observations / "observer-failure.txt"
+    screen = None
+    timed_out = False
+    capture_error = None
+    start = time.monotonic()
+    with (directory / "process.log").open("wb") as output:
+        proc = subprocess.Popen(launch, cwd=directory, env=env, stdout=output,
+                                stderr=subprocess.STDOUT, start_new_session=True)
+        try:
+            while proc.poll() is None and not observer_failure.exists():
+                if marker.exists():
+                    # The marker is emitted after the real frame has been blitted.
+                    # Capture while the window is still visible and the process alive.
+                    try:
+                        screen = screenshot(proc, directory / "screen.png")
+                    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+                        capture_error = str(exc)
+                    break
+                if time.monotonic() - start >= timeout:
+                    timed_out = True
+                    break
+                time.sleep(0.5)
+        finally:
+            stop_client(proc, observations, screen is not None)
+        result["exit_code"] = proc.returncode
+    log = logs(directory)
+    row = text_file(observations / "rendered-error.txt")
+    healthy = text_file(observations / "healthy-rendered.txt")
+    status = classify(case, log, row, healthy, screen is not None, observer_failure.exists(), timed_out)
+    result.update({
+        "status": status, "passed": status in case.expected,
+        "elapsed_seconds": round(time.monotonic() - start, 2), "screenshot": screen,
+        "capture_error": capture_error, "sentinel_in_log": SENTINEL in log,
+        "tier_seeded": SEED in log, "secondary_crash": secondary_crash(log),
+        "rendered_error": row, "healthy_world": healthy,
+        "observer_failure": text_file(observer_failure),
+        "reload_observations": [text_file(observations / f"models-after-reload-{i}.txt") for i in range(3)],
+    })
+    if status == "healthy-world" and not all(result["reload_observations"]):
+        result.update({"status": "missing-reload-evidence", "passed": False})
+    write_json(directory / "result.json", result)
+    print(f"{case.name}: {result['status']} (expected {case.expected})", flush=True)
+    return result
+
+
+def install_client(installation: Path, java: str, timeout: int) -> str:
+    from minecraft_launcher_lib.mod_loader import get_mod_loader
+
+    def expire(_signum, _frame):
+        raise TimeoutError("NeoForge client installation exceeded its deadline")
+
+    previous = signal.signal(signal.SIGALRM, expire)
+    signal.setitimer(signal.ITIMER_REAL, timeout)
+    try:
+        loader = get_mod_loader("neoforge")
+        return loader.install(MC, installation, loader_version=NEOFORGE, java=java,
+                              callback={"setStatus": lambda status: print(status, flush=True)})
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--candidate", type=Path, required=True)
+    parser.add_argument("--fixture", type=Path, required=True)
+    parser.add_argument("--observer", type=Path, required=True)
+    parser.add_argument("--head", required=True)
+    parser.add_argument("--evidence", type=Path, required=True)
+    parser.add_argument("--installation", type=Path, required=True)
+    parser.add_argument("--java", default="java")
+    parser.add_argument("--timeout", type=int, default=300)
+    parser.add_argument("--install-timeout", type=int, default=1200)
+    args = parser.parse_args()
+    root = args.evidence.resolve()
+    root.mkdir(parents=True, exist_ok=False)
+    summary = {"head": args.head, "passed": False, "cases": []}
+    try:
+        if sys.platform != "linux" or not os.environ.get("DISPLAY"):
+            raise ValueError("Run on a dedicated Linux Xvfb display")
+        if args.timeout <= 0 or args.install_timeout <= 0:
+            raise ValueError("Timeouts must be positive")
+        head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+        if head != args.head or not re.fullmatch(r"[0-9a-f]{40}", head):
+            raise ValueError(f"Expected exact candidate head {args.head}, found {head}")
+        for tool in ("xdotool", "import", "identify", args.java):
+            if not shutil.which(tool):
+                raise ValueError(f"Missing executable {tool}")
+        installation = args.installation.resolve()
+        if installation == root or installation.is_relative_to(root):
+            raise ValueError("Keep the launcher installation outside evidence")
+        # Refuse existing game installations. The installer can reuse downloaded
+        # libraries across the five cases but must never touch a player profile.
+        installation.mkdir(parents=True, exist_ok=False)
+        candidate, fixture, observer = (path.resolve(strict=True)
+                                        for path in (args.candidate, args.fixture, args.observer))
+        java = shutil.which(args.java)
+        summary["java_version"] = subprocess.run([java, "-version"], capture_output=True,
+                                                  text=True, check=True, timeout=10).stderr
+        cache = installation / "acceptance-inputs"
+        cache.mkdir()
+        jars = {name: download(cache, spec) for name, spec in DOWNLOADS.items()}
+        jars["candidate"] = candidate
+        version = install_client(installation, java, args.install_timeout)
+        for case in CASES:
+            try:
+                result = run_case(case, root, installation, version, jars, fixture, observer,
+                                  java, head, args.timeout)
+            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+                result = {"case": case.name, "passed": False, "status": "harness-failure", "error": str(exc)}
+                print(f"{case.name}: {exc}", file=sys.stderr)
+            summary["cases"].append(result)
+            write_json(root / "summary.json", summary)
+        summary["passed"] = all(case["passed"] for case in summary["cases"]) and len(summary["cases"]) == len(CASES)
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, ImportError) as exc:
+        summary["setup_error"] = str(exc)
+        print(exc, file=sys.stderr)
+    finally:
+        write_json(root / "summary.json", summary)
+    return 0 if summary["passed"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

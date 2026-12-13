@@ -12,12 +12,10 @@ gates green.
 | Harness contracts | Supported targets, CI matrix generation, runtime scenario-evidence parsing, and exact-head receipt validation | Minecraft behavior itself |
 | JVM tests | Loader-independent tier policy and render math on both targets, plus loader-owned API/resource/KubeJS regressions | Real kinetic graph behavior |
 | Forge + NeoForge GameTests | Real Create kinetic propagation, overspeed semantics, stress caps, tier-upgrade/persistence behavior, native relay/control registration, adjustable Create components, and native tiered-shaft belt/steam-engine interoperability | Final rendered pixels, every third-party Create addon |
-| Narrow integration smoke | Reserved for lightweight Jade/color checks and future interactions that require a real client | General modpack compatibility |
+| Native NeoForge client regression | Actual constructor-error screen, known-bad published binary control, and healthy integrated-world model/tint checks after two reloads | Other loader/pack-specific behavior or pixel-perfect visual parity |
 | Release gate | The same core and runtime contract completed for the exact release commit before packaging | Behavior outside the declared contract |
 
-No framebuffer/pixel harness is used today. If a genuine rendering regression
-appears later, add a narrow visual test for that claim rather than broad graphical
-infrastructure.
+The native client regression uses an independent post-render observer and screenshots of a real Xvfb client. It does not compare pixels against a golden image.
 
 ## Required runtime scenarios
 
@@ -40,7 +38,7 @@ required runtime gate. Each runtime run also writes
 ## Forge production archive and gearbox regression
 
 The Forge final reobfuscated archive is verified by
-\`:forge-1.20.1:verifyForgeArtifact\` (also required by \`buildAllTargets\` and release packaging).
+`:forge-1.20.1:verifyForgeArtifact` (also required by `buildAllTargets` and release packaging).
 The check rejects missing or duplicate reference maps, missing vanilla block-drop
 selectors, non-SRG mappings and wrong descriptors, and prints the candidate hash.
 The harness tests also construct deliberately broken archives. Run the verifier
@@ -48,12 +46,43 @@ against the exact distributed Forge JAR independently of a development launch.
 
 Both GameTest targets require signed gearbox output checks for all closed axes,
 each of the four input faces and both input signs, against ordinary Create
-gearboxes, plus disconnect/reconnect from another face. They also require
+gearboxes, plus disconnect/reconnect from another face, custom entity NBT round-trip and wrench rotation. They also require
 tier preservation on both the simple and tool-aware drop paths.
 
-Production Forge boot/join and survival breaking, a real NeoForge error-screen
-negative control and healthy client reloads, and FTB pack compatibility remain
-separate acceptance checks; mapped GameTests cannot prove them.
+The Gradle Forge verifier also compares refmap members against the generated named-to-SRG mappings. Production Forge boot/join and survival breaking, and FTB pack compatibility remain separate acceptance checks; mapped GameTests cannot prove them.
+
+## Native NeoForge client acceptance (#4)
+
+The required runtime workflow builds the exact candidate and two isolated test mods using `:neoforge-1.21.1:clientAcceptanceArtifacts`. The fixture seeds one tier through the public API and optionally throws `CT_SENTINEL_CONSTRUCTOR_FAILURE`. An independently packaged observer records the actual NeoForge error row after the frame reaches the display, without relying on fixture events. The harness captures a nonblank X11 screenshot while the client is alive; logs alone cannot satisfy the assertion.
+
+All runs use a disposable NeoForge 21.1.228 installation, published Create 6.0.10, and distinct game directories:
+
+| Case | Expected observation |
+| --- | --- |
+| Control (no Create Tiers) | Rendered original fixture error and screenshot |
+| Historical 0.2.4 | Exact secondary unbound-holder/encasing crash, original sentinel and seeded tier |
+| Published 0.3.0 | Record error screen or exact secondary crash |
+| Exact-head candidate | Rendered original error and screenshot, no secondary crash |
+| Healthy candidate | Integrated flat world, nine placed block families and inventory models/tints checked before and after two completed resource reloads, screenshot |
+
+Installation and each launch are bounded. Unrelated setup errors, absent historical reproduction, missing frames/screenshots or incomplete reload observations fail the gate. Healthy reloads call Minecraft's real `reloadResourcePacks()` (the same path as F3+T). Test-only mods are built under `build/client-acceptance`, not `build/libs`, and never ship in the main JAR.
+
+To run locally on Linux with JDK 21, Xvfb, xauth, xdotool, ImageMagick and software OpenGL/OpenAL installed:
+
+~~~sh
+python3 -m venv /tmp/ct-acceptance-venv
+/tmp/ct-acceptance-venv/bin/pip install -r tools/client_acceptance_requirements.txt
+./gradlew :neoforge-1.21.1:clientAcceptanceArtifacts
+version="$(sed -n 's/^mod_version=//p' gradle.properties | tr -d '\r')"
+xvfb-run -a -s '-screen 0 1440x900x24' /tmp/ct-acceptance-venv/bin/python \
+  tools/client_acceptance.py --head "$(git rev-parse HEAD)" \
+  --candidate "neoforge-1.21.1/build/libs/create-tiers-neoforge-1.21.1-$version.jar" \
+  --fixture neoforge-1.21.1/build/client-acceptance/ct-acceptance-fixture.jar \
+  --observer neoforge-1.21.1/build/client-acceptance/ct-acceptance-observer.jar \
+  --installation "$(mktemp -d)/launcher" --evidence build/client-acceptance
+~~~
+
+Use fresh evidence and installation paths for each run. Results record exact commit, versions, artifact SHA-256 values, rendered error text, reload assertions, screenshots and failure classifications. CI uploads these results, process logs and crash reports, not world saves or the launcher installation.
 
 ## Root commands
 

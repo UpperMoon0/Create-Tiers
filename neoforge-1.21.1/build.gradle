@@ -251,3 +251,30 @@ def prepareGameTestKubeJs = tasks.register('prepareGameTestKubeJs', Copy) {
 tasks.matching { it.name == 'runGameTestServer' }.configureEach {
     dependsOn prepareGameTestKubeJs
 }
+
+
+// Isolated native client acceptance fixtures; these are never on the main
+// runtime classpath or under build/libs (release artifact selection).
+def clientAcceptance = sourceSets.create('clientAcceptance')
+clientAcceptance.compileClasspath += sourceSets.main.compileClasspath
+tasks.named(clientAcceptance.compileJavaTaskName, JavaCompile).configure {
+    options.compilerArgs += ['-proc:none']
+}
+
+['fixture', 'observer'].each { kind ->
+    tasks.register("clientAcceptance${kind.capitalize()}Jar", Jar) {
+        group = 'verification'
+        description = "Build the test-only native client ${kind} mod."
+        archiveFileName = "ct-acceptance-${kind}.jar"
+        destinationDirectory = layout.buildDirectory.dir('client-acceptance')
+        from(clientAcceptance.output) {
+            include "ctacceptance/${kind}/**"
+        }
+        from(layout.projectDirectory.dir("src/clientAcceptance/${kind}"))
+    }
+}
+
+tasks.register('clientAcceptanceArtifacts') {
+    group = 'verification'
+    dependsOn 'jar', 'clientAcceptanceFixtureJar', 'clientAcceptanceObserverJar'
+}

@@ -128,12 +128,30 @@ public final class TierUpgradeGameTests {
             }
             GameTestSupport.assertAttachedTier(helper, replacementTier, tier, "Dropped tier did not survive placement");
         }
+        // Even a valid attached tier cannot turn an unrelated or empty loot table
+        // into a registered tier-upgrade item.
+        var dirt = net.minecraft.world.level.block.Blocks.DIRT.defaultBlockState();
+        var air = net.minecraft.world.level.block.Blocks.AIR.defaultBlockState();
+        for (var drops : java.util.List.of(
+                Block.getDrops(dirt, helper.getLevel(), absolute, kinetic),
+                Block.getDrops(dirt, helper.getLevel(), absolute, kinetic, player, tool))) {
+            if (drops.size() != 1 || !drops.get(0).is(Items.DIRT) || drops.get(0).getCount() != 1
+                    || drops.stream().anyMatch(TierUpgradeGameTests::hasRawTierData)) {
+                helper.fail("Unrelated block drop changed or acquired tier data");
+            }
+        }
+        if (!Block.getDrops(air, helper.getLevel(), absolute, kinetic).isEmpty()
+                || !Block.getDrops(air, helper.getLevel(), absolute, kinetic, player, tool).isEmpty()) {
+            helper.fail("Empty loot produced an extra item");
+        }
         // Neither overload may invent tier data without a valid attached entity.
         attachable.clearAttachedTier();
         for (var drops : java.util.List.of(
                 Block.getDrops(kinetic.getBlockState(), helper.getLevel(), absolute, null),
+                Block.getDrops(kinetic.getBlockState(), helper.getLevel(), absolute, null, player, tool),
+                Block.getDrops(kinetic.getBlockState(), helper.getLevel(), absolute, kinetic),
                 Block.getDrops(kinetic.getBlockState(), helper.getLevel(), absolute, kinetic, player, tool))) {
-            if (drops.isEmpty() || drops.stream().anyMatch(stack -> TierUpgradeItemData.getTier(stack) != null)) {
+            if (drops.isEmpty() || drops.stream().anyMatch(TierUpgradeGameTests::hasRawTierData)) {
                 helper.fail("Untiered shaft drops changed or acquired tier data");
             }
         }
@@ -196,7 +214,7 @@ public final class TierUpgradeGameTests {
                 .filter(stack -> stack.is(AllBlocks.MILLSTONE.get().asItem()))
                 .findFirst()
                 .orElse(ItemStack.EMPTY);
-        if (!drop.isEmpty() && TierUpgradeItemData.getTier(drop) != null) {
+        if (!drop.isEmpty() && hasRawTierData(drop)) {
             helper.fail("Unregistered attached tier persisted onto an item drop");
         }
 
@@ -204,4 +222,8 @@ public final class TierUpgradeGameTests {
     }
 
 
+    private static boolean hasRawTierData(ItemStack stack) {
+        var data = stack.get(net.minecraft.core.component.DataComponents.BLOCK_ENTITY_DATA);
+        return data != null && data.contains(TierUpgradeItemData.TIER_KEY);
+    }
 }

@@ -29,6 +29,7 @@ REQUIRED_SCENARIOS = (
     "gearbox-signed-outputs-y",
     "gearbox-signed-outputs-z",
     "gearbox-source-change",
+    "gearbox-tier-wrench-persistence",
     "itemless-belt-cannot-mint-tier",
     "itemless-powered-shaft-cannot-mint-tier",
     "unregistered-tier-data-rejected",

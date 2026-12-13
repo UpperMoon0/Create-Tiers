@@ -16,6 +16,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
 
@@ -25,15 +26,25 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.Collections;
+import java.util.function.Supplier;
 
 @OnlyIn(Dist.CLIENT)
 public class TieredModelGenerator {
 
-    public static void generateAllModels(net.minecraft.server.packs.resources.ResourceManager resourceManager) {
-        if (!CreateRegistryReadiness.canGenerateModels()) {
-            CreateTiers.LOGGER.debug("Skipping dynamic model generation: Create block registration is incomplete");
-            return;
-        }
+    public static void generateAllModels(ResourceManager resourceManager) {
+        generateModels(false, () -> resourceManager);
+    }
+
+    static void ensureModelsGenerated(Supplier<ResourceManager> resourceManager) {
+        generateModels(true, resourceManager);
+    }
+
+    private static void generateModels(boolean onlyIfMissing, Supplier<ResourceManager> resourceManager) {
+        DynamicResourcePack.generateIfReady(onlyIfMissing, CreateRegistryReadiness::canGenerateModels,
+                () -> generateRegisteredModels(resourceManager.get()));
+    }
+
+    private static void generateRegisteredModels(ResourceManager resourceManager) {
         CreateTiers.LOGGER.info("Generating tiered models with grayscale textures and tinting...");
 
         Map<ResourceLocation, JsonElement> models = new HashMap<>();

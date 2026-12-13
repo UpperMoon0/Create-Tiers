@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import re
 import sys
+import tempfile
 import zipfile
 
 CONFIG = "createtiers.mixins.json"
@@ -77,7 +78,40 @@ def check_mapping(mappings: dict, mixin: str, selector: str, owner: str,
     return mapped
 
 
-def verify(path: Path) -> str:
+def read_generated_mappings(path: Path) -> dict[tuple[str, str, str], str]:
+    """Read ForgeGradle's named-to-SRG TSRG/TSRG2 or SRG output."""
+    result = {}
+    owner = None
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip() or line.startswith(("tsrg2 ", "#")):
+            continue
+        parts = line.split()
+        if parts[0] == "MD:" and len(parts) == 5:
+            source_owner, name = parts[1].rsplit("/", 1)
+            dest_owner, mapped = parts[3].rsplit("/", 1)
+            result[source_owner, name, parts[2]] = f"L{dest_owner};{mapped}{parts[4]}"
+        elif line.startswith("\t\t"):
+            continue
+        elif line.startswith("\t"):
+            if owner is not None and len(parts) >= 3 and parts[1].startswith("("):
+                source_owner, dest_owner = owner
+                result[source_owner, parts[0], parts[1]] = f"L{dest_owner};{parts[2]}{parts[1]}"
+        elif len(parts) >= 2 and parts[0] not in ("CL:", "FD:", "PK:"):
+            owner = parts[0], parts[1]
+    require(bool(result), f"no method mappings in {path}")
+    return result
+
+
+def validate_generated_mapping(mappings: dict, owner: str, name: str, descriptor: str, mapped: str) -> None:
+    expected = mappings.get((owner, name, descriptor))
+    require(expected is not None, f"ForgeGradle mappings lack {owner}.{name}{descriptor}")
+    # Mixin may emit a member reference with or without its owning class.
+    require(mapped == expected or mapped == expected.split(";", 1)[1],
+            f"{owner}.{name}{descriptor}: refmap {mapped!r} differs from generated mapping {expected!r}")
+
+
+def verify(path: Path, mapping_path: Path | None = None) -> str:
+    generated = read_generated_mappings(mapping_path) if mapping_path else None
     with zipfile.ZipFile(path) as archive:
         manifest = manifest_attributes(unique_entry(archive, "META-INF/MANIFEST.MF"))
         require(CONFIG in {value.strip() for value in manifest.get("mixinconfigs", "").split(",")},
@@ -104,21 +138,47 @@ def verify(path: Path) -> str:
             default = check_mapping(mappings, MIXIN, selector, BLOCK, desc)
             require(default == check_mapping(srg, MIXIN, selector, BLOCK, desc),
                     f"default and Forge namespace disagree on {selector}")
+            if generated is not None:
+                validate_generated_mapping(generated, BLOCK, "getDrops", desc, default)
             checked.append(default)
         require(checked[0] != checked[1], "both drop overloads map to the same member")
         default = check_mapping(mappings, MODEL_MIXIN, "reload", MODEL_MANAGER, RELOAD_DESCRIPTOR)
         require(default == check_mapping(srg, MODEL_MIXIN, "reload", MODEL_MANAGER, RELOAD_DESCRIPTOR),
                 "default and Forge namespace disagree on ModelManager.reload")
+        if generated is not None:
+            validate_generated_mapping(generated, MODEL_MANAGER, "reload", RELOAD_DESCRIPTOR, default)
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def verify_stripped_control(path: Path, mapping_path: Path | None = None) -> None:
+    """A deliberately stripped copy of this actual candidate must be rejected."""
+    with tempfile.TemporaryDirectory(prefix="ct-forge-negative-") as directory:
+        stripped = Path(directory) / path.name
+        with zipfile.ZipFile(path) as original, zipfile.ZipFile(stripped, "w") as target:
+            for entry in original.infolist():
+                if entry.filename != REFMAP:
+                    target.writestr(entry, original.read(entry))
+        try:
+            verify(stripped, mapping_path)
+        except ValueError as exc:
+            require(f"expected exactly one {REFMAP}, found 0" in str(exc),
+                    f"Stripped candidate failed for an unrelated reason: {exc}")
+            return
+        raise ValueError("Verifier accepted deliberately stripped candidate")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
+    parser.add_argument("--mappings", type=Path, help="ForgeGradle named-to-SRG output for exact member verification")
+    parser.add_argument("--negative-control", action="store_true", help="Verify a stripped temporary copy is rejected")
     args = parser.parse_args()
     try:
-        digest = verify(args.archive)
+        digest = verify(args.archive, args.mappings)
+        if args.negative_control:
+            verify_stripped_control(args.archive, args.mappings)
+            print("Rejected deliberately stripped copy of candidate")
     except (OSError, ValueError, TypeError, AttributeError, zipfile.BadZipFile) as exc:
         print(f"{args.archive}: {exc}", file=sys.stderr)
         return 1

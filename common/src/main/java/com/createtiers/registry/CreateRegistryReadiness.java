@@ -1,7 +1,7 @@
 package com.createtiers.registry;
 
-import com.createtiers.Compat;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
 
 import java.util.List;
 import java.util.function.Predicate;
@@ -24,7 +24,7 @@ public final class CreateRegistryReadiness {
     }
 
     public static boolean canGenerateModels() {
-        return canGenerateModels(path -> BuiltInRegistries.BLOCK.containsKey(Compat.rl("create", path)));
+        return canGenerateModels(path -> BuiltInRegistries.BLOCK.containsKey(ResourceLocation.tryParse("create:" + path)));
     }
 
     static boolean canGenerateModels(Predicate<String> registered) {

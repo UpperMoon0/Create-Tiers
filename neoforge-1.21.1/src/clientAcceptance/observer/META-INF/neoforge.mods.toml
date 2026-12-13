@@ -1,0 +1,12 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="MIT"
+
+[[mods]]
+modId="ct_acceptance_observer"
+version="1.0"
+displayName="CT Acceptance Observer"
+description="Test-only native client frame observer; never distributed."
+
+[[mixins]]
+config="ct_acceptance_observer.mixins.json"

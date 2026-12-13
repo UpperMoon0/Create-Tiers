@@ -163,6 +163,7 @@ tasks.named('compileJava', JavaCompile).configure { compileTask ->
 }
 
 def forgeArchive = tasks.named('jar', Jar).flatMap { it.archiveFile }
+def forgeMappings = tasks.named('createMcpToSrg').flatMap { it.output }
 def pythonCommand = System.getProperty('os.name').toLowerCase().contains('windows')
         ? ['py', '-3']
         : ['python3']
@@ -171,10 +172,12 @@ tasks.register('verifyForgeArtifact', Exec) {
     description = 'Check the final reobfuscated Forge JAR contains its usable production refmap.'
     dependsOn 'reobfJar'
     inputs.file(forgeArchive)
+    inputs.file(forgeMappings)
     inputs.file(rootProject.file('tools/verify_forge_artifact.py'))
     doFirst {
         commandLine(*(pythonCommand + [rootProject.file('tools/verify_forge_artifact.py').absolutePath,
-                                       forgeArchive.get().asFile.absolutePath]))
+                                       forgeArchive.get().asFile.absolutePath,
+                                       '--mappings', forgeMappings.get().asFile.absolutePath, '--negative-control']))
     }
 }
 jar {
