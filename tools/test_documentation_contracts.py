@@ -5,6 +5,7 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 README = (ROOT / "README.md").read_text(encoding="utf-8")
+CURSEFORGE = (ROOT / "curseforge.md").read_text(encoding="utf-8")
 STARTUP_EXAMPLE = (ROOT / "kubejs/startup_scripts/example.js").read_text(encoding="utf-8")
 SERVER_EXAMPLE = (ROOT / "kubejs/server_scripts/example_recipes.js").read_text(encoding="utf-8")
 BINDING = (ROOT / "common/src/main/java/com/createtiers/integration/kubejs/CreateTiersBinding.java").read_text(encoding="utf-8")
@@ -16,6 +17,21 @@ class PackAuthorDocumentationContracts(unittest.TestCase):
         self.assertIn("Create 6.0.10", README)
         self.assertIn("KubeJS is the supported script configuration route", README)
         self.assertIn("Jade is optional", README)
+
+    def test_public_description_tracks_pack_author_contract(self):
+        for target, loader_key in (("forge-1.20.1", "forge_version"), ("neoforge-1.21.1", "neo_version")):
+            properties = dict(line.split("=", 1) for line in
+                              (ROOT / target / "gradle.properties").read_text(encoding="utf-8").splitlines()
+                              if line and not line.startswith("#") and "=" in line)
+            for doc in (README, CURSEFORGE):
+                self.assertIn("Create " + properties["create_version"].rsplit("-", 1)[0], doc)
+                self.assertIn(properties[loader_key], doc)
+        for phrase in ("kubejs/startup_scripts", "kubejs/server_scripts", "`/reload`",
+                       "registerTierUpgrade('create:large_water_wheel', 'refined', false)",
+                       "CreateTiers.tieredItem", "fresh output stack", "KineticBlockEntity",
+                       "Speedometers, stressometers", "Steam Engine blocks are not direct upgrade targets",
+                       "MIT License", "Schematicannon", "configured dependency targets"):
+            self.assertIn(phrase, CURSEFORGE)
 
     def test_startup_registration_order_is_explicit_and_example_matches(self):
         self.assertIn("must run before", README)

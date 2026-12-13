@@ -8,24 +8,26 @@ Create Tiers was inspired by the tiered kinetic progression found in [Greate](ht
 
 ## Key Features
 
-* **Dynamic Tier Registration** — Register as many tiers as your pack needs during startup.
-* **Custom RPM and Stress Limits** — Give every tier its own Max RPM and Max SU. The lowest participating tier's Max SU acts as the connected network limit.
+* **Dynamic Tier Registration** — Register custom tiers during startup with unique names, limits and colors.
+* **Custom RPM and Stress Limits** — Give every tier its own Max RPM and Max SU. Max RPM limits the speed a tiered component may receive; the lowest participating tier's Max SU caps the connected kinetic network.
 * **Custom Colors** — Configure shaft and cogwheel colors independently for each tier.
-* **Generated Create Components** — Each tier automatically receives its own shafts, cogwheels, gearboxes, clutch, gearshift, chain drives, Rotation Speed Controller, supported encased variants, and other transmission components.
+* **Generated Create Components** — Each tier automatically receives its own shafts, small and large cogwheels, gearboxes (including vertical gearboxes), clutches, gearshifts, encased chain drives, adjustable chain gearshifts, Rotation Speed Controllers, and supported encased variants, including metal-girder encased shafts.
 * **Tier Existing Create Machines** — Pack authors can authorize tiered variants of eligible existing Create kinetic blocks with `registerTierUpgrade`, without replacing their normal Create implementation.
-* **Create Compatibility** — Tiered shafts work through belt pulley and Steam Engine shaft transformations while preserving their tier and source identity.
-* **Automatic Resource Generation** — Models, blockstates, translations, mining tags, loot, and other required resources are generated at runtime.
+* **Create Compatibility** — Tiered shafts retain their tier and source identity through supported belt, Steam Engine shaft and encasing transformations, including belt editing and recovery.
+* **Survival and Schematics** — Supported placement and drops retain the tier. Schematicannon material requirements distinguish ordinary, attached-tier and intrinsic components; tiered belts require complete material payment before launch.
+* **Rendering and Controls** — Tier colors preserve Create's casing materials and diagnostic feedback. Tiered Rotation Speed Controllers offer signed numeric RPM input.
+* **Automatic Resource Generation** — Models, blockstates, translations, mining tags, loot, and other required resources are generated at runtime. Authored resource packs and datapacks can override generated defaults.
 * **Optional Jade Integration** — When Jade is installed, tiered components can show their tier, Max RPM, and Max SU directly in the tooltip.
-* **Minimal Core Dependencies** — Create is required. KubeJS is the supported scripting route for pack configuration; Jade is optional.
+* **Dependencies** — Create is required. KubeJS is the supported scripting route for pack configuration; other mods can register tiers through the Java API. Jade is optional.
 
 ## Supported Versions
 
 Current dependency targets:
 
-* **Minecraft 1.20.1** — Forge 47.x — Create 6.0.8
-* **Minecraft 1.21.1** — NeoForge 21.1.x — Create 6.0.10
+* **Minecraft 1.20.1** — Forge 47.4.16 baseline — Create 6.0.8 — Java 17 — KubeJS 2001.6.5-build.16
+* **Minecraft 1.21.1** — NeoForge 21.1.228 baseline — Create 6.0.10 — Java 21 — KubeJS 2101.7.2-build.363
 
-These entries describe the configured dependency targets. Check the [verification and pack compatibility notes](https://github.com/UpperMoon0/Create-Tiers/blob/main/TESTING.md) for exact-build Java/Minecraft acceptance requirements before relying on a particular build or modpack as verified.
+These are configured dependency targets, not a guarantee of compatibility with every Create version or full modpack. See the [verification and pack compatibility notes](https://github.com/UpperMoon0/Create-Tiers/blob/main/TESTING.md) for the scope of verification.
 
 ## KubeJS Integration
 
@@ -65,9 +67,41 @@ CreateTiers.registerTiers([
 CreateTiers.registerTierUpgrade('create:large_water_wheel', 'refined')
 ```
 
-Changing tier or upgrade registrations requires a **full client/server restart**. The same startup definitions should be shipped to both sides of a modpack.
+Changing tier or upgrade registrations requires a **full client/server restart**. `/reload` is not sufficient. Ship identical startup definitions to clients and dedicated servers.
 
-By default, a registered tier upgrade can receive a simple fallback recipe using the base item plus the matching tiered shaft. Pack authors can disable that recipe and define their own progression with KubeJS recipes instead.
+Tier names must be unique valid lowercase Minecraft resource paths. RPM and SU must be positive whole 32-bit integers; colors are 24-bit RGB. Higher RPM cannot be paired with lower Max SU than another registered tier. Equal-capability tiers are allowed; no numeric tier level is required.
+
+### Upgrade recipes and progression
+
+Registration authorizes an item+tier pair; it does not define a mandatory progression chain. The default shapeless recipe consumes the base item and the target tier's shaft, and preserves the base item's existing data apart from the replaced tier field. To enforce your own progression, disable the fallback recipe in the startup script:
+
+```javascript
+// Alternative to the default upgrade registration above (do not register twice).
+CreateTiers.registerTierUpgrade('create:large_water_wheel', 'refined', false)
+```
+
+Then define a custom recipe in `kubejs/server_scripts`:
+
+```javascript
+ServerEvents.recipes(event => {
+    const wheel = CreateTiers.tieredItem('create:large_water_wheel', 'refined')
+    event.shaped(wheel, [
+        'ABA',
+        'BCB',
+        'ABA'
+    ], {
+        A: 'minecraft:diamond',
+        B: 'create:precision_mechanism',
+        C: 'create:large_water_wheel'
+    })
+})
+```
+
+`tieredItem` creates a fresh output stack for an already-authorized pair. Custom recipes must explicitly transfer input NBT/components if needed; the helper does not copy that data automatically.
+
+### Eligible components
+
+Generated transmission components have intrinsic tiers. Machines and generators are not automatically generated: authorize eligible existing block items backed by Create's `KineticBlockEntity`. Speedometers, stressometers and already-intrinsic tier blocks are excluded. Belt segments and Steam Engine blocks are not direct upgrade targets; their supported shaft transformations retain the source tier. Gearbox item aliases share block-level authorization.
 
 ## For Modpack Authors
 
@@ -77,7 +111,14 @@ Create Tiers is intended to be progression-friendly without forcing a specific p
 * Add tier limits to selected existing Create machines.
 * Build strict Basic → Advanced → Elite style progression with custom recipes.
 * Use completely custom tier names, limits, colors, and balancing.
-* Keep ordinary untiered Create components at Create's normal configured limits.
+* Keep ordinary untiered Create components at Create's normal configured RPM limits; connecting them to a higher-tier network does not raise their limits.
+* Override generated assets, loot, tags and recipes using higher-priority authored packs.
+
+## Documentation and Support
+
+* [Pack-author guide and KubeJS API reference](https://github.com/UpperMoon0/Create-Tiers/blob/main/README.md)
+* [Changelog](https://github.com/UpperMoon0/Create-Tiers/blob/main/CHANGELOG.md)
+* [Report a bug or request a feature](https://github.com/UpperMoon0/Create-Tiers/issues)
 
 ## Credits
 

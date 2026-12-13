@@ -6,8 +6,8 @@ A dynamic, customizable tier system for Create transmission components and kinet
 
 | Minecraft | Loader | Create dependency target | Java | KubeJS scripting baseline |
 | --- | --- | --- | --- | --- |
-| 1.20.1 | Forge 47.x | Create 6.0.8 | Java 17 | KubeJS `2001.6.5-build.16` |
-| 1.21.1 | NeoForge 21.1.x | Create 6.0.10 | Java 21 | KubeJS `2101.7.2-build.363` |
+| 1.20.1 | Forge 47.4.16 baseline | Create 6.0.8 | Java 17 | KubeJS `2001.6.5-build.16` |
+| 1.21.1 | NeoForge 21.1.228 baseline | Create 6.0.10 | Java 21 | KubeJS `2101.7.2-build.363` |
 
 Create is required. **KubeJS is the supported script configuration route** for pack authors; another mod may instead register tiers during initialization through the Java API. **Jade is optional** and only adds tier information to its existing Create tooltip.
 
@@ -42,8 +42,8 @@ If `defaultRecipe: false` is used, put the actual crafting or machine recipes in
 
 The checked-in examples mirror this layout:
 
-- `kubejs/startup_scripts/example.js` â€” tier definitions first, then upgrade authorization.
-- `kubejs/server_scripts/example_recipes.js` â€” custom recipes using already-registered `tieredItem(...)` outputs.
+- `kubejs/startup_scripts/example.js` — tier definitions first, then upgrade authorization.
+- `kubejs/server_scripts/example_recipes.js` — custom recipes using already-registered `tieredItem(...)` outputs.
 
 ## What it does
 
@@ -217,7 +217,7 @@ Native tiered shafts also participate in Create's shaft-only interactions, inclu
 
 Direct mining of encased, powered and girder forms annotates the legitimate original source item with its authorized tier. Other loot, stack counts and empty-loot conditions keep their normal meaning. Belt extension, merging, splitting, unsuccessful splitting and shortening preserve the exact moved, consumed or refunded pulley identity.
 
-Schematic data and payment use the same tier/source identity. An upgraded blueprint requires a correctly upgraded source item; an ordinary item cannot purchase an upgraded machine. Supported safe schematic serialization retains that identity. A custom schematic requirement that cannot expose a consumed source item is rejected instead of printing an unpaid tier.
+Schematic data and payment use the same tier/source identity. An upgraded blueprint requires a correctly upgraded source item; an ordinary item cannot purchase an upgraded machine. Supported safe schematic serialization retains that identity. A custom schematic requirement that cannot expose a consumed source item is rejected instead of printing an unpaid tier. Survival Schematicannons require full payment for supported tiered belt chains before launching them. Paid pulley identities survive flight serialization, placement and recovery; incompatible or incomplete chains are rejected before charging stock. Written material checklists distinguish ordinary, attached-tier and intrinsic components and count extractable stock.
 
 ## Rendering and UI
 
