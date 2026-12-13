@@ -53,7 +53,7 @@ import java.util.Objects;
 public final class TierIdentityGameTests {
     private TierIdentityGameTests() {}
 
-    @GameTest(template = GameTestSupport.TEMPLATE, timeoutTicks = 40)
+    @GameTest(template = GameTestSupport.TEMPLATE, timeoutTicks = 650)
     public static void schematicsRequireAndRestorePaidAttachedTier(GameTestHelper helper) {
         Tier tier = GameTestSupport.ensureAttachmentTier();
         List<BlockState> states = List.of(AllBlocks.SHAFT.getDefaultState(),
@@ -76,8 +76,10 @@ public final class TierIdentityGameTests {
             ItemRequirement plainRequirement = ItemRequirement.of(state, kinetic);
             if (plainRequirement.getRequiredItems().stream().anyMatch(r -> r.matches(paid)))
                 helper.fail("An untiered blueprint can silently consume an upgraded input");
+            helper.getLevel().setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
+            helper.getLevel().setBlock(target, Blocks.AIR.defaultBlockState(), 3);
         }
-        GameTestSupport.succeed(helper, "schematic-attached-tier-payment-and-safe-data");
+        SchematicCannonGameTestSupport.run(helper, tier, intrinsicShaft().asItem().getDefaultInstance());
     }
 
     @GameTest(template = GameTestSupport.TEMPLATE, timeoutTicks = 40)

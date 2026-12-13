@@ -8,6 +8,8 @@ import com.createtiers.content.kinetics.TieredShaftBlock;
 import com.createtiers.foundation.item.TierUpgradeItemData;
 import com.simibubi.create.AllBlocks;
 import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
+import com.simibubi.create.content.kinetics.belt.BeltBlock;
+import com.simibubi.create.content.kinetics.belt.BeltPart;
 import com.simibubi.create.content.schematics.requirement.ItemRequirement;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.BlockItem;
@@ -30,7 +32,11 @@ public final class TierSchematicRequirements {
         Block source = blockEntity instanceof IReplacementSourceBlockEntity provenance
                 ? ReplacementSourcePolicy.resolveLegalSource(blockEntity.getBlockState(),
                         provenance.getCreateTiersReplacementSourceBlockId()) : null;
-        Item item = source == null ? state.getBlock().asItem() : source.asItem();
+        // Create belts have no block item. Every actual pulley pays for a shaft,
+        // including the ordinary pulley with no stored replacement provenance.
+        boolean pulley = AllBlocks.BELT.has(state) && state.getValue(BeltBlock.PART) != BeltPart.MIDDLE;
+        Item item = source == null ? (pulley ? AllBlocks.SHAFT.get().asItem() : state.getBlock().asItem())
+                : source.asItem();
         boolean intrinsicPulley = source instanceof TieredShaftBlock;
         if (item == Items.AIR) return tier == null ? original : ItemRequirement.INVALID;
         if (tier != null && !AttachedTierAuthorization.isRegisteredForItem(item, TierRegistry.getId(tier)))
@@ -62,7 +68,7 @@ public final class TierSchematicRequirements {
         return paid ? new ItemRequirement(requirements) : original;
     }
 
-    private static final class TierRequirement extends ItemRequirement.StackRequirement {
+    public static final class TierRequirement extends ItemRequirement.StackRequirement {
         private final ItemRequirement.StackRequirement original;
         private final Tier tier;
         private final boolean replacedItem;
@@ -73,6 +79,25 @@ public final class TierSchematicRequirements {
             this.original = original;
             this.tier = tier;
             this.replacedItem = replacedItem;
+        }
+
+        /** Only merge requirements whose complete matching predicates are known equivalent. */
+        public boolean sameMaterial(TierRequirement other) {
+            if (this == other) return true;
+            return usage == other.usage && Objects.equals(tier, other.tier)
+                    && original.getClass() == ItemRequirement.StackRequirement.class
+                    && other.original.getClass() == ItemRequirement.StackRequirement.class
+                    && matches(other.stack) && other.matches(stack);
+        }
+
+        public TierRequirement withCount(int count) {
+            ItemStack expected = stack.copy();
+            expected.setCount(count);
+            return new TierRequirement(original, expected, tier, replacedItem);
+        }
+
+        public boolean hasStandardPredicate() {
+            return original.getClass() == ItemRequirement.StackRequirement.class;
         }
 
         @Override

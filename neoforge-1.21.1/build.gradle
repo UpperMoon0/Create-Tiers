@@ -239,6 +239,16 @@ publishing {
     }
 }
 
+// ModDevGradle configures the FML test runtime but does not select a JUnit
+// engine. Without this, Gradle's default JUnit 4 discovery silently runs zero
+// of our Jupiter tests.
+tasks.withType(Test).configureEach {
+    useJUnitPlatform()
+    testLogging {
+        events "passed", "skipped", "failed"
+    }
+}
+
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
 }

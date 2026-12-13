@@ -17,11 +17,14 @@
 - Put generated packs below authored overrides, including previously saved pack selections; retain effective animated-texture metadata and inherited model geometry/material tint semantics.
 - Reuse Create's casing-connected model/face behavior for native tiered encased components and gearboxes.
 - Correct slash-containing translation IDs, retain unfinished RPM edits on resize, use the runtime's Forge data-pack format and saturate the legacy integer capacity helper.
-- Make compile-only Flywheel APIs available when compiling NeoForge unit tests.
+- Make compile-only Flywheel APIs available when compiling NeoForge unit tests and enable JUnit Platform discovery.
+- Correct Forge Schematicannon payment using sanitized data from the original schematic block entity.
+- Pay for complete tiered belts before launch and retain paid endpoint/intermediate pulley identities through flight save/load, placement and drops.
+- Count exact extractable material quantities and distinguish ordinary, attached-tier and intrinsic components in written checklists.
 
 ### Verification
 
-- Require independent schematic/payment, transformed-drop, gearbox-alias and belt-editing GameTest evidence on both loaders.
+- Require independent schematic/payment, transformed-drop, gearbox-alias and belt-editing GameTest evidence on both loaders. Exercise deployed survival Schematicannons with wrong-tier stock, mixed-tier belts, split inventories, persisted flights and written checklists.
 - Add packaged Forge 47.4.29 boot/join/survival-drop acceptance against the reported production environment, with the published broken binary as a required negative control.
 - Check addon item-color providers at both registration priorities and gearbox aliases in the healthy native NeoForge client through resource reloads.
 
