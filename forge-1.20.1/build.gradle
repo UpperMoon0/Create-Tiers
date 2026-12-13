@@ -116,6 +116,12 @@ repositories {
     maven { url = 'https://maven.quiltmc.org/repository/release/' }
 }
 
+configurations {
+    // Production visual signatures expose compile-only APIs to their tests.
+    // Runtime dependencies still supply the implementation when tests execute.
+    testCompileOnly.extendsFrom compileOnly
+}
+
 dependencies {
     minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
     annotationProcessor "org.spongepowered:mixin:0.8.7:processor"
