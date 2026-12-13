@@ -4,14 +4,14 @@ A dynamic, customizable tier system for Create transmission components and kinet
 
 ## Supported versions and dependencies
 
-| Minecraft | Loader | Create baseline | Java | KubeJS scripting baseline |
+| Minecraft | Loader | Create dependency target | Java | KubeJS scripting baseline |
 | --- | --- | --- | --- | --- |
 | 1.20.1 | Forge 47.x | Create 6.0.8 | Java 17 | KubeJS `2001.6.5-build.16` |
-| 1.21.1 | NeoForge 21.1.x | Create 6.0.11 | Java 21 | KubeJS `2101.7.2-build.363` |
+| 1.21.1 | NeoForge 21.1.x | Create 6.0.10 | Java 21 | KubeJS `2101.7.2-build.363` |
 
 Create is required. **KubeJS is the supported script configuration route** for pack authors; another mod may instead register tiers during initialization through the Java API. **Jade is optional** and only adds tier information to its existing Create tooltip.
 
-The versions above are the source/test baselines used by this repository. Do not assume a different Create minor version has identical internal behavior just because the loader accepts it.
+The versions above are the configured dependency targets. See [TESTING.md](TESTING.md) for exact-build Java/Minecraft acceptance and pack compatibility limits; this table does not record completed runtime verification. Do not assume a different Create minor version has identical internal behavior just because the loader accepts it.
 
 ## Pack-author quick start
 
