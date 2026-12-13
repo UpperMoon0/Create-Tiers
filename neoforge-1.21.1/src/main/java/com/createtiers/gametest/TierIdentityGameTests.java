@@ -98,7 +98,7 @@ public final class TierIdentityGameTests {
             assertTier(helper, entity, tier);
             Item sourceItem = sources.get(i).getBlock().asItem();
             for (List<ItemStack> drops : List.of(Block.getDrops(targets.get(i), helper.getLevel(), pos, entity),
-                    Block.getDrops(targets.get(i), helper.getLevel(), pos, entity, helper.makeMockPlayer(),
+                    Block.getDrops(targets.get(i), helper.getLevel(), pos, entity, survival(helper),
                             new ItemStack(Items.DIAMOND_PICKAXE)))) {
                 ItemStack drop = drops.stream().filter(s -> s.is(sourceItem)).findFirst().orElse(ItemStack.EMPTY);
                 if (drop.getCount() != 1 || !tier.equals(TierUpgradeItemData.getTier(drop)))
