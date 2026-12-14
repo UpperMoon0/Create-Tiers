@@ -91,4 +91,3 @@ def aggregate(source, destination, head, names):
         summary["graphics_transport"] = transport
     (destination / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     return summary
-
