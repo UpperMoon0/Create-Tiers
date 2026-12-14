@@ -68,6 +68,23 @@ def create_case(root: Path, name: str, *, eula: bool) -> Path:
     (case / "evidence").mkdir()
     return case
 
+def setup_loot_pack(case: Path, target: str) -> None:
+    """Author a real datapack before the disposable world is first opened."""
+    pack = case / "world/datapacks/ct-acceptance-loot"
+    folder = pack / "data/createtiers" / ("loot_tables" if target.startswith("forge-") else "loot_table") / "blocks"
+    folder.mkdir(parents=True)
+    (pack / "pack.mcmeta").write_text(json.dumps({"pack": {
+        "pack_format": 15 if target.startswith("forge-") else 48,
+        "description": "Create Tiers native loot acceptance"}}))
+    # One authored table deliberately returns an unrelated item for axis X
+    # and no items for other states. Neither path may mint a tiered shaft.
+    table = {"type": "minecraft:block", "pools": [{"rolls": 1, "entries": [
+        {"type": "minecraft:item", "name": "minecraft:iron_ingot"}],
+        "conditions": [{"condition": "minecraft:block_state_property",
+                        "block": "createtiers:powered_shaft_acceptance_low",
+                        "properties": {"axis": "x"}}]}]}
+    (folder / "powered_shaft_acceptance_low.json").write_text(json.dumps(table))
+
 def startup(case: Path, authorized: bool = True) -> Path:
     path = case / "kubejs/startup_scripts/ct_acceptance.js"
     path.write_text(STARTUP + (AUTHORIZATION if authorized else ""), encoding="utf-8")
@@ -261,6 +278,8 @@ def execute(args) -> int:
     try:
         for spec in cases:
             case = create_case(root, spec["name"], eula=args.accept_eula)
+            if spec["family"] == "clean":
+                setup_loot_pack(case, args.target)
             item = {"spec": spec, "receipts": []}
             report["cases"].append(item)
             transaction = str(uuid.uuid4()) if spec["family"] == "clean" else None

@@ -354,7 +354,82 @@ public final class PersistedWorldAcceptance {
         var journal = TierSchematicJournal.get(level);
         require(!journal.isAmbiguous(transaction()) && !journal.blockedAt(level, CANNON),
                 "Clean checkpoint was treated as a crash");
-        pass("clean checkpoint distinguished from abrupt process exit");
+        verifyExplosions();
+        System.out.println("CT_WORLD_LOOT_PASS:attached-default-authored-empty-decay");
+        pass("clean checkpoint distinguished from abrupt process exit; actual explosion and authored loot verified");
+    }
+
+    /** Isolated high-altitude fixtures, with real Minecraft explosion/drop evaluation. */
+    private void verifyExplosions() {
+        var origin = CANNON.offset(0, 16, 16);
+        var rules = level.getGameRules();
+        rules.getRule(net.minecraft.world.level.GameRules.RULE_DOBLOCKDROPS).set(true, server);
+        var decay = rules.getRule(net.minecraft.world.level.GameRules.RULE_TNT_EXPLOSION_DROP_DECAY);
+        boolean prior = decay.get();
+        try {
+            decay.set(false, server);
+            var attached = origin;
+            force(attached, true);
+            placeShaft(attached, tier(TIER), Direction.Axis.X);
+            var drops = explode(attached, false);
+            require(drops.size() == 1 && drops.get(0).is(AllBlocks.SHAFT.get().asItem())
+                    && drops.get(0).getCount() == 1 && tier(TIER).equals(TierUpgradeItemData.getTier(drops.get(0))),
+                    "Explosion lost or duplicated the authorized attached shaft: " + drops);
+
+            var defaultPowered = nativeBlock("powered_shaft_gametest_native");
+            var lowPowered = nativeBlock("powered_shaft_acceptance_low");
+            var expectedShaft = nativeBlock("shaft_gametest_native").asItem();
+            var position = origin.east(16);
+            force(position, true);
+            level.setBlock(position, defaultPowered.defaultBlockState().setValue(ShaftBlock.AXIS, Direction.Axis.X), 3);
+            drops = explode(position, false);
+            require(drops.size() == 1 && drops.get(0).is(expectedShaft) && drops.get(0).getCount() == 1,
+                    "Default powered-shaft explosion did not return exactly its own shaft: " + drops);
+
+            position = origin.east(32);
+            force(position, true);
+            level.setBlock(position, lowPowered.defaultBlockState().setValue(ShaftBlock.AXIS, Direction.Axis.X), 3);
+            drops = explode(position, false);
+            require(drops.size() == 1 && drops.get(0).is(Items.IRON_INGOT) && drops.get(0).getCount() == 1
+                    && TierUpgradeItemData.getTier(drops.get(0)) == null,
+                    "Powered shaft overrode authored loot or minted tier data: " + drops);
+
+            position = origin.east(48);
+            force(position, true);
+            level.setBlock(position, lowPowered.defaultBlockState().setValue(ShaftBlock.AXIS, Direction.Axis.Z), 3);
+            require(explode(position, false).isEmpty(), "An authored empty result minted an item");
+
+            decay.set(true, server);
+            position = origin.east(64);
+            force(position, true);
+            placeShaft(position, tier(TIER), Direction.Axis.X);
+            drops = explode(position, true);
+            require(drops.stream().mapToInt(ItemStack::getCount).sum() <= 1
+                    && drops.stream().allMatch(stack -> stack.is(AllBlocks.SHAFT.get().asItem())
+                            && tier(TIER).equals(TierUpgradeItemData.getTier(stack))),
+                    "Native explosion decay minted or altered surviving loot: " + drops);
+        } finally {
+            decay.set(prior, server);
+        }
+    }
+
+    private net.minecraft.world.level.block.Block nativeBlock(String path) {
+        var id = ResourceLocation.tryParse("createtiers:" + path);
+        var registry = net.minecraft.core.registries.BuiltInRegistries.BLOCK;
+        require(registry.containsKey(id), "Missing explosion fixture block " + id);
+        return registry.get(id);
+    }
+
+    private java.util.List<ItemStack> explode(BlockPos position, boolean decay) {
+        var area = new AABB(position).inflate(6);
+        require(level.getEntitiesOfClass(ItemEntity.class, area).isEmpty(), "Non-isolated explosion fixture");
+        level.explode(null, position.getX() + 0.5, position.getY() + 0.5, position.getZ() + 0.5,
+                4.0f, net.minecraft.world.level.Level.ExplosionInteraction.TNT);
+        require(level.isEmptyBlock(position), "Explosion did not destroy its test block (decay=" + decay + ")");
+        var items = level.getEntitiesOfClass(ItemEntity.class, area);
+        var result = items.stream().map(entity -> entity.getItem().copy()).toList();
+        items.forEach(ItemEntity::discard);
+        return result;
     }
 
     private void runBenchmark() {
@@ -477,7 +552,29 @@ public final class PersistedWorldAcceptance {
                 next();
             } else if (step == 2 && elapsed(40)) {
                 assertNetwork(true);
-                pass("partial world restart and actual distant chunk reload preserved capacity");
+                // Split the real live network after restart, not a synthetic members map.
+                level.destroyBlock(MOTOR.east(NETWORK_SPAN / 2), false);
+                next();
+            } else if (step == 3 && elapsed(40)) {
+                var receiver = (KineticBlockEntity) level.getBlockEntity(RECEIVER);
+                var motor = (KineticBlockEntity) level.getBlockEntity(MOTOR);
+                require(receiver != null && motor != null && receiver.getTheoreticalSpeed() == 0,
+                        "Disconnected receiver retained phantom kinetic speed");
+                var disconnected = TierNetworkLookup.find(receiver);
+                require(disconnected == null || disconnected.calculateCapacity() == 0,
+                        "Disconnected network retained phantom generation");
+                require(disconnected == null || disconnected != TierNetworkLookup.find(motor),
+                        "Physical split did not separate network membership");
+                placeShaft(MOTOR.east(NETWORK_SPAN / 2), null, Direction.Axis.X);
+                next();
+            } else if (step == 4 && elapsed(40)) {
+                assertNetwork(true);
+                var receiver = (KineticBlockEntity) level.getBlockEntity(RECEIVER);
+                var motor = (KineticBlockEntity) level.getBlockEntity(MOTOR);
+                require(receiver.getTheoreticalSpeed() != 0 && TierNetworkLookup.find(receiver) == TierNetworkLookup.find(motor),
+                        "Reconnected network failed to merge/recover speed");
+                System.out.println("CT_WORLD_NETWORK_TOPOLOGY_PASS:split-merge");
+                pass("partial restart, actual chunk reload and physical split/merge preserved capacity");
             }
         }
     }

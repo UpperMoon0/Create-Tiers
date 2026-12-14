@@ -2,6 +2,8 @@ package ctacceptance.forgeobserver;
 
 import com.google.gson.Gson;
 import ctacceptance.observer.PartialOrientationChecks;
+import ctacceptance.observer.VisualCustomizationChecks;
+import ctacceptance.fixture.VisualFixtureTier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.core.BlockPos;
@@ -57,6 +59,9 @@ public final class ForgeProductionObserver {
             "simple-production-drop", "survival-tool-break", "single-preserved-drop", "dropped-item-replaced");
     private static Object seededTier;
     private static boolean requestedWorld;
+    private static boolean customVisuals;
+    private static int visualReloads;
+    private static CompletableFuture<Void> visualReload;
     private static String lastScreen;
     private static boolean finished;
     private static CompletableFuture<Map<String, Object>> checks;
@@ -75,6 +80,7 @@ public final class ForgeProductionObserver {
             Class.forName("com.createtiers.api.TierUpgradeRegistry")
                     .getMethod("register", ResourceLocation.class, ResourceLocation.class, boolean.class)
                     .invoke(null, SHAFT_ID, TIER_ID, false);
+            customVisuals = VisualFixtureTier.register();
             System.out.println("CT_FORGE_PRODUCTION_TIER_SEEDED");
         } catch (ReflectiveOperationException failure) {
             throw new IllegalStateException("CT_FORGE_PRODUCTION_SETUP_FAILED", failure);
@@ -135,6 +141,22 @@ public final class ForgeProductionObserver {
         try {
             Map<String, Object> result = checks.join();
             PartialOrientationChecks.verify();
+            if (customVisuals) {
+                if (visualReload != null) {
+                    if (!visualReload.isDone()) return;
+                    visualReload.join();
+                    visualReload = null;
+                    visualReloads++;
+                }
+                if (!VisualCustomizationChecks.verify(mc, "production_acceptance"))
+                    throw new AssertionError("Visual fixture did not exercise the candidate");
+                publish("custom-visuals-after-reload-" + visualReloads + ".txt",
+                        "independent baked shaft/item sprites, partial override, neutral tint and unchanged control");
+                if (visualReloads < 2) {
+                    visualReload = mc.reloadResourcePacks();
+                    return;
+                }
+            }
             publish("partial-orientation.txt", "actual upstream helper: source Y aligns to positive X/Y/Z; center 0.5/0.5/0.5 preserved");
             publish("survival-drop.json", new Gson().toJson(result));
             System.out.println("CT_FORGE_PRODUCTION_SURVIVAL_PASS");

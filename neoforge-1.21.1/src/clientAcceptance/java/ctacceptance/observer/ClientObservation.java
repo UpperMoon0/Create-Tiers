@@ -116,6 +116,8 @@ public final class ClientObservation {
         // handlers on initial join and after each completed real resource reload.
         validateModels(mc);
         validateAddonItemColors(mc);
+        if (VisualCustomizationChecks.verify(mc, "acceptance"))
+            publish("custom-visuals-after-reload-" + reloads + ".txt", "independent baked shaft/item sprites, partial override, neutral tint and unchanged control");
         PartialOrientationChecks.verify();
         publish("partial-orientation-after-reload-" + reloads + ".txt",
                 "actual upstream helper: source Y aligns to positive X/Y/Z; center 0.5/0.5/0.5 preserved");
