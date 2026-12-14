@@ -163,6 +163,43 @@ final class SchematicCannonPlatform {
                 throw new AssertionError("Oversized virtual inventory was read before budget admission");
             }
         };
+        var rejected = new ItemStackHandler(1) {
+            @Override public int getSlots() { return Integer.MAX_VALUE; }
+            @Override public ItemStack getStackInSlot(int slot) {
+                throw new AssertionError("Oversized virtual inventory read during compensation or fuel lookup");
+            }
+            @Override public ItemStack insertItem(int slot, ItemStack stack, boolean simulate) {
+                if (slot != 0) throw new AssertionError("Unbudgeted compensation slot");
+                return stack;
+            }
+        };
+        var returned = com.createtiers.foundation.utility.TierInventoryScan.restoreRemainder(rejected, 0,
+                new ItemStack(Items.IRON_INGOT, 2), ItemStackHandler::getSlots, ItemStackHandler::getStackInSlot,
+                (inv, slot, stack) -> inv.insertItem(slot, stack, false), ItemStack::isSameItemSameComponents,
+                com.createtiers.foundation.utility.TierInventoryScan.newBudget());
+        if (returned.getCount() != 2 || !returned.is(Items.IRON_INGOT))
+            helper.fail("Uninserted compensation was not preserved");
+        var fuel = com.createtiers.foundation.utility.TierInventoryScan.extractOne(rejected,
+                ItemStackHandler::getSlots, ItemStackHandler::getStackInSlot,
+                (inv, slot, count) -> inv.extractItem(slot, count, true),
+                (inv, slot, count) -> inv.extractItem(slot, count, false),
+                stack -> stack.is(Items.GUNPOWDER),
+                com.createtiers.foundation.utility.TierInventoryScan.newBudget(), false,
+                (slot, stack) -> { throw new AssertionError("Unexpected fuel mutation"); });
+        if (!fuel.isEmpty()) helper.fail("Oversized inventory returned unverified fuel");
+
+        var fuelStock = new ItemStackHandler(2);
+        fuelStock.setStackInSlot(1, new ItemStack(Items.GUNPOWDER, 3));
+        fuel = com.createtiers.foundation.utility.TierInventoryScan.extractOne(fuelStock,
+                ItemStackHandler::getSlots, ItemStackHandler::getStackInSlot,
+                (inv, slot, count) -> inv.extractItem(slot, count, true),
+                (inv, slot, count) -> inv.extractItem(slot, count, false),
+                stack -> stack.is(Items.GUNPOWDER),
+                com.createtiers.foundation.utility.TierInventoryScan.newBudget(), false,
+                (slot, stack) -> { throw new AssertionError("Unexpected fuel mutation"); });
+        if (!fuel.is(Items.GUNPOWDER) || fuel.getCount() != 1 || fuelStock.getStackInSlot(1).getCount() != 2)
+            helper.fail("Bounded native fuel lookup did not extract exactly one item");
+
         var payment = new TierSchematicPayment();
         payment.begin();
         payment.requirements(new ItemRequirement(java.util.List.of(demand)));

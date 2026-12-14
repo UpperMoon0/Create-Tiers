@@ -8,7 +8,6 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import java.util.function.Function;
 import net.neoforged.neoforge.items.IItemHandler;
-import net.neoforged.neoforge.items.ItemHandlerHelper;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -128,6 +127,7 @@ public final class TierSchematicPayment {
     private boolean failed;
     private boolean discoveryUnsupported;
     private int simulated;
+    private java.util.function.LongPredicate restoreBudget = TierInventoryScan.newBudget();
 
     public void begin() {
         demands = List.of();
@@ -139,6 +139,7 @@ public final class TierSchematicPayment {
         failed = false;
         discoveryUnsupported = false;
         simulated = 0;
+        restoreBudget = TierInventoryScan.newBudget();
         transaction = null;
         awaitingJournal = false;
         journalConflict = false;
@@ -265,8 +266,10 @@ public final class TierSchematicPayment {
     }
 
     private void restore(Slot slot, ItemStack original, SchematicannonBlockEntity cannon) {
-        ItemStack remainder = slot.handler().insertItem(slot.index(), original.copy(), false);
-        if (!remainder.isEmpty()) remainder = ItemHandlerHelper.insertItemStacked(slot.handler(), remainder, false);
+        ItemStack remainder = TierInventoryScan.restoreRemainder(slot.handler(), slot.index(), original,
+                IItemHandler::getSlots, IItemHandler::getStackInSlot,
+                (handler, index, stack) -> handler.insertItem(index, stack, false),
+                ItemStack::isSameItemSameComponents, restoreBudget);
         if (!remainder.isEmpty()) {
             if (cannon.getLevel() instanceof ServerLevel server)
                 TierSchematicEscrowData.get(server).holdItems(server, cannon.getBlockPos(), List.of(remainder), transaction);

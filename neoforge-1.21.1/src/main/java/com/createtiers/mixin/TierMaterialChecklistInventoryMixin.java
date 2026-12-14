@@ -39,6 +39,41 @@ public abstract class TierMaterialChecklistInventoryMixin implements TierSchemat
     @Shadow public boolean positionNotLoaded;
     @Shadow private boolean blockSkipped;
 
+    @Unique private java.util.function.LongPredicate createtiers$fuelBudget = TierInventoryScan.newBudget();
+    @Unique private final java.util.Set<IItemHandler> createtiers$fuelSeen =
+            java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+
+    @Inject(method = "refillFuelIfPossible", at = @At("HEAD"))
+    private void createtiers$beginFuelLookup(CallbackInfo ci) {
+        createtiers$fuelBudget = TierInventoryScan.newBudget();
+        createtiers$fuelSeen.clear();
+    }
+
+    // Preserve native internal-slot and creative-crate handling. Only bound
+    // Create's adjacent exact-one-item fuel scan.
+    @Redirect(method = "refillFuelIfPossible", at = @At(value = "INVOKE",
+            target = "Lcom/simibubi/create/foundation/item/ItemHelper;extract(Lnet/neoforged/neoforge/items/IItemHandler;Ljava/util/function/Predicate;IZ)Lnet/minecraft/world/item/ItemStack;"))
+    private ItemStack createtiers$boundedFuelLookup(IItemHandler handler,
+            java.util.function.Predicate<ItemStack> test, int amount, boolean simulate) {
+        if (amount != 1 || !createtiers$fuelBudget.test(1) || !createtiers$fuelSeen.add(handler))
+            return ItemStack.EMPTY;
+        var cannon = (SchematicannonBlockEntity) (Object) this;
+        if (!(cannon.getLevel() instanceof net.minecraft.server.level.ServerLevel server))
+            return ItemStack.EMPTY;
+        return TierInventoryScan.extractOne(handler, IItemHandler::getSlots, IItemHandler::getStackInSlot,
+                (inv, slot, count) -> inv.extractItem(slot, count, true),
+                (inv, slot, count) -> inv.extractItem(slot, count, false), test, createtiers$fuelBudget, simulate,
+                (slot, rejected) -> {
+                    ItemStack remainder = TierInventoryScan.restoreRemainder(handler, slot, rejected,
+                            IItemHandler::getSlots, IItemHandler::getStackInSlot,
+                            (inv, index, stack) -> inv.insertItem(index, stack, false),
+                            ItemStack::isSameItemSameComponents, createtiers$fuelBudget);
+                    if (!remainder.isEmpty())
+                        com.createtiers.foundation.utility.TierSchematicEscrowData.get(server)
+                                .holdItems(server, cannon.getBlockPos(), List.of(remainder));
+                });
+    }
+
     @Inject(method = "tickPrinter", at = @At("RETURN"))
     private void createtiers$reportUnsupportedAllocation(CallbackInfo ci) {
         if (!createtiers$payment.unsupported()) return;
