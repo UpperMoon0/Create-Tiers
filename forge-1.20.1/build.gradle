@@ -323,5 +323,5 @@ if (providers.gradleProperty('ctWorldAcceptanceDir').isPresent()) {
             createtiers { source fixture }
         }
     }
-    tasks.named('runServer').configure { dependsOn tasks.named(fixture.classesTaskName) }
+    tasks.matching { it.name == 'runServer' }.configureEach { dependsOn tasks.named(fixture.classesTaskName) }
 }

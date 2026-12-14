@@ -322,5 +322,5 @@ if (providers.gradleProperty('ctWorldAcceptanceDir').isPresent()) {
             }
         }
     }
-    tasks.named('runServer').configure { dependsOn tasks.named(fixture.classesTaskName) }
+    tasks.matching { it.name == 'runServer' }.configureEach { dependsOn tasks.named(fixture.classesTaskName) }
 }
