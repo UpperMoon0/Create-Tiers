@@ -162,18 +162,19 @@ public class DynamicServerPack implements PackResources {
         for (Tier tier : TierRegistry.getAllTiers()) {
             String name = tier.getName();
             generateBlockLootTable("shaft_" + name);
+            generateReplacementLootTable("powered_shaft_" + name, "shaft_" + name);
             generateBlockLootTable("cogwheel_" + name);
             generateBlockLootTable("large_cogwheel_" + name);
             generateBlockLootTable("gearbox_" + name);
 
             for (CreateEncasingVariants.Variant variant : CreateEncasingVariants.shaftVariants()) {
-                generateEncasedBlockLootTable(variant.sourcePath() + "_" + name, "shaft_" + name);
+                generateReplacementLootTable(variant.sourcePath() + "_" + name, "shaft_" + name);
             }
             for (CreateEncasingVariants.Variant variant : CreateEncasingVariants.cogwheelVariants()) {
-                generateEncasedBlockLootTable(variant.sourcePath() + "_" + name, "cogwheel_" + name);
+                generateReplacementLootTable(variant.sourcePath() + "_" + name, "cogwheel_" + name);
             }
             for (CreateEncasingVariants.Variant variant : CreateEncasingVariants.largeCogwheelVariants()) {
-                generateEncasedBlockLootTable(variant.sourcePath() + "_" + name, "large_cogwheel_" + name);
+                generateReplacementLootTable(variant.sourcePath() + "_" + name, "large_cogwheel_" + name);
             }
 
             generateBlockLootTable("clutch_" + name);
@@ -207,10 +208,11 @@ public class DynamicServerPack implements PackResources {
             ingredients.add(shaft);
             recipe.add("ingredients", ingredients);
 
-            String path = "recipes/tier_upgrade/"
-                    + upgrade.tierId().getNamespace() + "/" + upgrade.tierId().getPath() + "/"
-                    + upgrade.itemId().getNamespace() + "/" + upgrade.itemId().getPath();
-            RECIPES.put(Compat.rl(CreateTiers.MOD_ID, path), recipe);
+            String path = "recipes/" + GeneratedUpgradeRecipeIds.path(upgrade.tierId(), upgrade.itemId());
+            ResourceLocation id = Compat.rl(CreateTiers.MOD_ID, path);
+            if (RECIPES.putIfAbsent(id, recipe) != null) {
+                throw new IllegalStateException("Duplicate generated tier upgrade recipe: " + id);
+            }
         }
     }
 
@@ -220,7 +222,7 @@ public class DynamicServerPack implements PackResources {
                 createSingleDropLootTable(CreateTiers.MOD_ID + ":" + blockName));
     }
 
-    private static void generateEncasedBlockLootTable(String encasedBlockName, String dropBlockName) {
+    private static void generateReplacementLootTable(String encasedBlockName, String dropBlockName) {
         LOOT_TABLES.put(
                 Compat.rl(CreateTiers.MOD_ID, "loot_tables/blocks/" + encasedBlockName),
                 createSingleDropLootTable(CreateTiers.MOD_ID + ":" + dropBlockName));

@@ -59,6 +59,7 @@ public final class TierSchematicPayment {
     private ItemStack missing = ItemStack.EMPTY;
     private boolean committed;
     private boolean failed;
+    private boolean discoveryUnsupported;
     private int simulated;
 
     public void begin() {
@@ -69,6 +70,7 @@ public final class TierSchematicPayment {
         missing = ItemStack.EMPTY;
         committed = false;
         failed = false;
+        discoveryUnsupported = false;
         simulated = 0;
     }
 
@@ -76,21 +78,33 @@ public final class TierSchematicPayment {
         demands = TierMaterialAllocation.demands(requirement.getRequiredItems());
     }
 
-    public boolean unsupported() { return plan != null && !plan.supported(); }
+    public boolean unsupported() { return discoveryUnsupported || plan != null && !plan.supported(); }
     public boolean failed() { return failed; }
     public ItemStack missing() { return missing.copy(); }
     public List<ItemStack> paid() { return paid.stream().map(ItemStack::copy).toList(); }
 
     public boolean reserve(ItemRequirement.StackRequirement required, List<IItemHandler> handlers) {
+        if (discoveryUnsupported) return false;
         if (plan == null) {
-            for (IItemHandler handler : handlers)
-                for (int slot = 0; slot < handler.getSlots(); slot++) {
-                    ItemStack visible = handler.getStackInSlot(slot);
-                    if (visible.isEmpty()) continue;
-                    ItemStack extractable = handler.extractItem(slot, visible.getCount(), true);
-                    if (!extractable.isEmpty()) slots.add(new Slot(handler, slot, extractable.copy()));
-                }
-            plan = TierMaterialAllocation.allocate(demands, slots.stream().map(Slot::stock).toList());
+            var budget = new TierMaterialAllocation.Budget();
+            boolean discovered = TierInventoryScan.scan(handlers, IItemHandler::getSlots,
+                    IItemHandler::getStackInSlot, (handler, slot, count) -> handler.extractItem(slot, count, true),
+                    budget::trySpend, (handler, slot, extractable) -> {
+                        // Do not retain stock whose minimum compatibility matrix
+                        // cannot fit in the remaining allocator budget.
+                        long retained = (long) slots.size() + 1;
+                        if (!budget.trySpend(1) || retained * (demands.size() + 1L) > budget.remaining())
+                            return false;
+                        slots.add(new Slot(handler, slot, extractable.copy()));
+                        return true;
+                    });
+            if (!discovered) {
+                slots.clear();
+                discoveryUnsupported = true;
+                return false;
+            }
+            plan = TierMaterialAllocation.allocate(demands, slots.stream().map(Slot::stock).toList(), budget.used);
+            if (!plan.supported()) slots.clear();
         }
         if (!plan.supported()) return false;
         if (simulated >= demands.size() || demands.get(simulated).requirement() != required) return false;

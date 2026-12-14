@@ -42,6 +42,27 @@ class CreateTiersBindingTest {
     }
 
     @Test
+    void unknownTierKeysRejectWholeBatchWithEntryAndField() {
+        var failure = assertThrows(IllegalArgumentException.class, () -> CreateTiersBinding.registerTiers(List.of(
+                Map.of("name", "basic", "maxRPM", 256, "maxSU", 1024),
+                Map.of("name", "advanced", "maxRPM", 512, "maxSU", 4096, "shaftColour", 0x123456))));
+        assertTrue(failure.getMessage().contains("entry #1"));
+        assertTrue(failure.getMessage().contains("shaftColour"));
+        assertEquals(0, TierRegistry.size());
+    }
+
+    @Test
+    void unknownUpgradeKeysRejectWholeBatchRatherThanEnableFallbackRecipe() {
+        CreateTiersBinding.registerTier("basic", 256, 1024);
+        var failure = assertThrows(IllegalArgumentException.class, () -> CreateTiersBinding.registerTierUpgrades(List.of(
+                Map.of("item", "create:shaft", "tier", "basic"),
+                Map.of("item", "create:large_water_wheel", "tier", "basic", "defaultRecipie", false))));
+        assertTrue(failure.getMessage().contains("entry #1"));
+        assertTrue(failure.getMessage().contains("defaultRecipie"));
+        assertEquals(0, TierUpgradeRegistry.size());
+    }
+
+    @Test
     void duplicateNamesInsideBatchAreRejectedAtomically() {
         List<Map<String, Object>> tiers = List.of(
                 Map.of("name", "basic", "maxRPM", 256, "maxSU", 1024),

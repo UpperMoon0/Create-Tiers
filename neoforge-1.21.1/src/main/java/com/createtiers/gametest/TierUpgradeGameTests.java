@@ -118,6 +118,20 @@ public final class TierUpgradeGameTests {
         if (toolDrop.isEmpty() || !tier.equals(TierUpgradeItemData.getTier(toolDrop))) {
             helper.fail("Tool-aware block drops did not preserve the registered tier");
         }
+        // Exercise the state-level loot entry directly, as native explosions do,
+        // instead of relying on either static Block.getDrops overload.
+        var params = new net.minecraft.world.level.storage.loot.LootParams.Builder(helper.getLevel())
+                .withParameter(net.minecraft.world.level.storage.loot.parameters.LootContextParams.ORIGIN,
+                        net.minecraft.world.phys.Vec3.atCenterOf(absolute))
+                .withParameter(net.minecraft.world.level.storage.loot.parameters.LootContextParams.TOOL, ItemStack.EMPTY)
+                .withParameter(net.minecraft.world.level.storage.loot.parameters.LootContextParams.BLOCK_ENTITY, kinetic);
+        ItemStack stateDrop = kinetic.getBlockState().getDrops(params).stream()
+                .filter(stack -> stack.is(AllBlocks.SHAFT.get().asItem()))
+                .findFirst().orElse(ItemStack.EMPTY);
+        if (stateDrop.isEmpty() || !tier.equals(TierUpgradeItemData.getTier(stateDrop))) {
+            helper.fail("Native state-level loot lost the authorized attached tier");
+        }
+
         for (ItemStack drop : java.util.List.of(preservedDrop, toolDrop)) {
             BlockPos placed = new BlockPos(3, 1, 1);
             KineticBlockEntity replacement = GameTestSupport.placeKinetic(helper, placed);

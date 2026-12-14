@@ -149,7 +149,38 @@ final class SchematicCannonPlatform {
     }
 
     static void verifyRollback(GameTestHelper helper, SchematicannonBlockEntity cannon) {
+        verifyInventoryDiscovery(helper);
         verifyRollback(helper, cannon, false);
+    }
+
+    private static void verifyInventoryDiscovery(GameTestHelper helper) {
+        var demand = new ItemRequirement.StackRequirement(new ItemStack(Items.IRON_INGOT),
+                ItemRequirement.ItemUseType.CONSUME);
+        var virtual = new ItemStackHandler(1) {
+            @Override public int getSlots() { return Integer.MAX_VALUE; }
+            @Override public ItemStack getStackInSlot(int slot) {
+                throw new AssertionError("Oversized virtual inventory was read before budget admission");
+            }
+        };
+        var payment = new TierSchematicPayment();
+        payment.begin();
+        payment.requirements(new ItemRequirement(java.util.List.of(demand)));
+        if (payment.reserve(demand, java.util.List.of(virtual)) || !payment.unsupported()
+                || !payment.paid().isEmpty())
+            helper.fail("Oversized inventory was not rejected without payment");
+
+        var ordinary = new ItemStackHandler(2);
+        ordinary.setStackInSlot(1, new ItemStack(Items.IRON_INGOT));
+        var two = new ItemRequirement.StackRequirement(new ItemStack(Items.IRON_INGOT, 2),
+                ItemRequirement.ItemUseType.CONSUME);
+        payment.begin();
+        payment.requirements(new ItemRequirement(java.util.List.of(two)));
+        if (payment.reserve(two, java.util.List.of(ordinary, ordinary)) || payment.unsupported())
+            helper.fail("Aliased inventory was double-counted or incorrectly rejected as unsupported");
+        payment.begin();
+        payment.requirements(new ItemRequirement(java.util.List.of(demand)));
+        if (!payment.reserve(demand, java.util.List.of(ordinary)))
+            helper.fail("Ordinary inventory no longer supports exact payment");
     }
 
     static void verifyBlockedRollback(GameTestHelper helper, SchematicannonBlockEntity cannon) {

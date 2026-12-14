@@ -109,6 +109,20 @@ public final class TierUpgradeGameTests {
             helper.fail("Breaking a tier-upgraded Create kinetic block did not preserve tier data on its item drop");
         }
 
+        // Exercise the state-level loot entry directly, as native explosions do,
+        // instead of relying on either static Block.getDrops overload.
+        var params = new net.minecraft.world.level.storage.loot.LootParams.Builder(helper.getLevel())
+                .withParameter(net.minecraft.world.level.storage.loot.parameters.LootContextParams.ORIGIN,
+                        net.minecraft.world.phys.Vec3.atCenterOf(absolute))
+                .withParameter(net.minecraft.world.level.storage.loot.parameters.LootContextParams.TOOL, ItemStack.EMPTY)
+                .withParameter(net.minecraft.world.level.storage.loot.parameters.LootContextParams.BLOCK_ENTITY, kinetic);
+        ItemStack stateDrop = kinetic.getBlockState().getDrops(params).stream()
+                .filter(stack -> stack.is(AllBlocks.SHAFT.get().asItem()))
+                .findFirst().orElse(ItemStack.EMPTY);
+        if (stateDrop.isEmpty() || !tier.equals(TierUpgradeItemData.getTier(stateDrop))) {
+            helper.fail("Native state-level loot lost the authorized attached tier");
+        }
+
         var player = helper.makeMockPlayer();
         ItemStack tool = new ItemStack(Items.IRON_PICKAXE);
         ItemStack toolDrop = Block.getDrops(kinetic.getBlockState(), helper.getLevel(), absolute, kinetic, player, tool)

@@ -79,6 +79,13 @@ class DynamicServerPackTest {
         var clutchLootSupplier = pack.getResource(PackType.SERVER_DATA, clutchLoot);
         var girderLootSupplier = pack.getResource(PackType.SERVER_DATA, girderLoot);
 
+        var poweredLoot = pack.getResource(PackType.SERVER_DATA, ResourceLocation.fromNamespaceAndPath(
+                "createtiers", "loot_table/blocks/powered_shaft_basic.json"));
+        assertNotNull(poweredLoot);
+        String poweredJson = new String(poweredLoot.get().readAllBytes(), StandardCharsets.UTF_8);
+        assertTrue(poweredJson.contains("createtiers:shaft_basic"));
+        assertTrue(poweredJson.contains("minecraft:survives_explosion"));
+
         assertNotNull(tagSupplier);
         assertNotNull(axeTagSupplier);
         assertNotNull(safeNbtSupplier);

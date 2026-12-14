@@ -3,11 +3,12 @@ package com.createtiers.mixin;
 import com.simibubi.create.content.schematics.cannon.SchematicannonBlockEntity;
 import com.simibubi.create.content.schematics.SchematicPrinter;
 import com.createtiers.api.TierSchematicPaymentAccess;
+import com.createtiers.api.TierMaterialChecklistAccess;
+import com.createtiers.foundation.utility.TierInventoryScan;
+import com.simibubi.create.content.schematics.cannon.MaterialChecklist;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
-import java.util.IdentityHashMap;
-import java.util.BitSet;
 import com.simibubi.create.content.schematics.requirement.ItemRequirement;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -28,6 +29,7 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 @Mixin(value = SchematicannonBlockEntity.class, remap = false)
 public abstract class TierMaterialChecklistInventoryMixin implements TierSchematicPaymentAccess {
     @Shadow public boolean hasCreativeCrate;
+    @Shadow public MaterialChecklist checklist;
     @Shadow public LinkedHashSet<LazyOptional<IItemHandler>> attachedInventories;
 
     @Shadow public ItemStack missingItem;
@@ -49,13 +51,6 @@ public abstract class TierMaterialChecklistInventoryMixin implements TierSchemat
         blockSkipped = false;
         sendUpdate = true;
     }
-    @Unique private final IdentityHashMap<IItemHandler, BitSet> createtiers$counted = new IdentityHashMap<>();
-
-    @Inject(method = "updateChecklist", at = @At("HEAD"))
-    private void createtiers$resetCountedSlots(CallbackInfo ci) {
-        createtiers$counted.clear();
-    }
-
     @Inject(method = "tick", at = @At("HEAD"))
     private void createtiers$deliverRecovery(CallbackInfo ci) {
         createtiers$payment.flushRecovery((SchematicannonBlockEntity) (Object) this);
@@ -113,12 +108,7 @@ public abstract class TierMaterialChecklistInventoryMixin implements TierSchemat
             return;
         }
         attachedInventories.removeIf(cap -> !cap.isPresent());
-        List<IItemHandler> handlers = new ArrayList<>();
-        for (var cap : attachedInventories) {
-            IItemHandler handler = cap.orElse(null);
-            if (handler != null && handlers.stream().noneMatch(h -> h == handler)) handlers.add(handler);
-        }
-        cir.setReturnValue(createtiers$payment.reserve(required, handlers));
+        cir.setReturnValue(createtiers$payment.reserve(required, createtiers$inventoryHandlers()));
     }
 
     @Inject(method = "tickPrinter", at = @At(value = "INVOKE",
@@ -133,13 +123,35 @@ public abstract class TierMaterialChecklistInventoryMixin implements TierSchemat
         ci.cancel();
     }
 
-    @Redirect(method = "updateChecklist", at = @At(value = "INVOKE",
-            target = "Lnet/minecraftforge/items/IItemHandler;getStackInSlot(I)Lnet/minecraft/world/item/ItemStack;"))
-    private ItemStack createtiers$countExtractable(IItemHandler handler, int slot) {
-        BitSet counted = createtiers$counted.computeIfAbsent(handler, ignored -> new BitSet());
-        if (counted.get(slot)) return ItemStack.EMPTY;
-        counted.set(slot);
-        ItemStack visible = handler.getStackInSlot(slot);
-        return visible.isEmpty() ? visible : handler.extractItem(slot, visible.getCount(), true);
+    @Unique
+    private List<IItemHandler> createtiers$inventoryHandlers() {
+        List<IItemHandler> handlers = new ArrayList<>();
+        for (var cap : attachedInventories) {
+            IItemHandler handler = cap.orElse(null);
+            if (handler != null) handlers.add(handler);
+        }
+        return handlers;
+    }
+
+    // The requirements and gathered map have already been reset by the original
+    // method. Replace only its unbounded adjacent-inventory collection loop.
+    @Inject(method = "updateChecklist", at = @At(value = "INVOKE",
+            target = "Lcom/simibubi/create/content/schematics/cannon/SchematicannonBlockEntity;findInventories()V",
+            shift = At.Shift.AFTER), cancellable = true)
+    private void createtiers$collectBoundedInventory(CallbackInfo ci) {
+        var materials = ((TierMaterialChecklistAccess) checklist).createtiers$materials();
+        boolean complete = TierInventoryScan.scan(createtiers$inventoryHandlers(), IItemHandler::getSlots,
+                IItemHandler::getStackInSlot, (handler, slot, count) -> handler.extractItem(slot, count, true),
+                materials::chargeInventoryWork, (handler, slot, extractable) -> {
+                    checklist.collect(extractable);
+                    return !materials.preparationUnsupported();
+                });
+        if (!complete) {
+            // Never present a partial collection as an exact inventory count.
+            checklist.gathered.clear();
+            materials.markInventoryUnsupported();
+        }
+        sendUpdate = true;
+        ci.cancel();
     }
 }

@@ -96,6 +96,10 @@ Tier progression is capability-derived; there is no numeric level. Tiers are ord
 
 Tier IDs and generated names must be unique. Generated names must be valid lowercase Minecraft resource paths. `maxRPM` and `maxSU` must be positive whole 32-bit integers. Colors must be 24-bit RGB values from `0x000000` through `0xFFFFFF`. Batch numeric parsing rejects fractional and overflowing values instead of truncating them. In `registerTiers`, a supplied `displayName` must be a non-empty string; custom namespaces must also be valid Minecraft namespaces.
 
+Registration also rejects tiers whose generated names differ only by slash versus dot (for example alloy/steel and alloy.steel), because Minecraft normalizes both to the same language key. Either name remains valid by itself. Existing registry IDs and authored translations are unchanged; if a pack already declares both, resolve the conflict with a deliberate world migration before removing or renaming either tier.
+
+Batch declarations reject unknown keys before committing any entries. Check the entry index and field name in the startup error; for instance, shaftColour and defaultRecipie are not aliases for the documented keys.
+
 `registerCustomTier(namespace, name, ...)` creates a custom lookup ID for integrations. Generated Create Tiers block/item IDs still use `name`, so generated names remain globally unique across namespaces.
 
 ## KubeJS API reference
@@ -240,6 +244,8 @@ Untiered Create blocks receive no extra Create Tiers Jade lines.
 ## Generated resources
 
 Create Tiers generates models, blockstates, translations, mining tags, and block loot for registered native tier components at runtime. Forge 1.20.1 and NeoForge 1.21.1 use their version-correct resource/data-pack layouts.
+
+Generated upgrade recipe IDs retain the existing `createtiers:tier_upgrade/<tier namespace>/<tier path>/<item namespace>/<item path>` form when both paths have no slash. If either path contains a slash, the ID is now `createtiers:tier_upgrade_nested/<tier namespace>/<escaped tier path>/<item namespace>/<escaped item path>`, where underscore becomes `_u` and slash becomes `_s`. For example, `pack:alloy/steel` plus `create:shaft` generates `createtiers:tier_upgrade_nested/pack/alloy_ssteel/create/shaft`. Update authored removals and overrides of affected nested-path fallback recipes; ordinary IDs and explicit custom recipes are unchanged.
 
 Generated packs provide defaults below authored resource packs and datapacks. A normal higher-priority pack can replace generated models, textures, names, recipes and loot; replacement mining tags can remove generated entries. Saved pack selections from earlier versions are normalized without reordering the authored packs.
 

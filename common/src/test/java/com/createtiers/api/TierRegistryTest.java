@@ -59,6 +59,41 @@ class TierRegistryTest {
     }
 
     @Test
+    void slashAndDotDescriptionKeysCannotCollide() {
+        var slash = id("pack_a", "alloy/steel");
+        var dot = id("pack_b", "alloy.steel");
+        var tiers = new LinkedHashMap<ResourceLocation, Tier>();
+        tiers.put(slash, new Tier("alloy/steel", 256, 1024));
+        tiers.put(dot, new Tier("alloy.steel", 512, 2048));
+        var failure = assertThrows(IllegalArgumentException.class, () -> TierRegistry.registerAll(tiers));
+        assertTrue(failure.getMessage().contains("description key"));
+        assertEquals(0, TierRegistry.size());
+
+        TierRegistry.register(slash, tiers.get(slash));
+        assertThrows(IllegalArgumentException.class, () -> TierRegistry.register(dot, tiers.get(dot)));
+        assertEquals(tiers.get(slash), TierRegistry.get(slash));
+        assertEquals(1, TierRegistry.size());
+    }
+
+    @Test
+    void reverseLookupPreservesEqualityAndInvalidatesOnTestMutation() {
+        var first = id("pack", "basic");
+        var second = id("pack", "advanced");
+        var basic = new Tier("basic", 256, 1024);
+        var advanced = new Tier("advanced", 512, 2048);
+        TierRegistry.register(first, basic);
+        TierRegistry.freeze();
+        assertEquals(first, TierRegistry.getId(new Tier("basic", 256, 1024)));
+        assertEquals(null, TierRegistry.getId(advanced));
+        TierRegistry.unfreeze();
+        TierRegistry.register(second, advanced);
+        TierRegistry.freeze();
+        assertEquals(second, TierRegistry.getId(advanced));
+        TierRegistry.clear();
+        assertEquals(null, TierRegistry.getId(basic));
+    }
+
+    @Test
     void invalidLimitsAndColorsAreRejected() {
         assertThrows(IllegalArgumentException.class, () -> TierRegistry.register(
                 id("createtiers", "bad_rpm"),

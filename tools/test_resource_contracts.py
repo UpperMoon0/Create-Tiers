@@ -109,6 +109,15 @@ class ResourceContractTests(unittest.TestCase):
         self.assertIn("signedValue < 0 ? 0 : 1", FORGE_VALUE_CLIENT_MIXIN.read_text(encoding="utf-8"))
         self.assertIn("signedValue < 0 ? 0 : 1", NEO_VALUE_CLIENT_MIXIN.read_text(encoding="utf-8"))
 
+    def test_tiered_rpm_editor_uses_exact_behavior_and_captured_target(self):
+        for path in (FORGE_VALUE_CLIENT_MIXIN, NEO_VALUE_CLIENT_MIXIN):
+            source = path.read_text(encoding="utf-8")
+            self.assertIn("AdjustableKineticTierPolicy.signedRpmBehaviour", source)
+            self.assertIn("BlockEntityBehaviour.get(kinetic, type) != behaviour", source)
+            self.assertIn("level.getBlockEntity(pos) != kinetic", source)
+            self.assertIn("pos, row, value", source)
+            self.assertNotIn("interactHeldPos, row, value", source)
+
     def test_tiered_speed_controller_preserves_large_cog_auto_alignment(self):
         source = COG_PLACEMENT_MIXIN.read_text(encoding="utf-8")
         self.assertIn("getAxisForPlacement", source)

@@ -27,6 +27,7 @@ public class TierRegistry {
 
     private static final Map<ResourceLocation, Tier> TIERS = new ConcurrentHashMap<>();
     private static volatile boolean frozen = false;
+    private static volatile Map<Tier, ResourceLocation> frozenIds;
 
     private static final Comparator<Map.Entry<ResourceLocation, Tier>> CAPABILITY_ORDER =
             Comparator.<Map.Entry<ResourceLocation, Tier>>comparingInt(entry -> entry.getValue().getMaxRPM())
@@ -69,7 +70,7 @@ public class TierRegistry {
         for (Map.Entry<ResourceLocation, Tier> entry : registrations.entrySet()) {
             validateRegistration(entry.getKey(), entry.getValue(), ids, names);
             ids.add(entry.getKey());
-            names.add(entry.getValue().getName());
+            names.add(descriptionName(entry.getValue()));
         }
 
         validateCapabilityOrder(registrations);
@@ -98,10 +99,12 @@ public class TierRegistry {
         if (ids.contains(id)) {
             throw new IllegalArgumentException("Tier id '" + id + "' is already registered");
         }
-        if (names.contains(tier.getName())) {
+        if (names.contains(descriptionName(tier))) {
             throw new IllegalArgumentException(
                     "Tier generated name '" + tier.getName()
-                            + "' is already registered. Generated component names must be unique across namespaces.");
+                            + "' conflicts with an existing tier description key '"
+                            + descriptionName(tier) + "'. Generated component names must be unique across namespaces"
+                            + " (Minecraft normalizes '/' to '.' in description keys).");
         }
     }
 
@@ -137,10 +140,15 @@ public class TierRegistry {
         }
     }
 
+    private static String descriptionName(Tier tier) {
+        // Match Minecraft Util.makeDescriptionId without altering world registry IDs.
+        return tier.getName().replace('/', '.');
+    }
+
     private static Set<String> registeredNames() {
         Set<String> names = new HashSet<>();
         for (Tier tier : TIERS.values()) {
-            names.add(tier.getName());
+            names.add(descriptionName(tier));
         }
         return names;
     }
@@ -201,6 +209,8 @@ public class TierRegistry {
         if (tier == null) {
             return null;
         }
+        Map<Tier, ResourceLocation> ids = frozenIds;
+        if (ids != null) return ids.get(tier);
         for (Map.Entry<ResourceLocation, Tier> entry : TIERS.entrySet()) {
             if (entry.getValue().equals(tier)) {
                 return entry.getKey();
@@ -239,6 +249,9 @@ public class TierRegistry {
 
     public static synchronized void freeze() {
         if (!frozen) {
+            Map<Tier, ResourceLocation> ids = new java.util.HashMap<>();
+            TIERS.forEach((id, tier) -> ids.put(tier, id));
+            frozenIds = Map.copyOf(ids);
             frozen = true;
             LOGGER.info("Tier registry frozen with {} tiers registered", TIERS.size());
         }
@@ -250,12 +263,14 @@ public class TierRegistry {
 
     /** Testing only. */
     public static synchronized void unfreeze() {
+        frozenIds = null;
         frozen = false;
         LOGGER.warn("Tier registry unfrozen - this should only be used for testing!");
     }
 
     /** Testing only. */
     public static synchronized void clear() {
+        frozenIds = null;
         TIERS.clear();
         frozen = false;
         LOGGER.warn("Tier registry cleared - this should only be used for testing!");

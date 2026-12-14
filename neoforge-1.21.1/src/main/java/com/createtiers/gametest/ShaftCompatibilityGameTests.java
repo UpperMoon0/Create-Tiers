@@ -188,6 +188,11 @@ public final class ShaftCompatibilityGameTests {
             helper.fail("Tiered powered shaft block entity did not retain its intrinsic tier");
         }
 
+        var poweredDrops = Block.getDrops(poweredState, helper.getLevel(), pos, blockEntity);
+        if (poweredDrops.size() != 1 || !ItemStack.matches(poweredDrops.get(0), powered.getTieredShaftStack())) {
+            helper.fail("Powered shaft default loot did not return exactly its ordinary tiered shaft");
+        }
+
         powered.tick(poweredState, helper.getLevel(), pos, helper.getLevel().random);
         BlockState recovered = helper.getLevel().getBlockState(pos);
         if (!(recovered.getBlock() instanceof TieredShaftBlock recoveredShaft)

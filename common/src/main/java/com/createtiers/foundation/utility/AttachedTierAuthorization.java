@@ -31,12 +31,7 @@ public final class AttachedTierAuthorization {
     }
 
     private static boolean isRegisteredBlockAlias(Block block, ResourceLocation tierId) {
-        for (TierUpgradeRegistry.Registration registration : TierUpgradeRegistry.getAll()) {
-            if (!registration.tierId().equals(tierId)) continue;
-            Item registered = BuiltInRegistries.ITEM.get(registration.itemId());
-            if (registered instanceof BlockItem blockItem && blockItem.getBlock() == block) return true;
-        }
-        return false;
+        return TierUpgradeRegistry.isRegisteredBlockAlias(block, tierId);
     }
 
     public static boolean canCarry(KineticBlockEntity kinetic, Tier tier) {

@@ -10,11 +10,11 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
 /**
- * Compact numeric editor for tiered Rotation Speed Controllers.
+ * Compact numeric editor for tier-aware signed RPM controls.
  *
  * <p>Create's stock value board scales its physical width with the maximum value,
  * which is fine for vanilla's 256 RPM but becomes wider than the screen for high
- * tier limits. Tiered controllers instead use a signed integer field:
+ * tier limits. Tiered RPM controls instead use a signed integer field:
  * positive and negative values select the two rotation directions.</p>
  */
 public final class TieredSpeedControllerInputScreen extends Screen {

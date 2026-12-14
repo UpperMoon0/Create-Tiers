@@ -3,6 +3,7 @@ package com.createtiers.foundation.utility;
 import com.createtiers.api.Tier;
 import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
 import com.simibubi.create.content.kinetics.motor.CreativeMotorBlockEntity;
+import com.simibubi.create.content.kinetics.motor.KineticScrollValueBehaviour;
 import com.simibubi.create.content.kinetics.speedController.SpeedControllerBlockEntity;
 import com.simibubi.create.foundation.blockEntity.behaviour.scrollValue.ScrollValueBehaviour;
 import com.simibubi.create.infrastructure.config.AllConfigs;
@@ -26,6 +27,16 @@ public final class AdjustableKineticTierPolicy {
             int max = tier != null ? tier.getMaxRPM() : CreativeMotorBlockEntity.MAX_SPEED;
             applyRange(motor.generatedSpeed, max);
         }
+    }
+
+    /** The actual tier-aware signed RPM control, never an unrelated value board. */
+    public static KineticScrollValueBehaviour signedRpmBehaviour(KineticBlockEntity blockEntity) {
+        ScrollValueBehaviour behaviour = null;
+        if (blockEntity instanceof SpeedControllerBlockEntity controller)
+            behaviour = controller.targetSpeed;
+        else if (blockEntity instanceof CreativeMotorBlockEntity motor)
+            behaviour = motor.generatedSpeed;
+        return behaviour instanceof KineticScrollValueBehaviour signed ? signed : null;
     }
 
     private static void applyRange(ScrollValueBehaviour behaviour, int max) {

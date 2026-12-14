@@ -7,11 +7,14 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -40,6 +43,8 @@ public final class TierUpgradeRegistry {
 
     private static final Map<Key, Registration> UPGRADES = new LinkedHashMap<>();
     private static boolean frozen;
+    private static boolean targetsStable;
+    private static volatile Map<Block, Set<ResourceLocation>> frozenAliases;
 
     private TierUpgradeRegistry() {
     }
@@ -126,6 +131,39 @@ public final class TierUpgradeRegistry {
         for (Registration registration : UPGRADES.values()) {
             validateTarget(registration.itemId());
         }
+        targetsStable = true;
+        if (frozen) publishAliases();
+    }
+
+    private static void publishAliases() {
+        Map<Block, Set<ResourceLocation>> aliases = new IdentityHashMap<>();
+        for (Registration registration : UPGRADES.values()) {
+            Item item = BuiltInRegistries.ITEM.get(registration.itemId());
+            if (item instanceof BlockItem blockItem) {
+                aliases.computeIfAbsent(blockItem.getBlock(), ignored -> new HashSet<>())
+                        .add(registration.tierId());
+            }
+        }
+        aliases.replaceAll((block, tiers) -> Set.copyOf(tiers));
+        frozenAliases = Collections.unmodifiableMap(aliases);
+    }
+
+    /**
+     * Authorize all item aliases of the same placed block, preserving identity
+     * semantics. Never resolve an incomplete item registry into a frozen index.
+     */
+    public static boolean isRegisteredBlockAlias(Block block, ResourceLocation tierId) {
+        if (block == null || tierId == null) return false;
+        Map<Block, Set<ResourceLocation>> aliases = frozenAliases;
+        if (aliases != null) return aliases.getOrDefault(block, Set.of()).contains(tierId);
+        synchronized (TierUpgradeRegistry.class) {
+            for (Registration registration : UPGRADES.values()) {
+                if (!registration.tierId().equals(tierId)) continue;
+                Item item = BuiltInRegistries.ITEM.get(registration.itemId());
+                if (item instanceof BlockItem blockItem && blockItem.getBlock() == block) return true;
+            }
+        }
+        return false;
     }
 
     private static Key key(Registration registration) {
@@ -157,6 +195,7 @@ public final class TierUpgradeRegistry {
 
     public static synchronized void freeze() {
         frozen = true;
+        if (targetsStable) publishAliases();
     }
 
     public static synchronized boolean isFrozen() {
@@ -165,11 +204,14 @@ public final class TierUpgradeRegistry {
 
     /** Testing only. */
     public static synchronized void unfreeze() {
+        frozenAliases = null;
         frozen = false;
     }
 
     /** Testing only. */
     public static synchronized void clear() {
+        frozenAliases = null;
+        targetsStable = false;
         UPGRADES.clear();
         frozen = false;
     }
