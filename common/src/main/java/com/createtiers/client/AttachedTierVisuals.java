@@ -46,7 +46,7 @@ public final class AttachedTierVisuals {
         }
 
         boolean cogwheel = blockEntity.getBlockState().getBlock() instanceof ICogWheel;
-        return new Color(cogwheel ? tier.getCogwheelColor() : tier.getShaftColor());
+        return new Color(cogwheel ? tier.getRenderedCogwheelColor() : tier.getRenderedShaftColor());
     }
 
     /**

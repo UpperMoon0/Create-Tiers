@@ -53,7 +53,10 @@ public class TieredModelGenerator {
         Map<ResourceLocation, JsonObject> blockstates = new HashMap<>();
 
         for (Tier tier : TierRegistry.getAllTiers()) {
-            generateTierModels(tier, models, blockstates, resourceManager);
+            Map<ResourceLocation, JsonElement> tierModels = new HashMap<>();
+            generateTierModels(tier, tierModels, blockstates, resourceManager);
+            TierVisualOverrides.apply(tier, tierModels, resourceManager);
+            models.putAll(tierModels);
         }
 
         DynamicResourcePack.setModels(models);

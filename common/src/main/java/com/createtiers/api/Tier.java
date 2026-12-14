@@ -21,6 +21,7 @@ public class Tier implements Comparable<Tier> {
     private final String displayName;
     private final boolean specialized;
     private final Set<TierComponentFamily> components;
+    private final TierVisuals visuals;
 
     /**
      * Creates a new Tier.
@@ -44,6 +45,11 @@ public class Tier implements Comparable<Tier> {
 
     public Tier(String name, int maxRPM, int maxSU, int shaftColor, int cogwheelColor,
             String displayName, boolean specialized, Set<TierComponentFamily> components) {
+        this(name, maxRPM, maxSU, shaftColor, cogwheelColor, displayName, specialized, components, TierVisuals.DEFAULT);
+    }
+
+    public Tier(String name, int maxRPM, int maxSU, int shaftColor, int cogwheelColor,
+            String displayName, boolean specialized, Set<TierComponentFamily> components, TierVisuals visuals) {
         this.name = name;
         this.maxRPM = maxRPM;
         this.maxSU = maxSU;
@@ -52,6 +58,7 @@ public class Tier implements Comparable<Tier> {
         this.displayName = displayName != null ? displayName : name;
         this.specialized = specialized;
         this.components = Set.copyOf(components);
+        this.visuals = Objects.requireNonNull(visuals, "visuals");
     }
 
     public Tier(String name, int maxRPM, int maxSU) {
@@ -69,6 +76,10 @@ public class Tier implements Comparable<Tier> {
     public boolean isSpecialized() { return specialized; }
 
     public Set<TierComponentFamily> getComponents() { return components; }
+
+    public TierVisuals getVisuals() { return visuals; }
+    public int getRenderedShaftColor() { return visuals.shaftColor(shaftColor); }
+    public int getRenderedCogwheelColor() { return visuals.cogwheelColor(cogwheelColor); }
 
     public boolean generates(TierComponentFamily family) { return components.contains(family); }
 
@@ -149,6 +160,7 @@ public class Tier implements Comparable<Tier> {
         private String displayName = null;
         private boolean specialized = false;
         private Set<TierComponentFamily> components = EnumSet.allOf(TierComponentFamily.class);
+        private TierVisuals visuals = TierVisuals.DEFAULT;
 
         public Builder name(String name) {
             this.name = name;
@@ -196,8 +208,13 @@ public class Tier implements Comparable<Tier> {
             return this;
         }
 
+        public Builder visuals(TierVisuals visuals) {
+            this.visuals = Objects.requireNonNull(visuals);
+            return this;
+        }
+
         public Tier build() {
-            return new Tier(name, maxRPM, maxSU, shaftColor, cogwheelColor, displayName, specialized, components);
+            return new Tier(name, maxRPM, maxSU, shaftColor, cogwheelColor, displayName, specialized, components, visuals);
         }
     }
 }

@@ -82,8 +82,8 @@ public final class TierUpgradeItemTintPolicy {
     /** Only the model wrapper's reserved channels belong to Create Tiers. */
     public static int color(Tier tier, int tintIndex) {
         if (tier == null) return -1;
-        if (tintIndex == SHAFT_TINT) return tier.getShaftColor();
-        if (tintIndex == COGWHEEL_TINT) return tier.getCogwheelColor();
+        if (tintIndex == SHAFT_TINT) return tier.getRenderedShaftColor();
+        if (tintIndex == COGWHEEL_TINT) return tier.getRenderedCogwheelColor();
         return -1;
     }
 

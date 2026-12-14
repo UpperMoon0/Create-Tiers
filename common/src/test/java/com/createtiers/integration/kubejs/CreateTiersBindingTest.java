@@ -107,6 +107,29 @@ class CreateTiersBindingTest {
     }
 
     @Test
+    void visualConfigurationIsImmutableValidatedAndAtomic() {
+        CreateTiersBinding.registerTiers(List.of(Map.of("name", "steel", "maxRPM", 256, "maxSU", 1024,
+                "shaftColor", 0x112233, "visuals", Map.of("textures", Map.of("shaft_side", "pack:block/steel"),
+                    "models", Map.of("block/shaft_half", "pack:block/steel_half"),
+                    "tintShaft", false))));
+        var tier = CreateTiersBinding.getTier("steel");
+        assertEquals("pack:block/steel", tier.getVisuals().textures().get("shaft_side").toString());
+        assertEquals("pack:block/steel_half", tier.getVisuals().models().get("block/shaft_half").toString());
+        assertEquals(0xffffff, tier.getRenderedShaftColor());
+        assertEquals(0x112233, tier.getShaftColor());
+        assertThrows(UnsupportedOperationException.class, () -> tier.getVisuals().textures().clear());
+        for (Object invalid : List.of(Map.of("textures", Map.of("wrong", "pack:block/steel")),
+                Map.of("tintShaft", "false"), Map.of("models", Map.of("0", "pack:block/model")),
+                Map.of("textures", Map.of("shaft_side", "not_namespaced")))) {
+            var error = assertThrows(IllegalArgumentException.class, () -> CreateTiersBinding.registerTiers(List.of(
+                    Map.of("name", "valid", "maxRPM", 512, "maxSU", 2048),
+                    Map.of("name", "invalid", "maxRPM", 512, "maxSU", 2048, "visuals", invalid))));
+            assertTrue(error.getMessage().contains("visuals"));
+            assertEquals(1, TierRegistry.size());
+        }
+    }
+
+    @Test
     void crossedCapabilitiesInsideBatchAreRejectedAtomically() {
         List<Map<String, Object>> tiers = List.of(
                 Map.of("name", "torque", "maxRPM", 256, "maxSU", 8192),
