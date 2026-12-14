@@ -152,6 +152,43 @@ class WorldAcceptanceTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 acceptance.merge_results(paths, sha)
 
+    def test_required_restart_and_command_witnesses_cannot_be_omitted(self):
+        for case, phase, prefix, error in (
+                ("staging-all", "replay-staging", "CT_WORLD_ACK_REPLAY_PASS:", "acknowledged-world replay"),
+                ("escrow-publication-all", "recover-escrow-publication", "CT_WORLD_ACK_STALE_CAPTURE:", "stale-world capture"),
+                ("clean", "clean-recover", "CT_WORLD_ESCROW_COMMAND_PASS:", "escrow command")):
+            with self.subTest(case=case, phase=phase), tempfile.TemporaryDirectory() as temp:
+                sha = "a" * 40
+                paths = write_matrix(Path(temp), sha)
+                reports, cases = index_matrix(paths)
+                path, item = cases[acceptance.TARGETS[0], case]
+                receipt = next(r for r in item["receipts"] if r["phase"] == phase)
+                log = path.parent / case / "evidence" / (phase + ".log")
+                log.write_text("\n".join(line for line in log.read_text().splitlines()
+                                         if not line.startswith(prefix)) + "\n")
+                receipt["log_sha256"] = acceptance.digest(log)
+                rewrite_case(path, reports[path], item)
+                with self.assertRaisesRegex(ValueError, error):
+                    acceptance.merge_results(paths, sha)
+
+    def test_third_boot_must_be_present_and_bind_the_same_transaction(self):
+        for mutation in ("omit", "wrong-transaction"):
+            with self.subTest(mutation=mutation), tempfile.TemporaryDirectory() as temp:
+                sha = "a" * 40
+                paths = write_matrix(Path(temp), sha)
+                reports, cases = index_matrix(paths)
+                path, item = cases[acceptance.TARGETS[1], "staging-all"]
+                self.assertEqual("replay-staging", item["receipts"][-1]["phase"])
+                if mutation == "omit":
+                    item["receipts"].pop()
+                    error = "Missing or reordered phases"
+                else:
+                    item["receipts"][-1]["transaction"] = str(uuid.uuid4())
+                    error = "Recovery transaction mismatch"
+                rewrite_case(path, reports[path], item)
+                with self.assertRaisesRegex(ValueError, error):
+                    acceptance.merge_results(paths, sha)
+
     def test_copied_all_save_pairs_cannot_credit_three_other_orders(self):
         # Reproduce the review: only 12 distinct crash executions are copied
         # into all 48 crash slots, retaining the claimed original case specs.

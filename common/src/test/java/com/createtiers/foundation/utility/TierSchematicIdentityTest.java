@@ -38,8 +38,8 @@ class TierSchematicIdentityTest {
 
         TierSchematicEscrow one = TierSchematicEscrow.load(raw);
         TierSchematicEscrow two = TierSchematicEscrow.load(raw);
-        assertTrue(one.initialize("minecraft:overworld", (parent, entryId) -> {}));
-        assertTrue(two.initialize("minecraft:overworld", (parent, entryId) -> {}));
+        assertTrue(one.initialize("minecraft:overworld", (owner, entryId) -> {}));
+        assertTrue(two.initialize("minecraft:overworld", (owner, entryId) -> {}));
         CompoundTag saved = one.save(new CompoundTag());
         assertEquals(saved, two.save(new CompoundTag()));
         assertTrue(saved.getList("Pending", Tag.TAG_COMPOUND).isEmpty());
@@ -52,10 +52,10 @@ class TierSchematicIdentityTest {
         assertEquals(4, retained.getInt("Count"));
         assertTrue(retained.hasUUID("CreateTiersReceipt"));
         TierSchematicEscrow reload = TierSchematicEscrow.load(saved);
-        reload.initialize("minecraft:overworld", (parent, entryId) -> {});
+        reload.initialize("minecraft:overworld", (owner, entryId) -> {});
         assertEquals(saved, reload.save(new CompoundTag()));
         TierSchematicEscrow anotherDimension = TierSchematicEscrow.load(raw);
-        anotherDimension.initialize("minecraft:the_nether", (parent, entryId) -> {});
+        anotherDimension.initialize("minecraft:the_nether", (owner, entryId) -> {});
         assertNotEquals(saved, anotherDimension.save(new CompoundTag()));
     }
 
@@ -72,7 +72,7 @@ class TierSchematicIdentityTest {
         entries.add(entry.copy());
         raw.put("Pending", entries);
         TierSchematicEscrow escrow = TierSchematicEscrow.load(raw);
-        escrow.initialize("minecraft:overworld", (parent, entryId) -> {});
+        escrow.initialize("minecraft:overworld", (owner, entryId) -> {});
         ListTag pending = escrow.save(new CompoundTag()).getList("Pending", Tag.TAG_COMPOUND);
         assertEquals(2, pending.size());
         assertEquals(parent, pending.getCompound(0).getUUID("CreateTiersTransaction"));
