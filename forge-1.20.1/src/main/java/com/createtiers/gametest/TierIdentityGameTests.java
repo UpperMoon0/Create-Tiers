@@ -154,25 +154,33 @@ public final class TierIdentityGameTests {
         Tier tier = GameTestSupport.ensureAttachmentTier();
         ItemStack attached = TierUpgradeItemData.upgradedCopy(AllBlocks.SHAFT.asStack(), tier);
         ItemStack intrinsic = intrinsicShaft().asItem().getDefaultInstance();
+        // The 7-block-deep structure needs one free cell beyond each endpoint.
         for (int i = 0; i < 4; i++) {
-            BlockPos first = helper.absolutePos(new BlockPos(1 + 2 * i, 1, 2));
+            BlockPos first = helper.absolutePos(new BlockPos(1 + 2 * i, 1, 1));
             BlockPos last = first.south(4);
             ItemStack source = i < 2 ? attached : intrinsic;
             createBelt(helper, first, last, source, source);
         }
         helper.runAfterDelay(3, () -> {
             for (int i = 0; i < 4; i++) {
-                BlockPos first = helper.absolutePos(new BlockPos(1 + 2 * i, 1, 2));
+                BlockPos first = helper.absolutePos(new BlockPos(1 + 2 * i, 1, 1));
                 BlockPos pos = i % 2 == 0 ? first : first.south(4);
                 BlockState state = helper.getLevel().getBlockState(pos);
                 Vec3 vector = BeltHelper.getBeltVector(state);
                 double sign = state.getValue(BeltBlock.PART) == BeltPart.END ? 1 : -1;
                 BlockPos target = pos.offset(BlockPos.containing(vector.scale(sign)));
+                ItemStack expected = i < 2 ? attached : intrinsic;
+                if (!sameIdentity(expected, BeltPulleySourcePolicy.sourceStack(helper.getLevel().getBlockEntity(pos))))
+                    helper.fail("Belt extension fixture has an incorrect initial source: " + pos);
+                if (!helper.getLevel().getBlockState(target).isAir())
+                    helper.fail("Belt extension fixture target is obstructed: " + target);
                 Player player = survival(helper);
-                BeltSlicer.useConnector(state, helper.getLevel(), pos, player, InteractionHand.MAIN_HAND,
+                var result = BeltSlicer.useConnector(state, helper.getLevel(), pos, player, InteractionHand.MAIN_HAND,
                         new BlockHitResult(Vec3.atCenterOf(pos).add(vector.scale(sign * .49)), Direction.UP, pos, false),
                         new BeltSlicer.Feedback());
-                assertSource(helper, target, i < 2 ? attached : intrinsic);
+                if (result != net.minecraft.world.InteractionResult.SUCCESS)
+                    helper.fail("Belt extension rejected case " + i + ": " + result);
+                assertSource(helper, target, expected);
                 assertMiddle(helper, pos);
                 if (count(player, attached) != 0 || count(player, intrinsic) != 0)
                     helper.fail("Belt extension refunded a shaft whose identity moved to the new endpoint");
