@@ -21,8 +21,13 @@ tasks.withType(JavaExec).matching { it.name == 'runServer' }.configureEach { run
         }
         def args = run.commandLine.collect { it.toString() }
         def cwd = run.workingDir.canonicalPath
-        if (!args || !new File(args[0]).isAbsolute()) {
-            throw new GradleException("Loader did not expose a resolved Java executable")
+        if (!args) throw new GradleException("Loader did not expose a Java invocation")
+        // JavaExec may report its conventional executable ('java') even when
+        // the launcher provider selected an absolute Java toolchain at execution.
+        if (!new File(args[0]).isAbsolute()) {
+            def executable = run.javaLauncher.get().executablePath.asFile
+            if (!executable.isFile()) throw new GradleException("Missing resolved Java toolchain")
+            args[0] = executable.absolutePath
         }
         exportFile.parentFile.mkdirs()
         if (exportFile.exists()) throw new GradleException("Refusing to overwrite a prepared launch")
