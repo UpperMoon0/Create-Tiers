@@ -271,6 +271,11 @@ def main() -> int:
     parser.add_argument("--java", default="java")
     parser.add_argument("--timeout", type=int, default=300)
     parser.add_argument("--install-timeout", type=int, default=1200)
+    choices = list(CASES)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--prepare-only", action="store_true")
+    mode.add_argument("--case", choices=choices)
+    parser.add_argument("--prepared-installation", action="store_true")
     parser.add_argument("--verify-only", action="store_true")
     args = parser.parse_args()
     if not re.fullmatch(r"[0-9a-f]{40}", args.head):
@@ -295,20 +300,38 @@ def main() -> int:
         installation = args.installation.resolve()
         if installation == root or installation.is_relative_to(root) or root.is_relative_to(installation):
             raise ValueError("Keep the fresh installation separate from evidence")
-        installation.mkdir(parents=True, exist_ok=False)
+        if not args.prepared_installation:
+            installation.mkdir(parents=True, exist_ok=False)
+        elif args.prepare_only:
+            raise ValueError("Cannot prepare an already prepared installation")
         java = shutil.which(args.java)
         if java is None:
             raise ValueError("Java executable is unavailable")
         observer = args.observer.resolve(strict=True)
         summary["java_version"] = subprocess.run(
             [java, "-version"], capture_output=True, text=True, check=True, timeout=10).stderr
+        from graphics_installation import seal, restore
+        inputs = {"candidate": candidate, "observer": observer}
         cache = installation / "acceptance-inputs"
-        cache.mkdir()
-        jars = {name: download(cache, spec) for name, spec in DOWNLOADS.items()}
-        verify_published_archive(jars["published-0.3.0"])
-        jars["candidate"] = candidate
-        version = install_client(installation, java, args.install_timeout)
-        for case in CASES:
+        if args.prepared_installation:
+            version = restore(installation, head if "head" in locals() else args.head,
+                              "forge-1.20.1", inputs, summary["java_version"])
+            jars = {name: cache / spec[0].rsplit("/", 1)[-1] for name, spec in DOWNLOADS.items()}
+            jars["candidate"] = candidate
+        else:
+            cache = installation / "acceptance-inputs"
+            cache.mkdir()
+            jars = {name: download(cache, spec) for name, spec in DOWNLOADS.items()}
+            verify_published_archive(jars["published-0.3.0"])
+            jars["candidate"] = candidate
+            version = install_client(installation, java, args.install_timeout)
+            if args.prepare_only:
+                seal(installation, head if "head" in locals() else args.head,
+                     "forge-1.20.1", version, inputs, summary["java_version"])
+                summary.update({"passed": True, "prepared": True})
+                return 0
+        chosen = [case for case in CASES if args.case is None or case == args.case]
+        for case in chosen:
             try:
                 result = run_case(case, root, installation, version, jars, observer, java, head, args.timeout)
             except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as failure:
@@ -317,7 +340,7 @@ def main() -> int:
             write_json(root / "summary.json", summary)
         summary["passed"] = all(row["passed"] for row in summary["cases"])
         write_json(root / "summary.json", summary)
-        if summary["passed"]:
+        if summary["passed"] and args.case is None:
             validate_evidence(root, head, candidate)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, ImportError) as failure:
         summary.update({"passed": False, "setup_error": str(failure)})
