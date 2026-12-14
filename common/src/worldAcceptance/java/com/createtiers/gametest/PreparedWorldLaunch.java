@@ -7,6 +7,8 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Set;
 
 /** Capture the actual running JVM, rather than Gradle's incomplete JavaExec command-line view. */
@@ -26,7 +28,17 @@ final class PreparedWorldLaunch {
         if (Files.isRegularFile(export)) return;
         var info = ProcessHandle.current().info();
         String executable = info.command().orElseThrow(() -> new IOException("Cannot resolve running Java executable"));
-        String[] arguments = info.arguments().orElseThrow(() -> new IOException("Cannot inspect running Java arguments"));
+        // Linux ProcessHandle.Info can omit arguments when the launcher exceeds
+        // its bounded procfs buffer. /proc/self/cmdline is our own exact argv,
+        // with unambiguous NUL delimiters, including loader @argument files.
+        Path ownArgv = Path.of("/proc/self/cmdline");
+        String[] arguments;
+        if (Files.isRegularFile(ownArgv)) {
+            String[] argv = new String(Files.readAllBytes(ownArgv), StandardCharsets.UTF_8).split("\\x00");
+            arguments = Arrays.copyOfRange(argv, 1, argv.length);
+        } else {
+            arguments = info.arguments().orElseThrow(() -> new IOException("Cannot inspect running Java arguments"));
+        }
         if (!Path.of(executable).isAbsolute() || arguments.length == 0)
             throw new IOException("Incomplete running JVM invocation");
         Path argfiles = Files.createDirectory(export.getParent().resolve(".prepared-runtime-args"));
