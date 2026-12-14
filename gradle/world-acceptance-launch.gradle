@@ -5,9 +5,9 @@ import groovy.json.JsonOutput
 import org.gradle.api.tasks.JavaExec
 
 def exportFile = file(providers.gradleProperty('ctWorldAcceptanceLaunchFile').get())
-tasks.named('runServer', JavaExec).configure { run ->
-    ignoreExitValue = true
-    doLast {
+tasks.withType(JavaExec).matching { it.name == 'runServer' }.configureEach { run ->
+    run.ignoreExitValue = true
+    run.doLast {
         def exitCode = run.executionResult.get().exitValue
         // Never copy inherited credentials or other host environment values.
         // Loader-specific overrides must be explicitly recognized.
