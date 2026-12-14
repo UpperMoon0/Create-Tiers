@@ -36,6 +36,9 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.level.GameRules;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraftforge.gametest.GameTestHolder;
@@ -249,6 +252,56 @@ public final class ShaftCompatibilityGameTests {
         if (!(placedEntity instanceof com.createtiers.content.kinetics.TieredShaftBlockEntity placedShaft)
                 || !tier.equals(placedShaft.getTier())) {
             helper.fail("Native contraption placement restored an incompatible block entity");
+        }
+
+        // A second, attached-tier vanilla shaft hits an immovable destination.
+        // This exercises native failed-placement loot rather than a synthetic loot list.
+        Tier attachedTier = GameTestSupport.ensureAttachmentTier();
+        BlockPos blockedSource = helper.absolutePos(new BlockPos(5, 1, 1));
+        helper.getLevel().setBlock(blockedSource, AllBlocks.SHAFT.getDefaultState(), 3);
+        BlockEntity sourceEntity = helper.getLevel().getBlockEntity(blockedSource);
+        if (!(sourceEntity instanceof KineticBlockEntity kinetic)) {
+            helper.fail("Missing native shaft block entity for contraption drop regression");
+            return;
+        }
+        GameTestSupport.requireAttachable(helper, kinetic).setAttachedTier(attachedTier);
+        BearingContraption blocked = new BearingContraption(false, Direction.UP);
+        try {
+            if (!blocked.assemble(helper.getLevel(), blockedSource.below())) {
+                helper.fail("Native bearing could not assemble the attached-tier shaft");
+                return;
+            }
+        } catch (AssemblyException exception) {
+            helper.fail("Native bearing assembly failed: " + exception);
+            return;
+        }
+        blocked.removeBlocksFromWorld(helper.getLevel(), BlockPos.ZERO);
+        BlockPos blockedDestination = helper.absolutePos(new BlockPos(6, 1, 5));
+        helper.getLevel().setBlock(blockedDestination, Blocks.BEDROCK.defaultBlockState(), 3);
+        AABB dropArea = new AABB(blockedDestination).inflate(1);
+        var priorDrops = helper.getLevel().getEntitiesOfClass(ItemEntity.class, dropArea);
+        var existingIds = priorDrops.stream().map(ItemEntity::getUUID).collect(java.util.stream.Collectors.toSet());
+        blocked.addBlocksToWorld(helper.getLevel(), new StructureTransform(blockedDestination,
+                Direction.Axis.Y, Rotation.NONE, Mirror.NONE));
+        if (!helper.getLevel().getBlockState(blockedDestination).is(Blocks.BEDROCK)) {
+            helper.fail("Native contraption replaced its immovable destination");
+        }
+        var newDrops = helper.getLevel().getEntitiesOfClass(ItemEntity.class, dropArea).stream()
+                .filter(entity -> !existingIds.contains(entity.getUUID()))
+                .map(ItemEntity::getItem).toList();
+        boolean shouldDrop = !com.simibubi.create.infrastructure.config.AllConfigs.server()
+                .kinetics.noDropWhenContraptionReplaceBlocks.get()
+                && helper.getLevel().getGameRules().getBoolean(GameRules.RULE_DOBLOCKDROPS);
+        int shaftCount = 0;
+        for (ItemStack drop : newDrops) {
+            if (drop.getItem() != AllBlocks.SHAFT.get().asItem()) continue;
+            shaftCount += drop.getCount();
+            if (!attachedTier.equals(TierUpgradeItemData.getTier(drop))) {
+                helper.fail("Native blocked-placement loot lost its authorized tier");
+            }
+        }
+        if (shaftCount != (shouldDrop ? 1 : 0)) {
+            helper.fail("Native blocked-placement loot did not honor the expected shaft count");
         }
 
         GameTestSupport.succeed(helper, "tiered-shaft-steam-engine");
