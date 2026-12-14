@@ -329,4 +329,7 @@ if (providers.gradleProperty('ctWorldAcceptanceDir').isPresent()) {
         mods { createtiers { source fixture } }
     }
     tasks.matching { it.name in ['runServer', 'runClient'] }.configureEach { dependsOn tasks.named(fixture.classesTaskName) }
+    if (providers.gradleProperty('ctWorldAcceptanceLaunchFile').isPresent()) {
+        apply from: rootProject.file('gradle/world-acceptance-launch.gradle')
+    }
 }

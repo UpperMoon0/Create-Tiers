@@ -73,7 +73,7 @@ def startup(case: Path, authorized: bool = True) -> Path:
     path.write_text(STARTUP + (AUTHORIZATION if authorized else ""), encoding="utf-8")
     return path
 
-def validate_result(case: Path, phase: str, expected: str, code: int, log: Path) -> dict:
+def validate_result(case: Path, phase: str, expected: str, code: int, log: Path, *, direct: bool = False) -> dict:
     result_path = case / "result.properties"
     if not result_path.is_file():
         raise RuntimeError(f"{phase}: no fixture result; inspect {log}")
@@ -90,17 +90,17 @@ def validate_result(case: Path, phase: str, expected: str, code: int, log: Path)
         stage = phase.removeprefix("fault-")
         if code == 0 or f"CT_WORLD_ACCEPTANCE_CRASH:{stage}:{tx}" not in text:
             raise RuntimeError(f"{phase}: missing abrupt process exit marker")
-        if not re.search(r"exit value 17\b|exit code 17\b", text, re.IGNORECASE):
+        if not abrupt_exit_verified(code, text, direct):
             raise RuntimeError(f"{phase}: child did not exit at the requested hard-stop boundary")
     elif code != 0 or f"CT_WORLD_ACCEPTANCE_PASS:{phase}" not in text:
         raise RuntimeError(f"{phase}: incomplete clean exit ({code}); inspect {log}")
     return data
 
-def spawn(command: list[str], cwd: Path, output):
+def spawn(command: list[str], cwd: Path, output, env=None):
     # All cleanup targets only the process tree started by this harness.
     group = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
     return subprocess.Popen(command, cwd=cwd, stdin=subprocess.DEVNULL, stdout=output,
-                            stderr=subprocess.STDOUT, **group)
+                            stderr=subprocess.STDOUT, env=env, **group)
 
 def stop_process(process) -> None:
     if process.poll() is not None:
@@ -124,10 +124,52 @@ def wait_process(process, timeout: int) -> int:
     finally:
         stop_process(process)
 
+def abrupt_exit_verified(code: int, log: str, direct: bool) -> bool:
+    if direct:
+        return code == 17 and "CT_WORLD_ACCEPTANCE_PROCESS_EXIT:17" in log
+    return code != 0 and bool(re.search(r"exit value 17\b|exit code 17\b", log, re.IGNORECASE))
+
+def prepared_command(spec_file: Path, case: Path, target: str, phase: str):
+    """Repoint one loader-resolved launch at a fresh world without rebuilding."""
+    spec = json.loads(spec_file.read_text(encoding="utf-8"))
+    if spec.get("schema") != 1 or spec.get("target") != target:
+        raise ValueError("Prepared launch target/schema mismatch")
+    original = Path(spec["cwd"])
+    command = spec["command"]
+    if not original.is_absolute() or not command or not Path(command[0]).is_absolute():
+        raise ValueError("Unresolved prepared launch paths")
+    destination = str(case.resolve())
+    origin = str(original)
+    def relocate(value: str) -> str:
+        # Java argument files on Windows can contain escaped separators.
+        return value.replace(origin.replace("\\", "\\\\"), destination.replace("\\", "\\\\")).replace(
+            origin, destination).replace(original.as_posix(), case.resolve().as_posix())
+
+    args = []
+    target_found = False
+    for index, arg in enumerate(command):
+        if arg.startswith("@"):
+            path = Path(arg[1:])
+            if not path.is_absolute():
+                path = original / path
+            content = path.read_text(encoding="utf-8")
+            target_found |= "-Dct.worldAcceptanceDir=" in content
+            relocated = case / "evidence" / f"{phase}-launch-{index}.args"
+            relocated.write_text(relocate(content), encoding="utf-8")
+            args.append("@" + str(relocated))
+        else:
+            target_found |= arg.startswith("-Dct.worldAcceptanceDir=")
+            args.append(relocate(arg))
+    if not target_found:
+        raise ValueError("Prepared Java invocation does not specify the acceptance world")
+    environment = dict(os.environ)
+    environment.update({key: relocate(value) for key, value in spec["environment"].items()})
+    return args, environment
+
 def phase_run(repo: Path, case: Path, target: str, phase: str, *,
               gradle: list[str], timeout: int, expected: str = "pass",
               transaction: str | None = None, ordering: str = "all",
-              authorized: bool = True) -> dict:
+              authorized: bool = True, prepared: Path | None = None) -> dict:
     evidence = case / "evidence"
     log = evidence / f"{phase}.log"
     if log.exists():
@@ -140,12 +182,25 @@ def phase_run(repo: Path, case: Path, target: str, phase: str, *,
     (case / "result.properties").unlink(missing_ok=True)
     command = [*gradle, f":{target}:runServer", "--no-daemon", "--console=plain",
                f"-PctWorldAcceptanceDir={case.resolve()}"]
-    print(f"{target} {case.name}: {phase}", flush=True)
+    direct = prepared is not None and prepared.is_file()
+    environment = None
+    cwd = repo
+    if direct:
+        command, environment = prepared_command(prepared, case, target, phase)
+        cwd = case
+    elif prepared is not None:
+        command.append(f"-PctWorldAcceptanceLaunchFile={prepared.resolve()}")
+    print(f"{target} {case.name}: {phase} ({'prepared Java' if direct else 'Gradle'})", flush=True)
     began = time.monotonic()
     with log.open("x", encoding="utf-8") as output:
-        code = wait_process(spawn(command, repo, output), timeout)
-    result = validate_result(case, phase, expected, code, log)
+        code = wait_process(spawn(command, cwd, output, env=environment), timeout)
+        if direct:
+            output.write(f"\nCT_WORLD_ACCEPTANCE_PROCESS_EXIT:{code}\n")
+    result = validate_result(case, phase, expected, code, log, direct=direct)
+    if prepared is not None and not prepared.is_file():
+        raise RuntimeError("Gradle did not export the prepared world-server launch")
     receipt = {**result, "exit_code": code, "seconds": round(time.monotonic()-began, 2),
+               "launch": "prepared" if direct else "gradle",
                "profile_sha256": digest(profile), "log_sha256": digest(log), "log": f"{case.name}/evidence/{phase}.log",
                "profile": f"{case.name}/evidence/{phase}.startup.js"}
     (evidence / f"{phase}.startup.js").write_bytes(profile.read_bytes())
@@ -196,6 +251,7 @@ def execute(args) -> int:
     cases = plan(args.boundary or list(BOUNDARIES), args.save or list(ORDERS),
                  args.family or list(FAMILIES))
     cases = shard_plan(cases, args.shard_index, args.shard_count)
+    prepared = root / ".prepared-runtime.json" if args.reuse_runtime else None
     report = {"schema": 1, "target": args.target, "revision": subprocess.check_output(
         ["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip(),
               "shard": {"index": args.shard_index, "count": args.shard_count},
@@ -212,7 +268,7 @@ def execute(args) -> int:
                 result = phase_run(repo, case, args.target, phase, gradle=commands,
                     timeout=args.timeout, expected="crash" if phase.startswith("fault-") else "pass",
                     transaction=transaction, ordering=spec.get("order", "all"),
-                    authorized=phase != "migration-missing")
+                    authorized=phase != "migration-missing", prepared=prepared)
                 if phase.startswith("fault-"):
                     transaction = result["transaction"]
                 item["receipts"].append(result)
@@ -277,7 +333,7 @@ def merge_results(paths: list[Path], revision: str) -> dict:
                     stage = phase.removeprefix("fault-")
                     if (receipt.get("exit_code") == 0
                             or f"CT_WORLD_ACCEPTANCE_CRASH:{stage}:{transaction}" not in log_text
-                            or not re.search(r"exit value 17\b|exit code 17\b", log_text, re.IGNORECASE)):
+                            or not abrupt_exit_verified(receipt["exit_code"], log_text, receipt.get("launch") == "prepared")):
                         raise ValueError(f"Missing abrupt exit evidence: {key}/{phase}")
                 elif (receipt.get("exit_code") != 0 or f"CT_WORLD_ACCEPTANCE_PASS:{phase}" not in log_text):
                     raise ValueError(f"Missing clean exit evidence: {key}/{phase}")
@@ -304,6 +360,8 @@ def main() -> int:
     parser.add_argument("--gradle-arg", action="append", default=[])
     parser.add_argument("--accept-eula", action="store_true")
     parser.add_argument("--matrix", action="store_true", help="Print planned cases without launching")
+    parser.add_argument("--reuse-runtime", action="store_true",
+                        help="Prepare once per shard, then reuse the exact loader Java invocation")
     parser.add_argument("--shard-index", type=int, default=0)
     parser.add_argument("--shard-count", type=int, default=1)
     parser.add_argument("--merge-results", type=Path, nargs="+",

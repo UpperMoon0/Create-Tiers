@@ -101,3 +101,35 @@ class WorldAcceptanceTest(unittest.TestCase):
             log.write_text("tampered")
             with self.assertRaises(ValueError):
                 acceptance.merge_results(paths, sha)
+
+    def test_prepared_launch_relocates_only_the_case_and_keeps_loader_arguments(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            original = acceptance.create_case(root, "seed", eula=True)
+            case = acceptance.create_case(root, "recover", eula=True)
+            args_file = root / "loader.args"
+            args_file.write_text(f'-Dct.worldAcceptanceDir="{original}"\n-classpath\nloader.jar\n', encoding="utf-8")
+            spec = root / "prepared.json"
+            executable = str(root / "java")
+            spec.write_text(json.dumps({"schema": 1, "target": acceptance.TARGETS[0],
+                "cwd": str(original), "command": [executable, "@" + str(args_file), "server.Main"],
+                "environment": {"MOD_CLASSES": str(root / "classes")}}), encoding="utf-8")
+            command, environment = acceptance.prepared_command(spec, case, acceptance.TARGETS[0], "recover")
+            self.assertEqual(executable, command[0])
+            self.assertEqual("server.Main", command[-1])
+            relocated = Path(command[1][1:]).read_text(encoding="utf-8")
+            self.assertIn(str(case), relocated)
+            self.assertNotIn(str(original), relocated)
+            self.assertIn("loader.jar", relocated)
+            self.assertEqual(str(root / "classes"), environment["MOD_CLASSES"])
+            self.assertIn(str(original), args_file.read_text(encoding="utf-8"))
+            with self.assertRaises(ValueError):
+                acceptance.prepared_command(spec, case, acceptance.TARGETS[1], "recover")
+
+    def test_prepared_crash_requires_exact_process_exit(self):
+        marker = "CT_WORLD_ACCEPTANCE_PROCESS_EXIT:17"
+        self.assertTrue(acceptance.abrupt_exit_verified(17, marker, True))
+        self.assertFalse(acceptance.abrupt_exit_verified(1, marker, True))
+        self.assertFalse(acceptance.abrupt_exit_verified(17, "exit value 17", True))
+        self.assertTrue(acceptance.abrupt_exit_verified(1, "exit value 17", False))
+        self.assertFalse(acceptance.abrupt_exit_verified(0, "exit value 17", False))
