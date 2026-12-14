@@ -81,6 +81,54 @@ final class TierSchematicJournalFileTest {
         assertThrows(java.io.IOException.class, () -> new TierSchematicJournalFile(path));
     }
 
+    @Test void compactionRetainsConflictEvidenceAndAcknowledgementTombstones() throws Exception {
+        Path path = directory.resolve("compact.bin");
+        UUID cleaned = UUID.randomUUID(), acknowledged = UUID.randomUUID();
+        try (var journal = new TierSchematicJournalFile(path)) {
+            journal.append(record(INTENT)).join();
+            journal.append(record(NOTE)).join();
+            journal.append(record(CONFLICT)).join();
+            journal.append(new TierSchematicJournalFile.Record(INTENT, SESSION, cleaned,
+                    "minecraft:overworld", 17, 23, "test", "historical payment")).join();
+            journal.append(new TierSchematicJournalFile.Record(INTENT, SESSION, acknowledged,
+                    "minecraft:overworld", 17, 23, "test", "acknowledged payment")).join();
+            journal.append(new TierSchematicJournalFile.Record(ACK, SESSION, acknowledged,
+                    "minecraft:overworld", 17, 23, "operator-acknowledged", "operator and fingerprint")).join();
+            journal.append(record(CLEAN)).join();
+        }
+        TierSchematicJournalFile.Recovery expected;
+        try (var journal = new TierSchematicJournalFile(path)) {
+            expected = journal.recovery();
+        }
+        long originalSize = Files.size(path);
+        assertTrue(TierSchematicJournalFile.compact(path));
+        assertTrue(Files.size(path) < originalSize);
+        try (var journal = new TierSchematicJournalFile(path)) {
+            assertEquals(expected, journal.recovery());
+            assertTrue(journal.recovery().discarded().contains(acknowledged));
+            assertFalse(journal.recovery().ambiguous().containsKey(cleaned));
+        }
+    }
+
+    @Test void closingWriterDrainsEveryAcceptedRecord() throws Exception {
+        Path path = directory.resolve("drain.bin");
+        var journal = new TierSchematicJournalFile(path);
+        var tickets = new java.util.ArrayList<java.util.concurrent.CompletableFuture<Void>>();
+        for (int i = 0; i < 512; i++) {
+            UUID id = new UUID(0, i + 1);
+            tickets.add(journal.append(new TierSchematicJournalFile.Record(INTENT, SESSION, id,
+                    "minecraft:overworld", 17, 23, "test", "receipt")));
+        }
+        journal.close();
+        for (var ticket : tickets) {
+            assertTrue(ticket.isDone(), "Accepted write was stranded by close");
+            ticket.join();
+        }
+        try (var recovered = new TierSchematicJournalFile(path)) {
+            assertEquals(512, recovered.recovery().ambiguous().size());
+        }
+    }
+
     public static final class CrashProbe {
         public static void main(String[] args) throws Exception {
             var journal = new TierSchematicJournalFile(Path.of(args[0]));

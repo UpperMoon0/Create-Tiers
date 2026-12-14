@@ -27,6 +27,16 @@ public final class TierSchematicRecoveryCommands {
             .then(Commands.literal("inspect")
                 .then(Commands.argument("transaction", StringArgumentType.word())
                     .executes(ctx -> inspect(ctx.getSource(), StringArgumentType.getString(ctx, "transaction")))))
+            .then(Commands.literal("inspect_escrow")
+                .then(Commands.argument("entry", StringArgumentType.word())
+                    .executes(ctx -> inspectEscrow(ctx.getSource(), StringArgumentType.getString(ctx, "entry")))))
+            .then(Commands.literal("acknowledge_escrow")
+                .requires(source -> source.hasPermission(4))
+                .then(Commands.argument("entry", StringArgumentType.word())
+                    .then(Commands.argument("fingerprint", StringArgumentType.word())
+                        .executes(ctx -> acknowledgeEscrow(ctx.getSource(),
+                                StringArgumentType.getString(ctx, "entry"),
+                                StringArgumentType.getString(ctx, "fingerprint"))))))
             .then(Commands.literal("acknowledge")
                 .requires(source -> source.hasPermission(4))
                 .then(Commands.argument("transaction", StringArgumentType.word())
@@ -78,10 +88,46 @@ public final class TierSchematicRecoveryCommands {
         }
     }
 
+    private static int inspectEscrow(CommandSourceStack source, String value) {
+        try {
+            UUID id = UUID.fromString(value);
+            var entry = TierSchematicEscrowData.get(source.getLevel()).inspectConflict(id);
+            if (entry == null) {
+                source.sendFailure(Component.literal("Unknown quarantined escrow entry"));
+                return 0;
+            }
+            output(source, "Quarantined escrow " + id + " in " + source.getLevel().dimension().location());
+            output(source, bounded(entry.toString()));
+            output(source, "Dry-run fingerprint: " + TierSchematicIdentity.fingerprint(entry)
+                    + ". Acknowledge only after verifying ownership; this never spawns items.");
+            return 1;
+        } catch (IllegalArgumentException ex) {
+            source.sendFailure(Component.literal("Invalid escrow entry UUID"));
+            return 0;
+        }
+    }
+
+    private static int acknowledgeEscrow(CommandSourceStack source, String value, String fingerprint) {
+        try {
+            UUID id = UUID.fromString(value);
+            if (!TierSchematicEscrowData.get(source.getLevel()).acknowledgeConflict(
+                    source.getLevel(), id, fingerprint, source.getTextName())) {
+                source.sendFailure(Component.literal("Unknown quarantined entry or fingerprint mismatch"));
+                return 0;
+            }
+            CreateTiers.LOGGER.warn("Schematic escrow acknowledged by {}: {}", source.getTextName(), id);
+            output(source, "Acknowledged quarantined escrow " + id + "; no refund was issued.");
+            return 1;
+        } catch (IllegalArgumentException ex) {
+            source.sendFailure(Component.literal("Invalid escrow entry UUID"));
+            return 0;
+        }
+    }
+
     private static int acknowledge(CommandSourceStack source, String value, String fingerprint) {
         try {
             UUID id = UUID.fromString(value);
-            if (!TierSchematicJournal.get(source.getLevel()).acknowledge(id, fingerprint)) {
+            if (!TierSchematicJournal.get(source.getLevel()).acknowledge(id, fingerprint, source.getTextName())) {
                 source.sendFailure(Component.literal("Unknown transaction or evidence fingerprint mismatch"));
                 return 0;
             }

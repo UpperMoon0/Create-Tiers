@@ -7,6 +7,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
@@ -28,6 +30,9 @@ import java.util.zip.CRC32;
  * No Minecraft objects or capability callbacks are accessed on that thread.
  */
 public final class TierSchematicJournalFile implements AutoCloseable {
+    // Compaction is opportunistic and never drops unresolved evidence or
+    // acknowledgement tombstones. It runs before any writer is opened.
+    private static final long COMPACT_THRESHOLD = 4L * 1024 * 1024;
     private static final int MAX_FRAME = 16 * 1024 * 1024;
     private static final int BATCH_BYTES = 32 * 1024 * 1024;
     private static final int MAX_PENDING = 4096;
@@ -69,6 +74,7 @@ public final class TierSchematicJournalFile implements AutoCloseable {
 
     public TierSchematicJournalFile(Path path) throws IOException {
         Files.createDirectories(path.getParent());
+        if (Files.exists(path) && Files.size(path) >= COMPACT_THRESHOLD) compact(path);
         channel = FileChannel.open(path, StandardOpenOption.CREATE, StandardOpenOption.READ, StandardOpenOption.WRITE);
         try {
             recovery = readRecovery(channel);
@@ -76,10 +82,7 @@ public final class TierSchematicJournalFile implements AutoCloseable {
             // Establish the file before allowing durable admission.
             channel.force(true);
             // Persist the directory entry on filesystems supporting directory fsync.
-            if (!System.getProperty("os.name", "").startsWith("Windows"))
-                try (FileChannel directory = FileChannel.open(path.getParent(), StandardOpenOption.READ)) {
-                    directory.force(true);
-                }
+            syncDirectory(path.getParent());
         } catch (IOException | RuntimeException ex) {
             channel.close();
             throw ex;
@@ -89,6 +92,58 @@ public final class TierSchematicJournalFile implements AutoCloseable {
             thread.setDaemon(true);
             return thread;
         });
+    }
+
+    private static void syncDirectory(Path path) throws IOException {
+        if (!System.getProperty("os.name", "").startsWith("Windows")) {
+            try (FileChannel directory = FileChannel.open(path, StandardOpenOption.READ)) {
+                directory.force(true);
+            }
+        }
+    }
+
+    /**
+     * Copy exact retained frames into a replacement journal and force it before
+     * a same-directory atomic rename. Never rewrite an in-use journal; callers
+     * invoke this only before constructing its writer. If atomic replacement
+     * is not available, leave the original intact.
+     */
+    static boolean compact(Path path) throws IOException {
+        Path replacement = Files.createTempFile(path.getParent(), ".createtiers-journal-", ".tmp");
+        try {
+            boolean reclaim;
+            try (FileChannel input = FileChannel.open(path, StandardOpenOption.READ, StandardOpenOption.WRITE);
+                 FileChannel output = FileChannel.open(replacement, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING)) {
+                Recovery retained = readRecovery(input); // validates every complete frame
+                input.position(0);
+                while (input.position() < input.size()) {
+                    ByteBuffer header = ByteBuffer.allocate(8);
+                    if (!readFully(input, header)) throw new IOException("Journal changed during compaction");
+                    int length = header.getInt(), checksum = header.getInt();
+                    if (length <= 0 || length > MAX_FRAME) throw new IOException("Invalid journal frame during compaction");
+                    ByteBuffer payload = ByteBuffer.allocate(length);
+                    if (!readFully(input, payload) || crc(payload.array()) != checksum)
+                        throw new IOException("Journal changed during compaction");
+                    Record record = deserialize(payload.array());
+                    if (record.kind() != Kind.ACK && !retained.ambiguous().containsKey(record.id())) continue;
+                    header.rewind();
+                    while (header.hasRemaining()) output.write(header);
+                    while (payload.hasRemaining()) output.write(payload);
+                }
+                reclaim = output.size() < input.size();
+                if (reclaim) output.force(true);
+            }
+            if (!reclaim) return false;
+            try {
+                Files.move(replacement, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException unsupported) {
+                return false;
+            }
+            syncDirectory(path.getParent());
+            return true;
+        } finally {
+            Files.deleteIfExists(replacement);
+        }
     }
 
     public Recovery recovery() { return recovery; }
@@ -209,7 +264,16 @@ public final class TierSchematicJournalFile implements AutoCloseable {
     private void writeBatches() {
         List<Write> batch = new ArrayList<>();
         try {
-            while (!queue.isEmpty()) {
+            while (true) {
+                // Coordinate the idle transition with append/close. A queued
+                // write can never be stranded by executor shutdown between
+                // draining the queue and scheduling another task.
+                synchronized (this) {
+                    if (queue.isEmpty()) {
+                        scheduled.set(false);
+                        return;
+                    }
+                }
                 batch.clear();
                 int bytes = 0;
                 while (bytes < BATCH_BYTES) {
@@ -234,7 +298,11 @@ public final class TierSchematicJournalFile implements AutoCloseable {
                 batch.clear();
             }
         } catch (IOException | RuntimeException ex) {
-            failure = ex instanceof IOException io ? io : new IOException("Journal writer failed", ex);
+            // Publish failure under the same admission lock before draining
+            // accepted tickets. An append cannot slip between failure and drain.
+            synchronized (this) {
+                failure = ex instanceof IOException io ? io : new IOException("Journal writer failed", ex);
+            }
             for (Write write : batch) {
                 pending.decrementAndGet();
                 queuedBytes.addAndGet(-write.bytes().length);
@@ -246,9 +314,8 @@ public final class TierSchematicJournalFile implements AutoCloseable {
                 queuedBytes.addAndGet(-write.bytes().length);
                 write.result().completeExceptionally(failure);
             }
-        } finally {
+            // No new append can pass healthy() after failure is published.
             scheduled.set(false);
-            if (!queue.isEmpty() && failure == null) schedule();
         }
     }
 

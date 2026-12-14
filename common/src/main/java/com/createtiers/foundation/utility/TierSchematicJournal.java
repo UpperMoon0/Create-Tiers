@@ -143,6 +143,7 @@ public final class TierSchematicJournal {
     }
 
     public void conflict(ServerLevel level, UUID id, BlockPos origin, BlockPos target, String reason) {
+        if (isDiscarded(id) || isAmbiguous(id)) return;
         Record intent = currentEvidence.get(id);
         if (intent == null) {
             intent = new Record(Kind.INTENT, session, id, dimension(level), origin.asLong(), target.asLong(),
@@ -191,17 +192,34 @@ public final class TierSchematicJournal {
      * An operator explicitly confirms external reconciliation. No item is
      * spawned, extracted, or restored by this operation, including retries.
      */
-    public boolean acknowledge(UUID id, String confirmation) {
+    public boolean acknowledge(UUID id, String confirmation, String operator) {
         if (discarded.contains(id)) return true;
         Record record = ambiguous.get(id);
         if (record == null || !confirmation(record).equals(confirmation)) return false;
         record(new Record(Kind.ACK, session, id, record.dimension(), record.origin(),
-                record.target(), "operator-acknowledged", confirmation)).join();
+                record.target(), "operator-acknowledged", operator + "\nFingerprint: " + confirmation)).join();
         discarded.add(id);
         ambiguous.remove(id);
         Origin origin = new Origin(record.dimension(), record.origin());
         Set<UUID> ids = blocked.get(origin);
         if (ids != null && ids.remove(id) && ids.isEmpty()) blocked.remove(origin);
+        return true;
+    }
+
+    boolean acknowledgeEscrow(ServerLevel level, UUID id, BlockPos origin, String fingerprint, String operator) {
+        if (isDiscarded(id)) return true;
+        // Caller has compared the complete current quarantined record against
+        // the supplied dry-run fingerprint. A pending active receipt is never
+        // eligible for this operation.
+        record(new Record(Kind.ACK, session, id, dimension(level), origin.asLong(), origin.asLong(),
+                "operator-acknowledged-escrow", operator + "\nFingerprint: " + fingerprint)).join();
+        discarded.add(id);
+        Record resolved = ambiguous.remove(id);
+        if (resolved != null) {
+            Origin key = new Origin(resolved.dimension(), resolved.origin());
+            Set<UUID> ids = blocked.get(key);
+            if (ids != null && ids.remove(id) && ids.isEmpty()) blocked.remove(key);
+        }
         return true;
     }
 }

@@ -12,6 +12,8 @@ import net.minecraft.world.item.ItemStack;
 import java.util.ArrayDeque;
 import java.util.List;
 import java.util.UUID;
+import java.util.HashSet;
+import java.util.Set;
 
 /** Dimension-owned recovery queue. No cannon or force-loaded chunk is required. */
 final class TierSchematicEscrow {
@@ -20,6 +22,108 @@ final class TierSchematicEscrow {
     private final ArrayDeque<CompoundTag> entries = new ArrayDeque<>();
     private final List<CompoundTag> conflicts = new java.util.ArrayList<>();
     private CompoundTag active;
+    private boolean initialized;
+    private final Set<UUID> entryIds = new HashSet<>();
+    private static final String ENTRY = "CreateTiersEscrowEntry";
+    private static final String TRANSACTION = "CreateTiersTransaction";
+    private static final String RECEIPT = "CreateTiersReceipt";
+    private static final String LEGACY_REASON = "Legacy receipt predates durable payment admission; verify persisted ownership";
+    private static final String CONFLICT_REASON = "CreateTiersRecoveryReason";
+
+    private static UUID entryId(CompoundTag entry) { return entry.getUUID(ENTRY); }
+
+    static boolean assignReceiptIds(ListTag receipts, UUID owner) {
+        boolean changed = false;
+        for (int i = 0; i < receipts.size(); i++) {
+            CompoundTag receipt = receipts.getCompound(i);
+            if (receipt.hasUUID(RECEIPT)) continue;
+            receipt.putUUID(RECEIPT, TierSchematicIdentity.scoped("receipt", owner.toString(),
+                    Integer.toString(i), TierSchematicIdentity.fingerprint(receipt)));
+            changed = true;
+        }
+        return changed;
+    }
+
+    private static ListTag receipts(CompoundTag entry) {
+        if (entry.contains("Flight", Tag.TAG_COMPOUND))
+            return entry.getCompound("Flight").getList("CreateTiersPayment", Tag.TAG_COMPOUND);
+        return entry.getList("Items", Tag.TAG_COMPOUND);
+    }
+
+    private void enqueue(CompoundTag entry, boolean quarantine) {
+        if (!entryIds.add(entryId(entry))) return;
+        if (quarantine) conflicts.add(entry);
+        else entries.addLast(entry);
+    }
+
+    /**
+     * Migrate every loaded record before processing any of them. The saved
+     * list ordinal and canonical NBT hash are stable even if a crash precedes
+     * the first SavedData write. Legacy receipts have no durable evidence of
+     * extraction/refund ordering, so retain them for explicit reconciliation.
+     */
+    boolean initialize(String dimension) {
+        if (initialized) return false;
+        initialized = true;
+        List<CompoundTag> pending = List.copyOf(entries);
+        List<CompoundTag> blocked = List.copyOf(conflicts);
+        entries.clear();
+        conflicts.clear();
+        boolean changed = false;
+        for (int bucket = 0; bucket < 2; bucket++) {
+            List<CompoundTag> source = bucket == 0 ? pending : blocked;
+            for (int i = 0; i < source.size(); i++) {
+                CompoundTag entry = source.get(i);
+                CompoundTag flight = entry.getCompound("Flight");
+                String hash = null;
+                boolean unknown = !entry.hasUUID(TRANSACTION) && !flight.hasUUID(TRANSACTION);
+                if (!entry.hasUUID(ENTRY) || unknown) hash = TierSchematicIdentity.fingerprint(entry);
+                if (!entry.hasUUID(ENTRY)) {
+                    // The belt envelope and payload refer to the same unique
+                    // flight. Item remainders may share a parent and need
+                    // separate entry IDs.
+                    UUID stable = entry.contains("Flight", Tag.TAG_COMPOUND)
+                            && (entry.hasUUID(TRANSACTION) || flight.hasUUID(TRANSACTION))
+                            ? (entry.hasUUID(TRANSACTION) ? entry.getUUID(TRANSACTION) : flight.getUUID(TRANSACTION))
+                            : TierSchematicIdentity.scoped("legacy-escrow", dimension,
+                                    Integer.toString(bucket), Integer.toString(i), hash);
+                    entry.putUUID(ENTRY, stable);
+                    changed = true;
+                }
+                if (!entry.hasUUID(TRANSACTION)) {
+                    entry.putUUID(TRANSACTION, flight.hasUUID(TRANSACTION)
+                            ? flight.getUUID(TRANSACTION) : entryId(entry));
+                    changed = true;
+                }
+                boolean mismatched = flight.hasUUID(TRANSACTION)
+                        && !flight.getUUID(TRANSACTION).equals(entry.getUUID(TRANSACTION));
+                if (unknown || mismatched) {
+                    entry.putString(CONFLICT_REASON, unknown ? LEGACY_REASON : "Conflicting flight/envelope transaction identities");
+                    changed = true;
+                }
+                if (assignReceiptIds(receipts(entry), entryId(entry))) changed = true;
+                boolean quarantine = bucket == 1 || unknown || mismatched;
+                enqueue(entry, quarantine);
+                if (quarantine && bucket == 0) changed = true;
+            }
+        }
+        return changed;
+    }
+
+    void holdLegacyItems(String dimension, BlockPos origin, ListTag raw) {
+        if (raw.isEmpty()) return;
+        UUID id = TierSchematicIdentity.scoped("legacy-cannon-receipts", dimension,
+                Long.toString(origin.asLong()), TierSchematicIdentity.fingerprint(raw));
+        CompoundTag entry = new CompoundTag();
+        entry.putLong("Origin", origin.asLong());
+        entry.putUUID(ENTRY, id);
+        entry.putUUID(TRANSACTION, id);
+        entry.putString(CONFLICT_REASON, LEGACY_REASON);
+        ListTag items = raw.copy();
+        assignReceiptIds(items, id);
+        entry.put("Items", items);
+        enqueue(entry, true);
+    }
 
     static UUID transaction(CompoundTag tag) {
         if (!tag.hasUUID("CreateTiersTransaction"))
@@ -33,8 +137,11 @@ final class TierSchematicEscrow {
         // Share the payload until the current server-thread operation returns.
         // Removal can reenter placement/refund from a block or entity callback.
         entry.put("Flight", payload);
-        entry.putUUID("CreateTiersTransaction", transaction(payload));
-        entries.addLast(entry);
+        UUID id = transaction(payload);
+        entry.putUUID(TRANSACTION, id);
+        entry.putUUID(ENTRY, id);
+        assignReceiptIds(receipts(entry), id);
+        enqueue(entry, false);
     }
 
     void holdItems(ServerLevel level, BlockPos origin, List<ItemStack> stacks, UUID parent) {
@@ -45,14 +152,18 @@ final class TierSchematicEscrow {
         CompoundTag entry = new CompoundTag();
         entry.putLong("Origin", origin.asLong());
         entry.put("Items", items);
-        entry.putUUID("CreateTiersTransaction", parent == null ? UUID.randomUUID() : parent);
-        entries.addLast(entry);
+        UUID id = UUID.randomUUID();
+        entry.putUUID(ENTRY, id);
+        entry.putUUID(TRANSACTION, parent == null ? id : parent);
+        assignReceiptIds(items, id);
+        enqueue(entry, false);
     }
 
     void tick(ServerLevel level, Runnable dirty) {
         // Rotate pending entries fairly: an unloaded destination or canceled
         // entity spawn must not block recovery at unrelated positions.
         if (active != null) return;
+        pruneAcknowledged(level, dirty);
         int attempts = Math.min(entries.size(), RECORDS_PER_TICK);
         for (int i = 0; i < attempts; i++) {
             CompoundTag entry = entries.removeFirst();
@@ -62,7 +173,10 @@ final class TierSchematicEscrow {
             try {
                 UUID id = transaction(entry);
                 var journal = TierSchematicJournal.get(level);
-                if (journal.isDiscarded(id)) { complete = true; continue; }
+                if (journal.isDiscarded(id) || journal.isDiscarded(entryId(entry))) {
+                    complete = true;
+                    continue;
+                }
                 if (journal.isAmbiguous(id) || journal.blockedAt(level, origin)) {
                     // Retain the complete receipt until an operator reconciles it.
                     continue;
@@ -75,16 +189,23 @@ final class TierSchematicEscrow {
                         ? TierSchematicBelts.recoverDetached(level, origin, entry.getCompound("Flight"), dirty)
                         : entry.contains("Items", Tag.TAG_LIST)
                             && deliver(level, origin, entry.getList("Items", Tag.TAG_COMPOUND), id, dirty);
+            } catch (RuntimeException failure) {
+                entry.putString(CONFLICT_REASON, "Native recovery threw: " + failure);
+                TierSchematicJournal.get(level).conflict(level, transaction(entry), origin, origin,
+                        entry.getString(CONFLICT_REASON));
+                complete = true;
             } finally {
                 if (complete) {
                     CompoundTag flight = entry.getCompound("Flight");
-                    if (flight.contains(TierSchematicBelts.CONFLICT, Tag.TAG_COMPOUND)) {
+                    if (flight.contains(TierSchematicBelts.CONFLICT, Tag.TAG_COMPOUND)
+                            || entry.contains(CONFLICT_REASON)) {
                         conflicts.add(entry);
                         CompoundTag detail = flight.getCompound(TierSchematicBelts.CONFLICT);
-                        CreateTiers.LOGGER.warn("Schematic belt rollback conflict at {} (cannon {}): {}. "
+                        CreateTiers.LOGGER.warn("Schematic recovery conflict at {} (cannon {}): {}. "
                                         + "Payment retained in createtiers_schematic_recovery Conflicts; no automatic refund.",
-                                BlockPos.of(detail.getLong("Position")), origin, detail.getString("Reason"));
-                    }
+                                detail.isEmpty() ? origin : BlockPos.of(detail.getLong("Position")), origin,
+                                detail.isEmpty() ? entry.getString(CONFLICT_REASON) : detail.getString("Reason"));
+                    } else entryIds.remove(entryId(entry));
                     dirty.run();
                 } else entries.addLast(entry);
                 active = null;
@@ -99,13 +220,10 @@ final class TierSchematicEscrow {
         if (!journal.isAdmitted(parent) && !journal.admit(level, parent, origin, origin, "refund", receipts.toString()).ready()) return false;
         if (receipts.isEmpty()) return true;
         if (!level.isLoaded(origin)) return false;
+        if (assignReceiptIds(receipts, parent)) dirty.run();
         int attempts = Math.min(receipts.size(), STACKS_PER_RECORD);
         for (int i = 0; i < attempts; i++) {
             CompoundTag receipt = receipts.getCompound(0);
-            if (!receipt.hasUUID("CreateTiersReceipt")) {
-                receipt.putUUID("CreateTiersReceipt", UUID.randomUUID());
-                dirty.run();
-            }
             UUID receiptId = receipt.getUUID("CreateTiersReceipt");
             if (journal.delivered(receiptId)) {
                 receipts.remove(0);
@@ -116,7 +234,10 @@ final class TierSchematicEscrow {
             stackTag.remove("CreateTiersReceipt");
             ItemStack stack = TierSchematicRecovery.read(level, stackTag);
             // Keep undecodable receipts for recovery; never invent substitutes.
-            if (stack.isEmpty()) return false;
+            if (stack.isEmpty()) {
+                journal.conflict(level, parent, origin, origin, "Undecodable refund receipt " + receiptId);
+                return false;
+            }
             ItemEntity item = new ItemEntity(level, origin.getX() + .5, origin.getY() + 1.1,
                     origin.getZ() + .5, stack);
             item.setUUID(receiptId);
@@ -145,13 +266,11 @@ final class TierSchematicEscrow {
         ListTag list = tag.getList("Pending", Tag.TAG_COMPOUND);
         for (int i = 0; i < list.size(); i++) {
             CompoundTag entry = list.getCompound(i).copy();
-            transaction(entry);
             recovery.entries.addLast(entry);
         }
         ListTag blocked = tag.getList("Conflicts", Tag.TAG_COMPOUND);
         for (int i = 0; i < blocked.size(); i++) {
             CompoundTag entry = blocked.getCompound(i).copy();
-            transaction(entry);
             recovery.conflicts.add(entry);
         }
         return recovery;
@@ -161,6 +280,41 @@ final class TierSchematicEscrow {
         if (page < 0 || size <= 0) return List.of();
         return java.util.stream.Stream.concat(entries.stream(), conflicts.stream())
                 .skip((long) page * size).limit(size).map(CompoundTag::copy).toList();
+    }
+
+    CompoundTag inspectConflict(UUID id) {
+        for (CompoundTag entry : conflicts)
+            if (entryId(entry).equals(id)) return entry.copy();
+        return null;
+    }
+
+    boolean acknowledgeConflict(ServerLevel level, UUID id, String fingerprint, String operator, Runnable dirty) {
+        TierSchematicJournal journal = TierSchematicJournal.get(level);
+        if (journal.isDiscarded(id)) return true;
+        for (var iterator = conflicts.iterator(); iterator.hasNext();) {
+            CompoundTag entry = iterator.next();
+            if (!entryId(entry).equals(id)) continue;
+            if (!TierSchematicIdentity.fingerprint(entry).equals(fingerprint)) return false;
+            BlockPos origin = BlockPos.of(entry.getLong("Origin"));
+            // Persist a tombstone for this exact entry, not all remainders
+            // that happen to share its parent shot.
+            if (!journal.acknowledgeEscrow(level, id, origin, fingerprint, operator)) return false;
+            iterator.remove();
+            entryIds.remove(id);
+            dirty.run();
+            return true;
+        }
+        return false;
+    }
+
+    void pruneAcknowledged(ServerLevel level, Runnable dirty) {
+        TierSchematicJournal journal = TierSchematicJournal.get(level);
+        boolean changed = conflicts.removeIf(entry -> {
+            if (!journal.isDiscarded(entryId(entry)) && !journal.isDiscarded(transaction(entry))) return false;
+            entryIds.remove(entryId(entry));
+            return true;
+        });
+        if (changed) dirty.run();
     }
 
     int conflictsAt(BlockPos pos) {

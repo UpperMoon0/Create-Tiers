@@ -84,19 +84,19 @@ public final class TierSchematicPayment {
     private final List<ItemStack> paid = new ArrayList<>();
     // Failed reinsertion must not depend on the block-drop gamerule.
     private final List<ItemStack> rollbackEscrow = new ArrayList<>();
+    private ListTag legacyReceipts = new ListTag();
 
     public ListTag writeRecovery(Function<ItemStack, CompoundTag> encode) {
-        ListTag tag = new ListTag();
+        ListTag tag = legacyReceipts.copy();
         for (ItemStack stack : rollbackEscrow) tag.add(encode.apply(stack));
         return tag;
     }
 
     public void readRecovery(ListTag tag, Function<CompoundTag, ItemStack> decode) {
         rollbackEscrow.clear();
-        for (int i = 0; i < tag.size(); i++) {
-            ItemStack stack = decode.apply(tag.getCompound(i));
-            if (!stack.isEmpty()) rollbackEscrow.add(stack);
-        }
+        // Preserve every original receipt, including unknown item IDs or
+        // components. Older saves cannot prove which receipts were delivered.
+        legacyReceipts = tag.copy();
     }
 
     private boolean detached;
@@ -109,7 +109,13 @@ public final class TierSchematicPayment {
     // Backwards-compatible migration of previously saved block-entity escrow.
     // New failed insertions are deposited directly into dimension SavedData.
     public void flushRecovery(SchematicannonBlockEntity cannon) {
-        if (cannon.getLevel() instanceof ServerLevel server && !rollbackEscrow.isEmpty()) {
+        if (!(cannon.getLevel() instanceof ServerLevel server)) return;
+        if (!legacyReceipts.isEmpty()) {
+            TierSchematicEscrowData.get(server).holdLegacyItems(server, cannon.getBlockPos(), legacyReceipts);
+            legacyReceipts = new ListTag();
+            cannon.setChanged();
+        }
+        if (!rollbackEscrow.isEmpty()) {
             TierSchematicEscrowData.get(server).holdItems(server, cannon.getBlockPos(), rollbackEscrow);
             rollbackEscrow.clear();
             cannon.setChanged();

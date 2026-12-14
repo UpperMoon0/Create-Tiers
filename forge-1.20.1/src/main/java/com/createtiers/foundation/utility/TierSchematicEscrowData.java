@@ -21,7 +21,9 @@ public final class TierSchematicEscrowData extends SavedData {
     }
 
     public static TierSchematicEscrowData get(ServerLevel level) {
-        return level.getDataStorage().computeIfAbsent(TierSchematicEscrowData::load, TierSchematicEscrowData::new, ID);
+        TierSchematicEscrowData data = level.getDataStorage().computeIfAbsent(TierSchematicEscrowData::load, TierSchematicEscrowData::new, ID);
+        if (data.recovery.initialize(level.dimension().location().toString())) data.setDirty();
+        return data;
     }
 
     @Override
@@ -50,6 +52,17 @@ public final class TierSchematicEscrowData extends SavedData {
     }
 
     public List<CompoundTag> inspect(int page, int size) { return recovery.inspect(page, size); }
+
+    public void holdLegacyItems(ServerLevel level, BlockPos origin, net.minecraft.nbt.ListTag raw) {
+        recovery.holdLegacyItems(level.dimension().location().toString(), origin, raw);
+        setDirty();
+    }
+
+    public CompoundTag inspectConflict(java.util.UUID id) { return recovery.inspectConflict(id); }
+
+    public boolean acknowledgeConflict(ServerLevel level, java.util.UUID id, String fingerprint, String operator) {
+        return recovery.acknowledgeConflict(level, id, fingerprint, operator, this::setDirty);
+    }
 
     public int conflictsAt(BlockPos pos) { return recovery.conflictsAt(pos); }
 

@@ -79,6 +79,13 @@ public abstract class TierSchematicCannonMixin {
         cannon.setChanged();
     }
 
+    @Inject(method = "tickFlyingBlocks", at = @At("HEAD"))
+    private void createtiers$prepareLegacyFlights(CallbackInfo ci) {
+        SchematicannonBlockEntity cannon = (SchematicannonBlockEntity) (Object) this;
+        if (cannon.getLevel() instanceof ServerLevel server)
+            com.createtiers.foundation.utility.TierSchematicFlightRecovery.prepare(server, cannon);
+    }
+
     @WrapOperation(method = "tickFlyingBlocks", at = @At(value = "INVOKE",
             target = "Lcom/simibubi/create/content/schematics/cannon/LaunchedItem;update(Lnet/minecraft/world/level/Level;)Z"))
     private boolean createtiers$updateJournaledFlight(LaunchedItem flight, Level world,
@@ -87,17 +94,7 @@ public abstract class TierSchematicCannonMixin {
         SchematicannonBlockEntity cannon = (SchematicannonBlockEntity) (Object) this;
         var access = (com.createtiers.api.TierSchematicFlightAccess) flight;
         var id = access.createtiers$flightTransaction();
-        if (id == null) {
-            // Deterministic migration of a legacy, already serialized flight.
-            String identity = server.dimension().location() + "|" + cannon.getBlockPos().asLong()
-                    + "|" + flight.target.asLong() + "|" + flight.totalTicks + "|" + flight.stack
-                    + "|" + flyingBlocks.indexOf(flight);
-            id = java.util.UUID.nameUUIDFromBytes(identity.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            access.createtiers$setFlightTransaction(id, cannon.getBlockPos());
-            cannon.setChanged();
-        }
-        if (flight instanceof LaunchedItem.ForBelt belt && TierSchematicBelts.hasPayload(belt))
-            belt.data.putUUID("CreateTiersTransaction", id);
+        if (id == null) return false; // preparation must precede native placement
         var journal = com.createtiers.foundation.utility.TierSchematicJournal.get(server);
         if (journal.isDiscarded(id) || journal.flightCompleted(id)) {
             cannon.setChanged();

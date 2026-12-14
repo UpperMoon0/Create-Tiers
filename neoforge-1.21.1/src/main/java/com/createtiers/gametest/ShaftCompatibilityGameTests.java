@@ -236,6 +236,10 @@ public final class ShaftCompatibilityGameTests {
             helper.fail("Native contraption capture did not normalize the powered shaft");
         }
         contraption.removeBlocksFromWorld(helper.getLevel(), BlockPos.ZERO);
+        // Match Contraption.onEntityCreated's native storage lifecycle.
+        // The fixture drives assembly/disassembly directly without spawning
+        // a controlled contraption entity.
+        contraption.getStorage().initialize();
         if (!helper.getLevel().getBlockState(pos).isAir()
                 || !contraption.getBlocks().containsKey(BlockPos.ZERO)) {
             helper.fail("Native contraption removal lost the normalized shaft");
@@ -277,6 +281,7 @@ public final class ShaftCompatibilityGameTests {
             return;
         }
         blocked.removeBlocksFromWorld(helper.getLevel(), BlockPos.ZERO);
+        blocked.getStorage().initialize();
         BlockPos blockedDestination = helper.absolutePos(new BlockPos(6, 1, 5));
         helper.getLevel().setBlock(blockedDestination, Blocks.BEDROCK.defaultBlockState(), 3);
         AABB dropArea = new AABB(blockedDestination).inflate(1);

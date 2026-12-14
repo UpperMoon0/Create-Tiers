@@ -7,5 +7,6 @@ import net.minecraft.core.BlockPos;
 public interface TierSchematicFlightAccess {
     UUID createtiers$flightTransaction();
     BlockPos createtiers$flightOrigin();
+    String createtiers$legacyFingerprint();
     void createtiers$setFlightTransaction(UUID id, BlockPos origin);
 }

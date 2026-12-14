@@ -312,11 +312,22 @@ Operators can inspect the recovery state using:
 - /createtiers recovery escrow
 - /createtiers recovery inspect <transaction>
 - /createtiers recovery acknowledge <transaction> <evidence>
+- /createtiers recovery inspect_escrow <entry>
+- /createtiers recovery acknowledge_escrow <entry> <evidence>
 
 Acknowledgement records an explicit operator decision and never creates an
 item refund. Back up the world, inspect the transaction and its evidence,
 and reconcile the actual inventory, placed blocks, and retained receipts
-before acknowledging. Do not delete the journal to bypass recovery. A
+before acknowledging. Legacy flights and retained receipts that predate write-ahead admission are
+quarantined with stable, dimension-scoped identities. Unknown item data is
+retained rather than decoded and discarded. Individual escrow conflicts expose
+a dry-run fingerprint, so an operator can reconcile one entry without discarding
+other receipts from the same paid shot. Acknowledgement is durable and audited,
+and does not perform extraction, placement or refund. On startup, large journal
+files are compacted through atomic replacement while retaining unresolved
+evidence and acknowledgement tombstones.
+
+Do not delete the journal to bypass recovery. A
 checksum failure or unsuccessful journal write fails closed rather than
 assuming a payment did not occur.
 

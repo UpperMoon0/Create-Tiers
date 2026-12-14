@@ -235,6 +235,7 @@ public final class TierSchematicBelts {
         if (id != null) flight.data.putUUID("CreateTiersTransaction", id);
         ListTag receipts = new ListTag();
         for (ItemStack stack : paid) receipts.add(TierSchematicRecovery.save(world, stack));
+        TierSchematicEscrow.assignReceiptIds(receipts, TierSchematicEscrow.transaction(flight.data));
         flight.data.put(PAID, receipts);
     }
 
@@ -242,7 +243,13 @@ public final class TierSchematicBelts {
         if (!hasPayload(flight) || flight.data.getBoolean(COMMITTED) || flight.data.getBoolean(DETACHED)) return;
         CompoundTag data = flight.data;
         var id = ((com.createtiers.api.TierSchematicFlightAccess) flight).createtiers$flightTransaction();
-        if (id != null) data.putUUID("CreateTiersTransaction", id);
+        if (id != null) {
+            if (data.hasUUID("CreateTiersTransaction") && !id.equals(data.getUUID("CreateTiersTransaction"))) {
+                data.putUUID("CreateTiersConflictingTransaction", data.getUUID("CreateTiersTransaction"));
+                conflict(data, owner, "Conflicting flight and payment identities", () -> {});
+            }
+            data.putUUID("CreateTiersTransaction", id);
+        }
         if (!data.contains(PAID, Tag.TAG_LIST) && !data.contains(CONFLICT))
             conflict(data, owner, "Missing original payment receipts", () -> {});
         data.putBoolean(DETACHED, true);

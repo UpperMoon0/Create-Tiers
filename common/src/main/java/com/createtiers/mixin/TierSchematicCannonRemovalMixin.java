@@ -22,6 +22,7 @@ public abstract class TierSchematicCannonRemovalMixin {
             BlockState replacement, boolean moving, CallbackInfo ci) {
         if (state.getBlock() == replacement.getBlock() || !(level instanceof ServerLevel server)
                 || !(level.getBlockEntity(pos) instanceof SchematicannonBlockEntity cannon)) return;
+        com.createtiers.foundation.utility.TierSchematicFlightRecovery.prepare(server, cannon);
         ((TierSchematicPaymentAccess) cannon).createtiers$detachRecovery();
         // Do not mutate flyingBlocks while upstream tickFlyingBlocks may be
         // iterating it (e.g. removal reentered through a block-update event).
