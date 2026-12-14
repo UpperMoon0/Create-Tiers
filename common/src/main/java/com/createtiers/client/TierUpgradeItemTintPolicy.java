@@ -1,6 +1,7 @@
 package com.createtiers.client;
 
 import com.createtiers.api.Tier;
+import com.createtiers.api.TierComponentAdapters;
 import com.simibubi.create.content.kinetics.chainDrive.ChainDriveBlock;
 import com.simibubi.create.content.kinetics.gearbox.GearboxBlock;
 import com.simibubi.create.content.kinetics.simpleRelays.ICogWheel;
@@ -26,6 +27,7 @@ public final class TierUpgradeItemTintPolicy {
     public static final int COGWHEEL_TINT = 0x43540001;
 
     public enum Mode {
+        PRESERVE,
         FULL,
         SHAFT_ONLY,
         COGWHEEL
@@ -35,6 +37,8 @@ public final class TierUpgradeItemTintPolicy {
     }
 
     public static Mode forBlock(Block block) {
+        var adapter = TierComponentAdapters.get(block);
+        if (adapter != null) return Mode.valueOf(adapter.visuals().name());
         if (block instanceof ICogWheel) {
             return Mode.COGWHEEL;
         }
@@ -56,6 +60,7 @@ public final class TierUpgradeItemTintPolicy {
      * Existing addon tint indices are never converted to these channels. A negative result preserves the original quad unchanged.</p>
      */
     public static int tintIndex(Mode mode, ResourceLocation sprite) {
+        if (mode == Mode.PRESERVE) return -1;
         if (mode == Mode.FULL) {
             return SHAFT_TINT;
         }

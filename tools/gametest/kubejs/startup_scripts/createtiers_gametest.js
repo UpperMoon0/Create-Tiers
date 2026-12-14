@@ -22,3 +22,5 @@ CreateTiers.registerTiers([
     { name: 'gametest_controls_only', maxRPM: 1024, maxSU: 16384, components: ['gearboxes', 'controls'] }
 ])
 CreateTiers.registerTierUpgrade('create:shaft', 'gametest_attached_only', false)
+
+CreateTiers.registerTierUpgrade('ct_adapter_fixture:relay', 'gametest_native', false)

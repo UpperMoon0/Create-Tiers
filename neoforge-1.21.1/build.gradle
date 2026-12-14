@@ -332,3 +332,22 @@ if (providers.gradleProperty('ctWorldAcceptanceDir').isPresent()) {
     }
     tasks.matching { it.name in ['runServer', 'runClient'] }.configureEach { dependsOn tasks.named(fixture.classesTaskName) }
 }
+
+// Independent addon fixture is loaded only by native GameTestServer; never packaged.
+def adapterAcceptance = sourceSets.create('adapterAcceptance')
+adapterAcceptance.java.srcDirs '../common/src/adapterAcceptance/java', 'src/adapterAcceptance/java'
+adapterAcceptance.resources.srcDir 'src/adapterAcceptance/resources'
+adapterAcceptance.compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+adapterAcceptance.runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+tasks.named(adapterAcceptance.compileJavaTaskName, JavaCompile).configure {
+    dependsOn tasks.named('classes')
+    options.compilerArgs += ['-proc:none']
+}
+neoForge {
+    mods { ct_adapter_fixture { sourceSet(adapterAcceptance) } }
+}
+def productMod = neoForge.mods.getByName('createtiers')
+neoForge.runs.configureEach {
+    if (name != 'gameTestServer') loadedMods.set([productMod])
+}
+tasks.matching { it.name == 'runGameTestServer' }.configureEach { dependsOn tasks.named(adapterAcceptance.classesTaskName) }

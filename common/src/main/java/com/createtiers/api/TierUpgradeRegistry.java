@@ -128,8 +128,20 @@ public final class TierUpgradeRegistry {
      * the registrations.
      */
     public static synchronized void validateTargets() {
+        TierComponentAdapters.finalizeAdapters();
+        Set<ResourceLocation> validated = new HashSet<>();
         for (Registration registration : UPGRADES.values()) {
+            if (!validated.add(registration.itemId())) continue;
             validateTarget(registration.itemId());
+            Item item = BuiltInRegistries.ITEM.get(registration.itemId());
+            if (item instanceof BlockItem blockItem) {
+                ResourceLocation blockId = BuiltInRegistries.BLOCK.getKey(blockItem.getBlock());
+                if (blockId != null && !"create".equals(blockId.getNamespace())
+                        && TierComponentAdapters.get(blockItem.getBlock()) == null)
+                    com.createtiers.CreateTiers.LOGGER.warn(
+                            "Explicit upgrade {} has no addon adapter; only generic attached tier behavior is supported",
+                            registration.itemId());
+            }
         }
         targetsStable = true;
         if (frozen) publishAliases();

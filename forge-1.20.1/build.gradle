@@ -334,3 +334,18 @@ if (providers.gradleProperty('ctWorldAcceptanceDir').isPresent()) {
     }
     tasks.matching { it.name in ['runServer', 'runClient'] }.configureEach { dependsOn tasks.named(fixture.classesTaskName) }
 }
+
+// Independent addon fixture is loaded only by native GameTestServer; never packaged.
+def adapterAcceptance = sourceSets.create('adapterAcceptance')
+adapterAcceptance.java.srcDirs '../common/src/adapterAcceptance/java', 'src/adapterAcceptance/java'
+adapterAcceptance.resources.srcDir 'src/adapterAcceptance/resources'
+adapterAcceptance.compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+adapterAcceptance.runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+tasks.named(adapterAcceptance.compileJavaTaskName, JavaCompile).configure {
+    dependsOn tasks.named('classes')
+    options.compilerArgs += ['-proc:none']
+}
+minecraft.runs.gameTestServer.mods {
+    ct_adapter_fixture { source adapterAcceptance }
+}
+tasks.matching { it.name == 'runGameTestServer' }.configureEach { dependsOn tasks.named(adapterAcceptance.classesTaskName) }
