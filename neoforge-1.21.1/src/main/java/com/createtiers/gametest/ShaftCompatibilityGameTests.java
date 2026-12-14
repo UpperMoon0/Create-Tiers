@@ -13,6 +13,7 @@ import com.createtiers.foundation.utility.TieredBeltPulleyInteraction;
 import com.createtiers.registry.ModBlocks;
 import com.simibubi.create.AllBlockEntityTypes;
 import com.simibubi.create.AllBlocks;
+import com.simibubi.create.content.kinetics.simpleRelays.encased.EncasedCogwheelBlock;
 import com.simibubi.create.content.decoration.encasing.EncasedBlock;
 import com.simibubi.create.content.equipment.wrench.IWrenchable;
 import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
@@ -687,6 +688,26 @@ public final class ShaftCompatibilityGameTests {
         }
         assertAttachedTierAt(helper, cogPos, tier,
                 "Encased cogwheel -> vanilla cogwheel conversion silently lost the attached tier");
+
+        // Create's native connected-texture wrapper uses property identity, not just
+        // serialized names. Exercise every intrinsic encased variant and state.
+        if (ModBlocks.ENCASED_COGWHEELS.isEmpty() || ModBlocks.ENCASED_LARGE_COGWHEELS.isEmpty())
+            helper.fail("Missing intrinsic encased cogwheel variants for native property checks");
+        for (var variants : java.util.List.of(ModBlocks.ENCASED_COGWHEELS, ModBlocks.ENCASED_LARGE_COGWHEELS)) {
+            for (Block block : variants) {
+                var definition = block.getStateDefinition();
+                if (definition.getProperty("top_shaft") != EncasedCogwheelBlock.TOP_SHAFT
+                        || definition.getProperty("bottom_shaft") != EncasedCogwheelBlock.BOTTOM_SHAFT)
+                    helper.fail("Tiered encased cogwheel must share Create's native shaft properties: " + block);
+                for (BlockState state : definition.getPossibleStates()) {
+                    boolean top = state.getValue(EncasedCogwheelBlock.TOP_SHAFT);
+                    boolean bottom = state.getValue(EncasedCogwheelBlock.BOTTOM_SHAFT);
+                    if (state.setValue(EncasedCogwheelBlock.TOP_SHAFT, !top).getValue(EncasedCogwheelBlock.TOP_SHAFT) == top
+                            || state.setValue(EncasedCogwheelBlock.BOTTOM_SHAFT, !bottom).getValue(EncasedCogwheelBlock.BOTTOM_SHAFT) == bottom)
+                        helper.fail("Create's native shaft state transition failed: " + state);
+                }
+            }
+        }
 
         GameTestSupport.succeed(helper, "registered-kinetic-encasing-tier-preservation");
     }
