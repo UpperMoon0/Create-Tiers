@@ -323,5 +323,10 @@ if (providers.gradleProperty('ctWorldAcceptanceDir').isPresent()) {
             createtiers { source fixture }
         }
     }
-    tasks.matching { it.name == 'runServer' }.configureEach { dependsOn tasks.named(fixture.classesTaskName) }
+    minecraft.runs.client {
+        workingDirectory acceptanceDir
+        property 'ct.worldAcceptanceDir', acceptanceDir.absolutePath
+        mods { createtiers { source fixture } }
+    }
+    tasks.matching { it.name in ['runServer', 'runClient'] }.configureEach { dependsOn tasks.named(fixture.classesTaskName) }
 }

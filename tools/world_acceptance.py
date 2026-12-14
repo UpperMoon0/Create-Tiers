@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import signal
 import sys
 import time
 import uuid
@@ -41,7 +42,7 @@ def properties(path: Path) -> dict[str, str]:
 
 def write_properties(path: Path, values: dict[str, str]) -> None:
     for key, value in values.items():
-        if not re.fullmatch(r"[a-zA-Z0-9._-]+", key) or not re.fullmatch(r"[a-zA-Z0-9._-]+", value):
+        if not re.fullmatch(r"[a-zA-Z0-9._-]+", key) or not re.fullmatch(r"[a-zA-Z0-9._:-]+", value):
             raise ValueError("Unsupported control property")
     path.write_text("".join(f"{key}={value}\n" for key, value in values.items()), encoding="ascii")
 
@@ -94,6 +95,34 @@ def validate_result(case: Path, phase: str, expected: str, code: int, log: Path)
         raise RuntimeError(f"{phase}: incomplete clean exit ({code}); inspect {log}")
     return data
 
+def spawn(command: list[str], cwd: Path, output):
+    # All cleanup targets only the process tree started by this harness.
+    group = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
+    return subprocess.Popen(command, cwd=cwd, stdin=subprocess.DEVNULL, stdout=output,
+                            stderr=subprocess.STDOUT, **group)
+
+def stop_process(process) -> None:
+    if process.poll() is not None:
+        return
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    else:
+        try:
+            os.killpg(process.pid, signal.SIGTERM)
+            process.wait(timeout=8)
+        except subprocess.TimeoutExpired:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    process.wait()
+
+def wait_process(process, timeout: int) -> int:
+    try:
+        return process.wait(timeout=timeout)
+    finally:
+        stop_process(process)
+
 def phase_run(repo: Path, case: Path, target: str, phase: str, *,
               gradle: list[str], timeout: int, expected: str = "pass",
               transaction: str | None = None, ordering: str = "all",
@@ -113,10 +142,9 @@ def phase_run(repo: Path, case: Path, target: str, phase: str, *,
     print(f"{target} {case.name}: {phase}", flush=True)
     began = time.monotonic()
     with log.open("x", encoding="utf-8") as output:
-        completed = subprocess.run(command, cwd=repo, stdin=subprocess.DEVNULL,
-                                   stdout=output, stderr=subprocess.STDOUT, timeout=timeout, check=False)
-    result = validate_result(case, phase, expected, completed.returncode, log)
-    receipt = {**result, "exit_code": completed.returncode, "seconds": round(time.monotonic()-began, 2),
+        code = wait_process(spawn(command, repo, output), timeout)
+    result = validate_result(case, phase, expected, code, log)
+    receipt = {**result, "exit_code": code, "seconds": round(time.monotonic()-began, 2),
                "profile_sha256": digest(profile), "log_sha256": digest(log), "log": str(log)}
     (evidence / f"{phase}.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
     return receipt

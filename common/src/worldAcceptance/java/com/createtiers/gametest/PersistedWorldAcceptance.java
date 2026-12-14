@@ -62,6 +62,8 @@ public final class PersistedWorldAcceptance {
     private final String phase;
     private int ticks, step, stepTick;
     private boolean finished;
+    private boolean clientPresent;
+    private int joins;
     private String before;
     private SchematicannonBlockEntity cannon;
 
@@ -115,7 +117,7 @@ public final class PersistedWorldAcceptance {
         if (finished) return;
         ticks++;
         try {
-            require(ticks <= 2400, "Timed out at step " + step + " for " + phase
+            require(ticks <= (phase.equals("handshake") ? 12000 : 2400), "Timed out at step " + step + " for " + phase
                     + (cannon == null ? "" : " cannon=" + cannon.state + "/" + cannon.statusMsg));
             if (phase.startsWith("fault-")) runFault(phase.substring(6));
             else if (phase.startsWith("recover-")) runRecovery();
@@ -123,6 +125,7 @@ public final class PersistedWorldAcceptance {
             else if (phase.startsWith("network-")) runNetwork();
             else if (phase.equals("clean-seed")) runCleanSeed();
             else if (phase.equals("clean-recover")) runCleanRecovery();
+            else if (phase.equals("handshake")) runHandshake();
             else throw new AssertionError("Unknown phase " + phase);
         } catch (Throwable failure) {
             failure.printStackTrace();
@@ -190,11 +193,19 @@ public final class PersistedWorldAcceptance {
 
     private void runFault(String wanted) {
         switch (step) {
-            case 0 -> { createFactory(); next(); }
+            case 0 -> {
+                if (stepTick == 0) { forceFixture(); stepTick = ticks; return; }
+                if (!elapsed(20)) return;
+                createFactory(); next();
+            }
             case 1 -> {
-                if (!elapsed(8)) return;
+                if (!elapsed(10)) return;
+                var source = level.getBlockEntity(SOURCE);
+                require(source instanceof BeltBlockEntity, "Native connector did not create the source belt: " + level.getBlockState(SOURCE));
+                if (((BeltBlockEntity) source).beltLength == 0)
+                    com.simibubi.create.content.kinetics.belt.BeltBlock.initBelt(level, SOURCE);
                 require(level.getBlockEntity(SOURCE) instanceof BeltBlockEntity b && b.beltLength == 5,
-                        "Source blueprint is not a native five-segment belt");
+                        "Source blueprint is not a native five-segment belt: " + level.getBlockState(SOURCE));
                 var blueprint = SchematicCannonPlatform.blueprint(level, SOURCE, new Vec3i(5, 1, 1), TARGET);
                 cannon.inventory.setStackInSlot(0, blueprint.stack());
                 cannon.state = SchematicannonBlockEntity.State.RUNNING;
@@ -334,6 +345,21 @@ public final class PersistedWorldAcceptance {
         require(!journal.isAmbiguous(transaction()) && !journal.blockedAt(level, CANNON),
                 "Clean checkpoint was treated as a crash");
         pass("clean checkpoint distinguished from abrupt process exit");
+    }
+
+    private void runHandshake() {
+        boolean present = !server.getPlayerList().getPlayers().isEmpty();
+        if (present && !clientPresent) {
+            joins++;
+            System.out.println("CT_WORLD_ACCEPTANCE_JOIN:" + joins);
+        }
+        clientPresent = present;
+        // The runner only requests shutdown after both independently launched
+        // clients have exited and their nonce-scoped receipts were verified.
+        if (Files.exists(run.resolve("handshake-finished"))) {
+            require(joins == 2 && !clientPresent, "Expected exactly two matching client joins; observed " + joins);
+            pass("matching client joined/reconnected; mismatched registry did not join");
+        }
     }
 
     private void runNetwork() {

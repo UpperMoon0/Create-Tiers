@@ -320,7 +320,11 @@ if (providers.gradleProperty('ctWorldAcceptanceDir').isPresent()) {
                 gameDirectory = acceptanceDir
                 systemProperty 'ct.worldAcceptanceDir', acceptanceDir.absolutePath
             }
+            client {
+                gameDirectory = acceptanceDir
+                systemProperty 'ct.worldAcceptanceDir', acceptanceDir.absolutePath
+            }
         }
     }
-    tasks.matching { it.name == 'runServer' }.configureEach { dependsOn tasks.named(fixture.classesTaskName) }
+    tasks.matching { it.name in ['runServer', 'runClient'] }.configureEach { dependsOn tasks.named(fixture.classesTaskName) }
 }
