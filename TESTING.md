@@ -515,3 +515,71 @@ published control's first observed failure is a different selector from issue
 #9; do not claim the original issue's exact log was reproduced.
 
 The pinned launcher library installs only the required game and loader files during acceptance; Forge uses the qualified Java 17 executable and NeoForge uses Java 21. The scoped compatibility adapter validates the exact runtime component before reusing that JDK instead of downloading an unused Mojang runtime. Other installation failures remain failures. The Gradle wrapper distribution is SHA-256 pinned.
+
+## Persisted dedicated-world and modpack acceptance
+
+The opt-in world-acceptance source set is separate from the production mod and
+ordinary GameTest source set. Its server/client fixtures are loaded only when
+the local development launch receives the acceptance directory property. The
+abrupt-process-exit probe lives in that fixture, not in a published JAR.
+Every run uses a newly created disposable world; never supply a live server
+directory. Read the Minecraft EULA before passing the explicit acceptance flag.
+Use the pinned Gradle distribution and loader-appropriate Java toolchains.
+
+Plan the required persisted-world matrix without launching:
+
+```sh
+python3 tools/world_acceptance.py --target forge-1.20.1 --output build/world-plan --matrix
+```
+
+Run the entire matrix independently on both targets:
+
+```sh
+python3 tools/world_acceptance.py --target forge-1.20.1 --output build/world-forge --accept-eula
+python3 tools/world_acceptance.py --target neoforge-1.21.1 --output build/world-neo --accept-eula
+```
+
+There are 28 cases per loader: three-stage authorization migration, physical
+network unload/restart, clean journal checkpoint/restart, frozen registry
+benchmark, and six paid-operation crash boundaries under four save orderings.
+To reproduce a single crash case, append
+`--family crash --boundary extraction --save all`; to reproduce the network
+case, use `--family network`. Other boundary and save-order names are shown by
+`--help`. A phase marker alone is not sufficient: the runner requires the
+expected actual child exit and validates the persisted recovery phase before
+writing a passing result. Preserve each output's result.json and evidence
+directory, including logs, hashes and startup profile. A hung native shutdown
+is a failed case, even if its in-world assertions already emitted a pass marker.
+
+For dedicated matching/reconnecting and mismatched-registry clients, execute
+the independent handshake runner on a graphical worker (Linux example):
+
+```sh
+python3 tools/handshake_acceptance.py --target forge-1.20.1 --output build/handshake-forge --xvfb --accept-eula
+python3 tools/handshake_acceptance.py --target neoforge-1.21.1 --output build/handshake-neo --xvfb --accept-eula
+```
+
+The server and clients use isolated loopback launches and matching code
+checkouts; the negative client deliberately omits a registered tier. A
+generic connection error is not a registry-mismatch result. The handshake
+runner is additional to, not a replacement for, the packaged client and
+native production artifact acceptance described earlier.
+
+To test an installed modpack, create a profile lock with
+`python3 tools/profile_acceptance.py lock --help` using the actual pack name,
+pack/loader versions and relative candidate/Create JAR paths. Verify it with
+the `verify` subcommand and run `smoke` with a fresh output directory and
+the profile's actual local server launcher command after the arguments.
+The smoke runner verifies file hashes and metadata, copies locked inputs,
+boots a disposable server, requires completion of a real datapack reload,
+and shuts down. Exact installed profiles and their receipts are required
+before claiming compatibility; the existence of a lock or a smoke runner
+does not establish support for FTB, ATM, Craftoria or other pack releases.
+Report the precise tested loader/Create build and profile hash.
+
+The protected owner pipeline must eventually include these receipt families
+in addition to the existing JVM, 44-scenario runtime and packaged graphical
+checks. Sharding the persisted-world matrix is allowed; omitting a case or
+combining evidence from different candidate revisions is not. This contract
+extension belongs to the reviewed, signed central CI change after the
+0.3.1 baseline is established.
