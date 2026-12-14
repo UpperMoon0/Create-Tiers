@@ -59,6 +59,7 @@ class DynamicServerPackTest {
                 Tier.builder().name("controls_only").maxRPM(1024).maxSU(4096)
                         .components(Set.of(TierComponentFamily.CONTROLS)).build());
         TierRegistry.freeze();
+        TierUpgradeRegistry.freeze();
         DynamicServerPack.generateResources();
         String tags = DynamicServerPack.getTags().values().toString();
         String loot = DynamicServerPack.getLootTables().keySet().toString();
