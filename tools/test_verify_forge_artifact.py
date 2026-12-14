@@ -15,8 +15,7 @@ class ForgeArtifactTest(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.path = Path(self.temp.name) / "forge.jar"
         drop_mappings = {
-            "getDrops" + descriptor: f"L{verifier.BLOCK};m_{100+i}_{descriptor}"
-            for i, descriptor in enumerate(verifier.DROP_DESCRIPTORS)
+            verifier.DROP_SELECTOR: f"L{verifier.DROP_OWNER};m_100_{verifier.DROP_DESCRIPTOR}"
         }
         self.mappings = {
             verifier.MIXIN: drop_mappings,
@@ -73,8 +72,7 @@ class ForgeArtifactTest(unittest.TestCase):
         mapping = Path(self.temp.name) / "output.tsrg"
         content = "tsrg2 named srg\n"
         for owner, methods in (
-            (verifier.BLOCK, [(f"getDrops {desc}", f"m_{100+i}_")
-                              for i, desc in enumerate(verifier.DROP_DESCRIPTORS)]),
+            (verifier.DROP_OWNER, [(f"getDrops {verifier.DROP_DESCRIPTOR}", "m_100_")]),
             (verifier.MODEL_MANAGER, [(f"reload {verifier.RELOAD_DESCRIPTOR}", "m_300_")]),
             (verifier.INVENTORY, [(f"placeItemBackInInventory {verifier.INVENTORY_DESCRIPTOR}", "m_150079_")]),
         ):
@@ -110,9 +108,9 @@ class ForgeArtifactTest(unittest.TestCase):
         self.make()
         mapping = self.write_mappings()
         self.assertRegex(verifier.verify(self.path, mapping), r"^[0-9a-f]{64}$")
-        key = "getDrops" + verifier.DROP_DESCRIPTORS[0]
+        key = verifier.DROP_SELECTOR
         for namespace in (self.refmap["mappings"], self.refmap["data"]["searge"]):
-            namespace[verifier.MIXIN][key] = "m_999_" + verifier.DROP_DESCRIPTORS[0]
+            namespace[verifier.MIXIN][key] = "m_999_" + verifier.DROP_DESCRIPTOR
         self.make()
         with self.assertRaisesRegex(ValueError, "differs from generated mapping"):
             verifier.verify(self.path, mapping)
@@ -139,8 +137,8 @@ class ForgeArtifactTest(unittest.TestCase):
         self.make(duplicate=verifier.REFMAP)
         self.reject("found 2")
 
-    def test_one_overload_missing(self):
-        del self.refmap["data"]["searge"][verifier.MIXIN]["getDrops" + verifier.DROP_DESCRIPTORS[1]]
+    def test_state_drop_selector_missing(self):
+        del self.refmap["data"]["searge"][verifier.MIXIN][verifier.DROP_SELECTOR]
         self.make()
         self.reject("unusable SRG mapping")
 
@@ -150,13 +148,19 @@ class ForgeArtifactTest(unittest.TestCase):
         self.reject("missing Forge searge")
 
     def test_wrong_descriptor(self):
-        key = "getDrops" + verifier.DROP_DESCRIPTORS[1]
-        self.refmap["mappings"][verifier.MIXIN][key] = "m_101_" + verifier.DROP_DESCRIPTORS[0]
+        key = verifier.DROP_SELECTOR
+        self.refmap["mappings"][verifier.MIXIN][key] = "m_101_()Ljava/util/List;"
+        self.make()
+        self.reject("unusable SRG mapping")
+
+    def test_legacy_static_block_owner_does_not_satisfy_state_hook(self):
+        self.refmap["mappings"][verifier.MIXIN][verifier.DROP_SELECTOR] = (
+            f"L{verifier.BLOCK};m_100_{verifier.DROP_DESCRIPTOR}")
         self.make()
         self.reject("unusable SRG mapping")
 
     def test_identity_mapping(self):
-        key = "getDrops" + verifier.DROP_DESCRIPTORS[0]
+        key = verifier.DROP_SELECTOR
         self.refmap["mappings"][verifier.MIXIN][key] = key
         self.make()
         self.reject("unusable SRG mapping")
