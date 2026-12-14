@@ -335,8 +335,8 @@ if (providers.gradleProperty('ctWorldAcceptanceDir').isPresent()) {
 
 // Independent addon fixture is loaded only by native GameTestServer; never packaged.
 def adapterAcceptance = sourceSets.create('adapterAcceptance')
-adapterAcceptance.java.srcDirs '../common/src/adapterAcceptance/java', 'src/adapterAcceptance/java'
-adapterAcceptance.resources.srcDir 'src/adapterAcceptance/resources'
+adapterAcceptance.java.setSrcDirs(['../common/src/adapterAcceptance/java', 'src/adapterAcceptance/java'])
+adapterAcceptance.resources.setSrcDirs(['src/adapterAcceptance/resources'])
 adapterAcceptance.compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
 adapterAcceptance.runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
 tasks.named(adapterAcceptance.compileJavaTaskName, JavaCompile).configure {
