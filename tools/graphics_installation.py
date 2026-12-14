@@ -23,20 +23,33 @@ def inventory(root):
     return files
 
 
-def seal(root, head, target, version, inputs, java_version):
+def launcher_inventory(tools):
+    if tools is None:
+        return None
+    from importlib.util import find_spec
+    tools = tools.resolve(strict=True)
+    spec = find_spec("minecraft_launcher_lib")
+    if spec is None or spec.origin is None or not Path(spec.origin).resolve().is_relative_to(tools):
+        raise ValueError("Launcher must be imported from shared prepared tools")
+    return {"python": digest(Path(sys.executable)), "version": sys.version, "files": inventory(tools)}
+
+
+def seal(root, head, target, version, inputs, java_version, tools=None):
     manifest = {"schema": 1, "head": head, "target": target, "version": version,
                 "inputs": {name: digest(path) for name, path in inputs.items()},
-                "java_version": java_version, "platform": [sys.platform, platform.machine()], "files": inventory(root)}
+                "java_version": java_version, "platform": [sys.platform, platform.machine()],
+                "launcher_tools": launcher_inventory(tools), "files": inventory(root)}
     with (root / MANIFEST).open("x", encoding="utf-8") as out:
         json.dump(manifest, out, sort_keys=True)
     return manifest
 
 
-def restore(root, head, target, inputs, java_version):
+def restore(root, head, target, inputs, java_version, tools=None):
     data = json.loads((root / MANIFEST).read_text(encoding="utf-8"))
     if (data.get("schema") != 1 or data.get("head") != head or data.get("target") != target
             or data.get("java_version") != java_version
             or data.get("platform") != [sys.platform, platform.machine()]
+            or data.get("launcher_tools") != launcher_inventory(tools)
             or data.get("inputs") != {name: digest(path) for name, path in inputs.items()}
             or data.get("files") != inventory(root)):
         raise ValueError("Prepared graphical installation differs from exact producer")

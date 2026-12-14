@@ -16,7 +16,7 @@ passed for its exact final head through central Jenkins; see [CI status](#ci-sta
 | Production Forge client | Published missing-refmap negative control; exact packaged candidate boot/join, production drop overload, real survival breaking and dropped-item re-placement | Full-pack compatibility or every Forge distribution |
 | Release gate | The same core and runtime contract completed for the exact release commit before packaging | Behavior outside the declared contract |
 
-The native client regression uses an independent post-render observer and screenshots of a real Xvfb client. It does not compare pixels against a golden image.
+The native client regression uses an independent post-render observer. The sharded protected CI path uses the actual native Windows GPU render target; local legacy acceptance can still capture a real Xvfb client. It does not compare pixels against a golden image.
 
 ## Required runtime scenarios
 
@@ -514,3 +514,38 @@ published control's first observed failure is a different selector from issue
 #9; do not claim the original issue's exact log was reproduced.
 
 The pinned launcher library installs only the required game and loader files during acceptance; Forge uses the qualified Java 17 executable and NeoForge uses Java 21. The scoped compatibility adapter validates the exact runtime component before reusing that JDK instead of downloading an unused Mojang runtime. Other installation failures remain failures. The Gradle wrapper distribution is SHA-256 pinned.
+
+
+## Sharded CI and native Windows graphics
+
+This is a CI-only backport; it does not change production mod code, dependency
+pins or the release version. The central orchestration is shared by the owner
+PR and canonical main pipelines. After the existing 0.3.1 release is published,
+adopt the reviewed central companion first, then this CI-only main change,
+then merge main into the 0.3.2 branch. Do not change the release branch or
+merge either companion during the 0.3.1 publication.
+
+- Linux: exact source/matrix setup, two independent loader JVM/build/native
+  GameTest lanes, shared runtime preparation and capacity-based world shards
+  for the extended (0.3.2+) fixture roster, networking/handshake verification
+  and final receipt aggregation.
+- Windows: only the two platform-specific client preparations and seven
+  independent graphical cases, using the existing interactive graphics/GPU
+  capability selector. Use the Linux-built production JAR and test-only
+  observers; never rebuild the candidate on the graphics runner. Prepare and
+  seal the real launcher installation and its Python dependencies once per
+  loader, then verify those exact bytes on every consumer.
+- The native GPU harness captures the actual Minecraft render target from
+  its render thread on the private CI desktop, verifies the GPU context and
+  frame digest/nonblank image, and stops only its own processes. No silent
+  software-rendering fallback. The older Xvfb route is retained for local
+  diagnostics and historical release sources.
+- All required parallel groups use the fleet-wide fail-fast contract. The
+  first required failure aborts siblings and prevents dependent work and
+  release packaging. Preparation executors are released before fan-out.
+
+The reusable world/handshake harness is backported without the product-specific
+0.3.2 fixtures; the baseline still requires its complete existing native
+coverage. The expanded fixtures remain in #32 and are enabled only by the
+reviewed extended-version roster. This does not implement cross-commit
+PR/main task reuse or artifact promotion (KAN-576).

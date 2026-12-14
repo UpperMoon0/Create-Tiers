@@ -285,9 +285,12 @@ def main() -> int:
     mode.add_argument("--prepare-only", action="store_true")
     mode.add_argument("--case", choices=choices)
     parser.add_argument("--prepared-installation", action="store_true")
+    parser.add_argument("--launcher-tools", type=Path, help="Shared sealed launcher dependencies")
     parser.add_argument("--hardware", action="store_true", help="Require native Windows GPU and actual render-target evidence")
     parser.add_argument("--verify-only", action="store_true")
     args = parser.parse_args()
+    if args.hardware and (args.prepare_only or args.prepared_installation) and args.launcher_tools is None:
+        parser.error("Split hardware acceptance requires --launcher-tools")
     if not re.fullmatch(r"[0-9a-f]{40}", args.head):
         parser.error("An exact source SHA is required")
     candidate = args.candidate.resolve(strict=True)
@@ -333,7 +336,7 @@ def main() -> int:
         cache = installation / "acceptance-inputs"
         if args.prepared_installation:
             version = restore(installation, head if "head" in locals() else args.head,
-                              "forge-1.20.1", inputs, summary["java_version"])
+                              "forge-1.20.1", inputs, summary["java_version"], args.launcher_tools)
             jars = {name: cache / spec[0].rsplit("/", 1)[-1] for name, spec in DOWNLOADS.items()}
             jars["candidate"] = candidate
         else:
@@ -345,7 +348,7 @@ def main() -> int:
             version = install_client(installation, java, args.install_timeout)
             if args.prepare_only:
                 seal(installation, head if "head" in locals() else args.head,
-                     "forge-1.20.1", version, inputs, summary["java_version"])
+                     "forge-1.20.1", version, inputs, summary["java_version"], args.launcher_tools)
                 summary.update({"passed": True, "prepared": True})
                 return 0
         chosen = [case for case in CASES if args.case is None or case == args.case]
