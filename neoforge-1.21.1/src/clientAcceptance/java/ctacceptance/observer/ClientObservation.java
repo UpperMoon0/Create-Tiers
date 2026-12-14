@@ -68,6 +68,7 @@ public final class ClientObservation {
         // the window was updated, and confirms the real NeoForge error screen.
         if (MODE.equals("failure")) {
             if (errorRow != null && mc.screen instanceof LoadingErrorScreen && mc.getOverlay() == null) {
+                HardwareFrame.capture(mc, Path.of(EVIDENCE));
                 publish("rendered-error.txt", errorRow);
                 finished = true;
             }
@@ -122,6 +123,7 @@ public final class ClientObservation {
         publish("models-after-reload-" + reloads + ".txt",
                 "world joined; " + samples.size() + " placed block families and item models/tints valid");
         if (reloads == 2) {
+            HardwareFrame.capture(mc, Path.of(EVIDENCE));
             publish("healthy-rendered.txt", "world joined; two resource reloads; placed and item models/tints valid");
             finished = true;
         } else {

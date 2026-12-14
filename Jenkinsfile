@@ -7,10 +7,11 @@
 properties([disableConcurrentBuilds(), buildDiscarder(logRotator(numToKeepStr: '12', daysToKeepStr: '14'))])
 timestamps {
     timeout(time: 8, unit: 'HOURS') {
+        def verification
+        boolean extended = false
         node('ci-role-general && ci-os-linux && ci-elastic-native-gradle') {
             nstutNativeAdmission()
             deleteDir()
-            def verification
             try {
                 stage('Exact reviewed source and central control') {
                     if (env.JOB_NAME != 'UpperMoon0-main/Create-Tiers/main' ||
@@ -38,29 +39,31 @@ timestamps {
                         if (!(env.CONTROL_SHA ==~ /[a-f0-9]{40}/)) { error('Missing exact central control') }
                         def resourceRoot = 'jenkins/minecraft-mods/create-tiers/'
                         for (file in ['verify_create_tiers.py','scenarios.py','verify_forge_artifact.py',
-                                      'client_acceptance.py','forge_production_acceptance.py','capture_x11.py','create_tiers_bundle.py']) {
+                                      'client_acceptance.py','forge_production_acceptance.py','capture_x11.py','create_tiers_bundle.py',
+                                      'world_receipts.py','verify_forge_artifact_032.py','graphics_installation.py','graphics_platform.py']) {
                             writeFile file: env.CI_CONTRACT + '/' + file,
                                 text: readFile(resourceRoot + file)
                         }
                         writeFile file: env.CI_CONTRACT + '/cleanup.py',
                             text: readFile('jenkins/library/resources/cleanup_fixture_java.py')
+                        writeFile file: env.CI_CONTRACT + '/minecraft_ci_graphics.py',
+                            text: readFile('jenkins/library/resources/minecraft-mods/graphics_adapter.py')
+                        writeFile file: env.CI_CONTRACT + '/media_gpu.py',
+                            text: readFile('jenkins/migration/media_gpu.py')
                         verification = load(resourceRoot + 'verification.groovy')
                         deleteDir()
                     }
                     sh 'test "$(git rev-parse HEAD)" = "$SOURCE_SHA"'
                 }
-                verification.verifySource()
-                verification.packageRelease()
+                extended = verification.usesExtendedAcceptance()
+                verification.prepareDistributed()
             } finally {
-                if (verification) {
-                    verification.finishVerification(true)
-                } else {
-                    if (env.CI_CONTRACT && env.CI_TEMP && env.CI_CONTRACT.startsWith(env.CI_TEMP + '/create-tiers-contract-')) {
-                        dir(env.CI_CONTRACT) { deleteDir() }
-                    }
-                    cleanWs(deleteDirs: true, disableDeferredWipeout: true)
+                if (env.CI_CONTRACT && env.CI_TEMP && env.CI_CONTRACT.startsWith(env.CI_TEMP + '/create-tiers-contract-')) {
+                    dir(env.CI_CONTRACT) { deleteDir() }
                 }
+                cleanWs(deleteDirs: true, disableDeferredWipeout: true)
             }
         }
+        verification.runDistributed(true, extended)
     }
 }
