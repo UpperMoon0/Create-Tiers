@@ -48,6 +48,8 @@ BELT = CREATE_PREFIX + "content/kinetics/belt/BeltBlock"
 ENGINE = CREATE_PREFIX + "content/kinetics/steamEngine/SteamEngineBlock"
 # mixin, named selector, runtime owner, vanilla mapping owner, method, descriptor
 OVERRIDE_SELECTORS = (
+    ("KineticNetworkMixin", "L" + LEVEL + ";getBlockEntity(" + POS + ")Lnet/minecraft/world/level/block/entity/BlockEntity;",
+     LEVEL, LEVEL, "getBlockEntity", "(" + POS + ")Lnet/minecraft/world/level/block/entity/BlockEntity;"),
     ("TierContraptionMixin", "L" + BLOCK + ";dropResources(" + STATE
      + "Lnet/minecraft/world/level/LevelAccessor;" + POS + "Lnet/minecraft/world/level/block/entity/BlockEntity;)V",
      BLOCK, BLOCK, "dropResources", "(" + STATE + "Lnet/minecraft/world/level/LevelAccessor;" + POS

@@ -66,6 +66,7 @@ public final class PersistedWorldAcceptance {
     private int joins;
     private String before;
     private SchematicannonBlockEntity cannon;
+    private KineticBlockEntity originalMotor;
 
     public PersistedWorldAcceptance(MinecraftServer server) throws IOException {
         this.server = server;
@@ -435,6 +436,7 @@ public final class PersistedWorldAcceptance {
                 next();
             } else if (step == 1 && elapsed(40)) {
                 assertNetwork(true);
+                originalMotor = (KineticBlockEntity) level.getBlockEntity(MOTOR);
                 var network = TierNetworkLookup.find((KineticBlockEntity) level.getBlockEntity(RECEIVER));
                 for (int i = 0; i < 100; i++) network.calculateCapacity();
                 long start = System.nanoTime();
@@ -443,7 +445,12 @@ public final class PersistedWorldAcceptance {
                         + " mean_ns=" + (System.nanoTime() - start) / 1000);
                 for (int x = 0; x < 96; x += 16) force(MOTOR.east(x), false);
                 next();
-            } else if (step == 2 && !level.isLoaded(MOTOR)) {
+            } else if (step == 2 && originalMotor.isRemoved() && !level.isLoaded(MOTOR)) {
+                assertNetwork(false);
+                require(!level.isLoaded(MOTOR), "Capacity query reacquired the unloaded generator chunk");
+                next();
+            } else if (step == 3 && elapsed(20)) {
+                require(!level.isLoaded(MOTOR), "Generator chunk reloaded without a ticket");
                 assertNetwork(false);
                 pass("real generator chunk unloaded; offline limiting tier and raw capacity retained");
             }

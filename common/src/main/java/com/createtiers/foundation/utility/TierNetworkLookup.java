@@ -4,6 +4,10 @@ import com.createtiers.mixin.TorquePropagatorNetworkAccessor;
 import com.simibubi.create.content.kinetics.KineticNetwork;
 import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
 import java.util.Map;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.block.entity.BlockEntity;
 
 /** Never instantiate a network or load a chunk just to save/unload a member. */
 public final class TierNetworkLookup {
@@ -13,6 +17,30 @@ public final class TierNetworkLookup {
         if (be.getLevel() == null || be.getLevel().isClientSide || !be.hasNetwork()) return null;
         Map<Long, KineticNetwork> networks = TorquePropagatorNetworkAccessor.createtiers$networks().get(be.getLevel());
         return networks == null ? null : networks.get(be.network);
+    }
+
+    public static LevelChunk loadedChunk(ServerLevel level, BlockPos pos) {
+        return level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
+    }
+
+    /**
+     * Persistence/accounting must not request a chunk ticket. During native
+     * unload, the chunk can cease to be visible before its block entities
+     * receive onChunkUnloaded. Keep the live reference until that callback;
+     * a removed or actually replaced entity never receives capacity credit.
+     */
+    public static BlockEntity trackedEntity(ServerLevel level, KineticBlockEntity member) {
+        if (member.isRemoved() || member.getLevel() != level) return null;
+        LevelChunk chunk = loadedChunk(level, member.getBlockPos());
+        return chunk == null || !chunk.isLoaded()
+                ? member : chunk.getBlockEntity(member.getBlockPos(), LevelChunk.EntityCreationType.CHECK);
+    }
+
+    /** Only persistence metadata changed, not a comparator-visible value. */
+    public static void markSnapshotDirty(KineticBlockEntity member) {
+        if (member.isRemoved() || !(member.getLevel() instanceof ServerLevel level)) return;
+        LevelChunk chunk = loadedChunk(level, member.getBlockPos());
+        if (chunk != null && chunk.isLoaded()) chunk.setUnsaved(true);
     }
 
     public static void retireIfEmpty(KineticBlockEntity be, KineticNetwork network) {

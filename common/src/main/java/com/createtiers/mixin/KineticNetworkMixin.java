@@ -1,6 +1,12 @@
 package com.createtiers.mixin;
 
 import com.createtiers.api.TierNetworkMemberAccess;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import com.createtiers.api.TierNetworkPersistenceAccess;
 import com.createtiers.foundation.utility.TierNetworkLookup;
 import com.createtiers.foundation.utility.TierNetworkSnapshot;
@@ -27,7 +33,6 @@ public abstract class KineticNetworkMixin implements TierNetworkPersistenceAcces
     @Shadow private float unloadedCapacity;
     @Shadow private float unloadedStress;
     @Shadow private int unloadedMembers;
-    @Shadow public abstract float calculateCapacity();
     @Shadow public abstract float getActualCapacityOf(KineticBlockEntity be);
     @Shadow public abstract float getActualStressOf(KineticBlockEntity be);
     @Shadow public abstract int getSize();
@@ -38,8 +43,27 @@ public abstract class KineticNetworkMixin implements TierNetworkPersistenceAcces
     @Unique private UUID createtiers$generation = UUID.randomUUID();
     @Unique private boolean createtiers$snapshotDirty = true;
 
+    // Native Create checks membership with Level.getBlockEntity, which can
+    // acquire a full chunk ticket. During save/unload this resurrects pending
+    // chunks and can trap native shutdown in ChunkMap.scheduleUnload.
+    @WrapOperation(method = {"calculateCapacity", "calculateStress"}, at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/level/Level;getBlockEntity(Lnet/minecraft/core/BlockPos;)Lnet/minecraft/world/level/block/entity/BlockEntity;",
+            remap = true))
+    private BlockEntity createtiers$checkTrackedMember(Level level, BlockPos pos, Operation<BlockEntity> original,
+            @Local KineticBlockEntity member) {
+        if (level instanceof ServerLevel server)
+            return TierNetworkLookup.trackedEntity(server, member);
+        return original.call(level, pos);
+    }
+
     @Inject(method = "calculateCapacity", at = @At("RETURN"), cancellable = true)
     private void createtiers$enforceTierLimits(CallbackInfoReturnable<Float> cir) {
+        createtiers$refreshSnapshot(cir.getReturnValue(), true);
+        if (createtiers$snapshot != null) cir.setReturnValue(createtiers$snapshot.effectiveCapacity());
+    }
+
+    @Unique
+    private void createtiers$refreshSnapshot(float raw, boolean notifyPersistence) {
         Map<Integer, Integer> limits = new HashMap<>(createtiers$unloadedLimits);
         for (KineticBlockEntity be : members.keySet()) {
             if (be.isRemoved()) continue;
@@ -47,20 +71,24 @@ public abstract class KineticNetworkMixin implements TierNetworkPersistenceAcces
         }
         TierNetworkSnapshot previous = createtiers$snapshot;
         createtiers$snapshotDirty = false;
-        if (limits.isEmpty()) {
-            createtiers$snapshot = null;
-        } else {
-            createtiers$snapshot = new TierNetworkSnapshot(createtiers$generation,
-                    TierNetworkSnapshot.nonNegative(cir.getReturnValue()), getSize(), limits);
-            cir.setReturnValue(createtiers$snapshot.effectiveCapacity());
-        }
-
-        // A raw capacity change hidden by a constant effective cap must still
-        // dirty native member chunks, otherwise they keep the obsolete seed.
-        if (!java.util.Objects.equals(previous, createtiers$snapshot)) {
+        createtiers$snapshot = limits.isEmpty() ? null : new TierNetworkSnapshot(createtiers$generation,
+                TierNetworkSnapshot.nonNegative(raw), getSize(), limits);
+        // No comparator notification or chunk request from this metadata-only
+        // update. Serialization itself must not dirty other chunks.
+        if (notifyPersistence && !java.util.Objects.equals(previous, createtiers$snapshot)) {
             for (KineticBlockEntity be : members.keySet())
-                if (!be.isRemoved() && be.getLevel() != null && !be.getLevel().isClientSide) be.setChanged();
+                TierNetworkLookup.markSnapshotDirty(be);
         }
+    }
+
+    @Unique
+    private void createtiers$refreshForSave() {
+        if (!createtiers$snapshotDirty) return;
+        float raw = unloadedCapacity;
+        for (KineticBlockEntity source : sources.keySet()) {
+            if (!source.isRemoved()) raw += getActualCapacityOf(source);
+        }
+        createtiers$refreshSnapshot(raw, false);
     }
 
     @Override
@@ -151,7 +179,7 @@ public abstract class KineticNetworkMixin implements TierNetworkPersistenceAcces
     @Override
     public TierNetworkSnapshot.Stored createtiers$snapshotFor(KineticBlockEntity be) {
         if (id == null || !members.containsKey(be)) return null;
-        if (createtiers$snapshotDirty) calculateCapacity();
+        createtiers$refreshForSave();
         if (createtiers$snapshot == null) return null;
         return new TierNetworkSnapshot.Stored(id, createtiers$snapshot, createtiers$contribution(be));
     }
@@ -169,7 +197,9 @@ public abstract class KineticNetworkMixin implements TierNetworkPersistenceAcces
         unloadedMembers++;
         TierNetworkSnapshot.addLimit(createtiers$unloadedLimits, member.limit());
         createtiers$suspended.put(be.getBlockPos().immutable(), member);
-        createtiers$snapshotDirty = true;
+        // This is a transfer from live to unloaded accounting, not a topology
+        // change. All aggregate totals are invariant; reuse the snapshot rather
+        // than rescanning the entire network for every member being unloaded.
         ((TierNetworkMemberAccess) be).createtiers$recordSuspension(stored);
         // With no live members, every departing BE already has the persisted
         // seed. Do not keep dormant networks or their position indexes forever.
