@@ -353,6 +353,10 @@ def merge_results(paths: list[Path], revision: str) -> dict:
                             "" if phase == "migration-missing" else AUTHORIZATION)):
                     raise ValueError(f"Invalid phase evidence: {key}/{phase}")
                 log_text = log.read_text(encoding="utf-8", errors="replace")
+                marker = {"clean-recover": "CT_WORLD_LOOT_PASS:attached-default-authored-empty-decay",
+                          "network-reload": "CT_WORLD_NETWORK_TOPOLOGY_PASS:split-merge"}.get(phase)
+                if marker is not None and marker not in log_text:
+                    raise ValueError(f"Missing native regression evidence: {key}/{phase}")
                 if crash:
                     transaction = str(uuid.UUID(receipt["transaction"]))
                     stage = phase.removeprefix("fault-")

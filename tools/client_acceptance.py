@@ -346,6 +346,11 @@ def main() -> int:
     parser.add_argument("--java", default="java")
     parser.add_argument("--timeout", type=int, default=300)
     parser.add_argument("--install-timeout", type=int, default=1200)
+    choices = [case.name for case in CASES]
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--prepare-only", action="store_true")
+    mode.add_argument("--case", choices=choices)
+    parser.add_argument("--prepared-installation", action="store_true")
     args = parser.parse_args()
     root = args.evidence.resolve()
     root.mkdir(parents=True, exist_ok=False)
@@ -366,18 +371,36 @@ def main() -> int:
             raise ValueError("Keep the launcher installation outside evidence")
         # Refuse existing game installations. The installer can reuse downloaded
         # libraries across the five cases but must never touch a player profile.
-        installation.mkdir(parents=True, exist_ok=False)
+        if not args.prepared_installation:
+            installation.mkdir(parents=True, exist_ok=False)
+        elif args.prepare_only:
+            raise ValueError("Cannot prepare an already prepared installation")
         candidate, fixture, observer = (path.resolve(strict=True)
                                         for path in (args.candidate, args.fixture, args.observer))
         java = shutil.which(args.java)
         summary["java_version"] = subprocess.run([java, "-version"], capture_output=True,
                                                   text=True, check=True, timeout=10).stderr
+        from graphics_installation import seal, restore
+        inputs = {"candidate": candidate, "fixture": fixture, "observer": observer}
         cache = installation / "acceptance-inputs"
-        cache.mkdir()
-        jars = {name: download(cache, spec) for name, spec in DOWNLOADS.items()}
-        jars["candidate"] = candidate
-        version = install_client(installation, java, args.install_timeout)
-        for case in CASES:
+        if args.prepared_installation:
+            version = restore(installation, head if "head" in locals() else args.head,
+                              "neoforge-1.21.1", inputs, summary["java_version"])
+            jars = {name: cache / spec[0].rsplit("/", 1)[-1] for name, spec in DOWNLOADS.items()}
+            jars["candidate"] = candidate
+        else:
+            cache = installation / "acceptance-inputs"
+            cache.mkdir()
+            jars = {name: download(cache, spec) for name, spec in DOWNLOADS.items()}
+            jars["candidate"] = candidate
+            version = install_client(installation, java, args.install_timeout)
+            if args.prepare_only:
+                seal(installation, head if "head" in locals() else args.head,
+                     "neoforge-1.21.1", version, inputs, summary["java_version"])
+                summary.update({"passed": True, "prepared": True})
+                return 0
+        chosen = [case for case in CASES if args.case is None or case.name == args.case]
+        for case in chosen:
             try:
                 result = run_case(case, root, installation, version, jars, fixture, observer,
                                   java, head, args.timeout)
@@ -386,7 +409,7 @@ def main() -> int:
                 print(f"{case.name}: {exc}", file=sys.stderr)
             summary["cases"].append(result)
             write_json(root / "summary.json", summary)
-        summary["passed"] = all(case["passed"] for case in summary["cases"]) and len(summary["cases"]) == len(CASES)
+        summary["passed"] = all(case["passed"] for case in summary["cases"]) and len(summary["cases"]) == len(chosen)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, ImportError) as exc:
         summary["setup_error"] = str(exc)
         print(exc, file=sys.stderr)

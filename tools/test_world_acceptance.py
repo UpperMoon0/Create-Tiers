@@ -80,6 +80,11 @@ class WorldAcceptanceTest(unittest.TestCase):
                             log.write_text(
                                 f"CT_WORLD_ACCEPTANCE_CRASH:{phase.removeprefix('fault-')}:{tx}\nexit value 17\n"
                                 if crash else f"CT_WORLD_ACCEPTANCE_PASS:{phase}\n")
+                            marker = {"clean-recover": "CT_WORLD_LOOT_PASS:attached-default-authored-empty-decay",
+                                      "network-reload": "CT_WORLD_NETWORK_TOPOLOGY_PASS:split-merge"}.get(phase)
+                            if marker:
+                                with log.open("a") as output:
+                                    output.write(marker + "\n")
                             profile = case / "evidence" / f"{phase}.startup.js"
                             profile.write_bytes(acceptance.startup(case, phase != "migration-missing").read_bytes())
                             receipt = {"phase": phase, "nonce": nonce, "status": "crash" if crash else "pass",
