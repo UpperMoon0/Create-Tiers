@@ -417,14 +417,27 @@ automatically replayed or refunded. The affected cannon origin remains blocked
 until an operator reviews its actual persisted state. A clean, completed
 server shutdown checkpoints the journal.
 
-Operators can inspect the recovery state using:
+Recovery inspection requires operator permission level 2; acknowledgement
+requires level 4. Both lists accept an optional zero-based page (20 records per
+page). The transaction journal is world-wide; escrow listing, inspection and
+acknowledgement are scoped to the current dimension.
 
-- /createtiers recovery list
-- /createtiers recovery escrow
-- /createtiers recovery inspect <transaction>
-- /createtiers recovery acknowledge <transaction> <evidence>
-- /createtiers recovery inspect_escrow <entry>
-- /createtiers recovery acknowledge_escrow <entry> <evidence>
+- `/createtiers recovery list [page]`
+- `/createtiers recovery escrow [page]`
+- `/createtiers recovery inspect <transaction>`
+- `/createtiers recovery acknowledge <transaction> <fingerprint>`
+- `/createtiers recovery inspect_escrow <entry>`
+- `/createtiers recovery acknowledge_escrow <entry> <fingerprint>`
+
+The escrow list prints a copyable entry UUID, parent transaction UUID and
+`PENDING` or `QUARANTINED` before the bounded payload. Only quarantined entries
+can be inspected or acknowledged. For example, copy the UUID printed after
+`entry=` (not `parent=`) from `/createtiers recovery escrow 0`, run
+`/createtiers recovery inspect_escrow <entry>`, and use its exact 64-character
+dry-run fingerprint in `/createtiers recovery acknowledge_escrow <entry> <fingerprint>`
+after manually reconciling that entry. A mismatch or insufficient permission
+leaves the evidence untouched. Acknowledging the parent transaction is a
+different, broader operation.
 
 Acknowledgement records an explicit operator decision and never creates an
 item refund. Back up the world, inspect the transaction and its evidence,
@@ -436,11 +449,19 @@ a dry-run fingerprint, so an operator can reconcile one entry without discarding
 other receipts from the same paid shot. Acknowledgement is durable and audited,
 and does not perform extraction, placement or refund. On startup, large journal
 files are compacted through atomic replacement while retaining unresolved
-evidence and acknowledgement tombstones.
+evidence and acknowledgement tombstones. Completed flights and refund
+entries release live payment records and futures after their last dependent
+escrow retires; compact replay identities and the original durable journal
+remain until a safe checkpoint.
 
-Do not delete the journal to bypass recovery. A
-checksum failure or unsuccessful journal write fails closed rather than
-assuming a payment did not occur.
+New frames use CTJ2 framing with an independently checksummed header and
+payload. Complete CTJ1 frames remain readable. A corrupt complete header or
+payload, or an incomplete legacy frame whose length cannot be trusted, fails
+closed without rewriting or truncating the original journal. Only a verified
+incomplete CTJ2 trailing append can be discarded automatically. Do not delete
+the journal to bypass recovery or downgrade a world containing CTJ2 frames;
+back up the complete world and preserve the damaged file for recovery. A
+checksum failure or unsuccessful journal write never authorizes extraction.
 
 ## Compatibility credit
 

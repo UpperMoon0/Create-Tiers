@@ -47,7 +47,7 @@ public final class TierSchematicPayment {
         if (prepared == null || !target.equals(prepared.target())
                 || !samePlan(prepared.extractions(), extractions)) {
             if (prepared != null)
-                journal.note(prepared.ticket().id(), "abandoned-before-extraction", "Plan changed without mutation");
+                journal.abandonPayment(prepared.ticket().id());
             ListTag evidence = new ListTag();
             for (Extraction e : extractions) {
                 CompoundTag entry = new CompoundTag();
@@ -102,6 +102,10 @@ public final class TierSchematicPayment {
 
     public void detachRecovery(SchematicannonBlockEntity cannon) {
         detached = true;
+        if (prepared != null && cannon.getLevel() instanceof ServerLevel server) {
+            TierSchematicJournal.get(server).abandonPayment(prepared.ticket().id());
+            prepared = null;
+        }
         flushRecovery(cannon);
     }
 
@@ -225,6 +229,8 @@ public final class TierSchematicPayment {
                 fail(extraction.expected());
                 for (int k = staged.size() - 1; k >= 0; k--)
                     restore(staged.get(k).slot(), staged.get(k).original(), cannon);
+                if (transaction != null && cannon.getLevel() instanceof ServerLevel server)
+                    TierSchematicJournal.get(server).compensatedPayment(transaction);
                 return false;
             }
         }

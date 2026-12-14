@@ -129,6 +129,12 @@ final class SchematicCannonPlatform {
         restored.setDirty();
     }
 
+    static void installRecoveryFixture(ServerLevel level, CompoundTag raw) {
+        var restored = TierSchematicEscrowData.load(raw);
+        level.getDataStorage().set(TierSchematicEscrowData.ID, restored);
+        restored.setDirty();
+    }
+
     static void reloadRecovery(ServerLevel level) {
         // Exercise the actual SavedData serializer and compressed disk format,
         // replacing the live cache with a fresh decoded instance.

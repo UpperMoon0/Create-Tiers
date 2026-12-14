@@ -34,6 +34,17 @@ def write_matrix(root: Path, sha: str):
                     if marker:
                         with log.open("a") as output:
                             output.write(marker + "\n")
+                    if phase == "clean-recover":
+                        with log.open("a") as output:
+                            output.write("CT_WORLD_ESCROW_COMMAND_PASS:canonical-id-permissions-fingerprint-sibling\n")
+                    if f"replay-{spec.get('boundary')}" in spec["phases"]:
+                        kind = "flight" if spec["boundary"] == "staging" else "refund"
+                        if phase.startswith("recover-"):
+                            with log.open("a") as output:
+                                output.write(f"CT_WORLD_ACK_STALE_CAPTURE:{kind}:{tx}\n")
+                        if phase.startswith("replay-"):
+                            with log.open("a") as output:
+                                output.write(f"CT_WORLD_ACK_REPLAY_PASS:{kind}:{tx}\n")
                     profile = evidence / f"{phase}.startup.js"
                     profile.write_text(acceptance.STARTUP + ("" if phase == "migration-missing" else acceptance.AUTHORIZATION))
                     receipt = {"phase": phase, "nonce": nonce, "status": "crash" if crash else "pass",
@@ -43,7 +54,7 @@ def write_matrix(root: Path, sha: str):
                         # Match the actual Java Properties.store result: this
                         # detail is emitted after the native save has completed.
                         receipt["detail"] = spec["boundary"] + " save\\=" + spec["order"] + " native snapshot"
-                    if crash or phase.startswith("recover-"):
+                    if crash or phase.startswith(("recover-", "replay-")):
                         receipt["transaction"] = tx
                     (evidence / f"{phase}.json").write_text(json.dumps(receipt))
                     receipts.append(receipt)
@@ -156,7 +167,8 @@ class WorldAcceptanceTest(unittest.TestCase):
                         destination = path.parent / victim["spec"]["name"]
                         shutil.rmtree(destination)
                         shutil.copytree(source_path.parent / source["spec"]["name"], destination)
-                        victim["receipts"] = copy.deepcopy(source["receipts"])
+                        victim["receipts"] = copy.deepcopy([r for r in source["receipts"]
+                                                           if r["phase"] in victim["spec"]["phases"]])
             for path, report in reports.items():
                 path.write_text(json.dumps(report))
             with self.assertRaisesRegex(ValueError, "save order mismatch|nonce reused"):

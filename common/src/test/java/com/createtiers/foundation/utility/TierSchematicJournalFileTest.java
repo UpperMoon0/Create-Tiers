@@ -2,6 +2,7 @@ package com.createtiers.foundation.utility;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -70,7 +71,7 @@ final class TierSchematicJournalFileTest {
         Path path = directory.resolve("torn.bin");
         try (var journal = new TierSchematicJournalFile(path)) { journal.append(record(INTENT)).join(); }
         long durableLength = Files.size(path);
-        Files.write(path, new byte[]{0, 0, 0}, StandardOpenOption.APPEND);
+        Files.write(path, new byte[]{0x43, 0x54, 0x4a}, StandardOpenOption.APPEND); // partial CTJ2 header
         try (var journal = new TierSchematicJournalFile(path)) {
             assertEquals(durableLength, Files.size(path));
             assertTrue(journal.recovery().ambiguous().containsKey(ID));
@@ -84,6 +85,97 @@ final class TierSchematicJournalFileTest {
         bytes[bytes.length - 1] ^= 1;
         Files.write(path, bytes);
         assertThrows(java.io.IOException.class, () -> new TierSchematicJournalFile(path));
+        assertArrayEquals(bytes, Files.readAllBytes(path));
+        assertThrows(java.io.IOException.class, () -> TierSchematicJournalFile.compact(path));
+        assertArrayEquals(bytes, Files.readAllBytes(path));
+    }
+
+    @Test void corruptedLengthCannotEraseTwoDurableIntentsDuringRecoveryOrCompaction() throws Exception {
+        Path path = directory.resolve("length.bin");
+        UUID second = UUID.randomUUID();
+        try (var journal = new TierSchematicJournalFile(path)) {
+            journal.append(record(INTENT)).join();
+            journal.append(new TierSchematicJournalFile.Record(INTENT, SESSION, second,
+                    "minecraft:overworld", 31, 47, "second", "distinct payment")).join();
+        }
+        try (var journal = new TierSchematicJournalFile(path)) {
+            assertEquals(2, journal.recovery().ambiguous().size());
+        }
+        byte[] original = Files.readAllBytes(path);
+        assertEquals(0x43544a32, ByteBuffer.wrap(original).getInt());
+        // Increase the first frame length beyond EOF, but below MAX_FRAME.
+        byte[] corrupt = original.clone();
+        corrupt[6] ^= 2;
+        assertTrue(ByteBuffer.wrap(corrupt).getInt(4) > original.length - 16);
+        Files.write(path, corrupt);
+        assertThrows(java.io.IOException.class, () -> new TierSchematicJournalFile(path));
+        assertArrayEquals(corrupt, Files.readAllBytes(path));
+        assertThrows(java.io.IOException.class, () -> TierSchematicJournalFile.compact(path));
+        assertArrayEquals(corrupt, Files.readAllBytes(path));
+        Files.write(path, original);
+        try (var journal = new TierSchematicJournalFile(path)) {
+            assertTrue(journal.recovery().ambiguous().containsKey(second));
+            assertTrue(journal.recovery().ambiguous().containsKey(ID));
+        }
+    }
+
+    @Test void protectedHeaderAllowsGenuinelyTornPayloadAndCompaction() throws Exception {
+        Path path = directory.resolve("payload-tail.bin");
+        long firstEnd;
+        try (var journal = new TierSchematicJournalFile(path)) {
+            journal.append(record(INTENT)).join();
+            firstEnd = Files.size(path);
+            journal.append(new TierSchematicJournalFile.Record(INTENT, SESSION, UUID.randomUUID(),
+                    "minecraft:overworld", 99, 100, "torn", "incomplete payload")).join();
+        }
+        byte[] original = Files.readAllBytes(path);
+        byte[] torn = java.util.Arrays.copyOf(original, (int) firstEnd + 16 + 3);
+        Files.write(path, torn);
+        assertTrue(TierSchematicJournalFile.compact(path));
+        assertEquals(firstEnd, Files.size(path));
+        assertArrayEquals(java.util.Arrays.copyOf(original, (int) firstEnd), Files.readAllBytes(path));
+        Files.write(path, torn);
+        try (var journal = new TierSchematicJournalFile(path)) {
+            assertEquals(firstEnd, Files.size(path));
+            assertEquals(1, journal.recovery().ambiguous().size());
+            assertEquals(record(INTENT), journal.recovery().ambiguous().get(ID));
+        }
+    }
+
+    @Test void legacyCompleteFramesReadButUntrustedLegacyTailNeverTruncates() throws Exception {
+        Path modern = directory.resolve("modern.bin"), legacy = directory.resolve("legacy.bin");
+        try (var journal = new TierSchematicJournalFile(modern)) {
+            journal.append(record(INTENT)).join();
+            journal.append(new TierSchematicJournalFile.Record(INTENT, SESSION, UUID.randomUUID(),
+                    "minecraft:overworld", 8, 9, "second", "payment")).join();
+        }
+        ByteBuffer source = ByteBuffer.wrap(Files.readAllBytes(modern));
+        var bytes = new java.io.ByteArrayOutputStream();
+        while (source.hasRemaining()) {
+            assertEquals(0x43544a32, source.getInt());
+            int length = source.getInt(), checksum = source.getInt();
+            source.getInt();
+            byte[] payload = new byte[length];
+            source.get(payload);
+            bytes.write(ByteBuffer.allocate(8).putInt(length).putInt(checksum).array());
+            bytes.write(payload);
+        }
+        byte[] original = bytes.toByteArray();
+        Files.write(legacy, original);
+        try (var journal = new TierSchematicJournalFile(legacy)) {
+            assertEquals(2, journal.recovery().ambiguous().size());
+            journal.append(record(NOTE)).join(); // mixed legacy and protected v2
+        }
+        try (var journal = new TierSchematicJournalFile(legacy)) {
+            assertEquals(2, journal.recovery().ambiguous().size());
+        }
+        byte[] corrupt = original.clone();
+        corrupt[2] ^= 2; // exact original review reproduction
+        Files.write(legacy, corrupt);
+        assertThrows(java.io.IOException.class, () -> new TierSchematicJournalFile(legacy));
+        assertArrayEquals(corrupt, Files.readAllBytes(legacy));
+        assertThrows(java.io.IOException.class, () -> TierSchematicJournalFile.compact(legacy));
+        assertArrayEquals(corrupt, Files.readAllBytes(legacy));
     }
 
     @Test void compactionRetainsConflictEvidenceAndAcknowledgementTombstones() throws Exception {

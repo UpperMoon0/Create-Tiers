@@ -9,6 +9,13 @@ import com.createtiers.foundation.item.TierUpgradeItemData;
 import com.createtiers.foundation.utility.TierNetworkLookup;
 import com.createtiers.foundation.utility.TierSchematicBelts;
 import com.createtiers.foundation.utility.TierSchematicJournal;
+import com.createtiers.foundation.utility.TierSchematicEscrowData;
+import com.createtiers.api.TierSchematicFlightAccess;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.commands.CommandSource;
+import net.minecraft.network.chat.Component;
 import com.createtiers.foundation.utility.WorldAcceptanceFaults;
 import com.simibubi.create.AllBlocks;
 import com.simibubi.create.AllItems;
@@ -89,6 +96,11 @@ public final class PersistedWorldAcceptance {
         require(phase != null, "Missing acceptance phase");
         PreparedWorldLaunch.capture(run);
         if (phase.startsWith("fault-")) level.noSave = true;
+        if (phase.startsWith("replay-")) {
+            forceFixture();
+            if (level.getBlockEntity(CANNON) instanceof SchematicannonBlockEntity c)
+                c.state = SchematicannonBlockEntity.State.STOPPED;
+        }
         System.out.println("CT_WORLD_ACCEPTANCE_STARTED:" + phase);
     }
 
@@ -131,6 +143,7 @@ public final class PersistedWorldAcceptance {
             if (phase.equals("prepare-runtime")) pass("captured exact disposable server runtime");
             else if (phase.startsWith("fault-")) runFault(phase.substring(6));
             else if (phase.startsWith("recover-")) runRecovery();
+            else if (phase.startsWith("replay-")) runAcknowledgedReplay();
             else if (phase.startsWith("migration-")) runMigration();
             else if (phase.startsWith("network-")) runNetwork();
             else if (phase.equals("clean-seed")) runCleanSeed();
@@ -294,6 +307,28 @@ public final class PersistedWorldAcceptance {
                         "Unclean paid transaction was not quarantined after native restart");
                 require(journal.inspect(transaction()) != null, "Lost journal ownership evidence");
                 before = snapshot();
+                String replay = replayKind();
+                if (replay != null) {
+                    if ("flight".equals(replay)) {
+                        var be = level.getBlockEntity(CANNON);
+                        require(be instanceof SchematicannonBlockEntity c
+                                && c.flyingBlocks.stream().anyMatch(f ->
+                                        transaction().equals(((TierSchematicFlightAccess) f).createtiers$flightTransaction())),
+                                "Crash snapshot did not contain the original paid flight");
+                    } else {
+                        var entries = TierSchematicEscrowData.get(level).inspect(0, 100);
+                        require(entries.stream().anyMatch(entry -> entry.hasUUID("CreateTiersTransaction")
+                                && transaction().equals(entry.getUUID("CreateTiersTransaction"))
+                                && (!entry.getList("Items", Tag.TAG_COMPOUND).isEmpty()
+                                || !entry.getCompound("Flight").getList("CreateTiersPayment", Tag.TAG_COMPOUND).isEmpty())),
+                                "Crash snapshot did not contain the original pending refund");
+                    }
+                    try {
+                        Files.writeString(run.resolve("ack-restart-snapshot.txt"), before,
+                                StandardOpenOption.CREATE_NEW);
+                    } catch (IOException failure) { throw new IllegalStateException(failure); }
+                    System.out.println("CT_WORLD_ACK_STALE_CAPTURE:" + replay + ":" + transaction());
+                }
                 next();
             }
             case 1 -> {
@@ -315,6 +350,123 @@ public final class PersistedWorldAcceptance {
                 pass("persisted quarantine and idempotent non-refunding operator acknowledgment");
             }
             default -> throw new AssertionError("Invalid recovery step");
+        }
+    }
+
+    private String replayKind() {
+        if (!"all".equals(control.getProperty("save"))) return null;
+        if (phase.equals("recover-staging") || phase.equals("replay-staging")) return "flight";
+        if (phase.equals("recover-escrow-publication") || phase.equals("replay-escrow-publication")) return "refund";
+        return null;
+    }
+
+    private void runAcknowledgedReplay() {
+        var journal = TierSchematicJournal.get(level);
+        String kind = replayKind();
+        require(kind != null, "Unknown acknowledgement restart case");
+        require(journal.isDiscarded(transaction()) && !journal.isAmbiguous(transaction()),
+                "Durable acknowledgement tombstone was lost on restart");
+        switch (step) {
+            case 0 -> {
+                forceFixture();
+                try { before = Files.readString(run.resolve("ack-restart-snapshot.txt")); }
+                catch (IOException failure) { throw new IllegalStateException(failure); }
+                require(before.equals(snapshot()), "Stale restart world no longer matches the pre-ack snapshot");
+                // Prevent the printer from starting unrelated new work. Its
+                // native tickFlyingBlocks still runs and retires stale flights.
+                if (level.getBlockEntity(CANNON) instanceof SchematicannonBlockEntity c)
+                    c.state = SchematicannonBlockEntity.State.STOPPED;
+                next();
+            }
+            case 1 -> {
+                if (!elapsed(40)) return;
+                require(before.equals(snapshot()), "Acknowledged stale flight/refund mutated the real world after restart");
+                if (level.getBlockEntity(CANNON) instanceof SchematicannonBlockEntity c)
+                    require(c.flyingBlocks.stream().noneMatch(f ->
+                            transaction().equals(((TierSchematicFlightAccess) f).createtiers$flightTransaction())),
+                            "Acknowledged stale flight was not suppressed");
+                require(TierSchematicEscrowData.get(level).inspect(0, 100).stream().noneMatch(entry ->
+                            entry.hasUUID("CreateTiersTransaction")
+                            && transaction().equals(entry.getUUID("CreateTiersTransaction"))),
+                        "Acknowledged stale refund was not retired");
+                System.out.println("CT_WORLD_ACK_REPLAY_PASS:" + kind + ":" + transaction());
+                pass("third boot loaded stale persisted " + kind + " and retained acknowledgement without mutation");
+            }
+            default -> throw new AssertionError("Invalid acknowledgement replay step");
+        }
+    }
+
+    private void verifyEscrowCommands() {
+        UUID parent = UUID.randomUUID(), first = UUID.randomUUID(), sibling = UUID.randomUUID();
+        UUID pendingParent = UUID.randomUUID(), pending = UUID.randomUUID();
+        ListTag conflicts = new ListTag(), waiting = new ListTag();
+        for (UUID entryId : java.util.List.of(first, sibling, pending)) {
+            CompoundTag entry = new CompoundTag();
+            entry.putUUID("CreateTiersEscrowEntry", entryId);
+            entry.putUUID("CreateTiersTransaction", entryId.equals(pending) ? pendingParent : parent);
+            entry.putLong("Origin", CANNON.offset(16000, 0, 16000).asLong());
+            ListTag items = new ListTag();
+            CompoundTag item = new CompoundTag();
+            item.putString("id", "minecraft:iron_ingot");
+            item.putInt("Count", 1);
+            item.putInt("count", 1);
+            items.add(item);
+            entry.put("Items", items);
+            if (entryId.equals(pending)) waiting.add(entry);
+            else {
+                entry.putString("CreateTiersRecoveryReason", "Acceptance fixture: reconciled ownership conflict");
+                conflicts.add(entry);
+            }
+        }
+        CompoundTag saved = new CompoundTag();
+        saved.put("Pending", waiting);
+        saved.put("Conflicts", conflicts);
+        SchematicCannonPlatform.installRecoveryFixture(level, saved);
+        java.util.List<String> messages = new java.util.ArrayList<>();
+        CommandSource capture = new CommandSource() {
+            @Override public void sendSystemMessage(Component message) { messages.add(message.getString()); }
+            @Override public boolean acceptsSuccess() { return true; }
+            @Override public boolean acceptsFailure() { return true; }
+            @Override public boolean shouldInformAdmins() { return false; }
+        };
+        var source = server.createCommandSourceStack().withSource(capture).withPermission(4);
+        var dispatcher = server.getCommands().getDispatcher();
+        try {
+            require(dispatcher.execute("createtiers recovery escrow 0", source) == 3,
+                    "Escrow command did not list all three entries");
+            String shown = messages.stream().filter(line -> line.startsWith("entry=" + first + " ")).findFirst().orElseThrow();
+            require(shown.equals("entry=" + first + " parent=" + parent + " state=QUARANTINED"),
+                    "List did not expose the canonical entry UUID and state");
+            require(messages.contains("entry=" + pending + " parent=" + pendingParent + " state=PENDING"),
+                    "List did not identify pending escrow");
+            String entry = shown.split(" ")[0].substring("entry=".length());
+            messages.clear();
+            require(dispatcher.execute("createtiers recovery inspect_escrow " + pending, source) == 0,
+                    "Pending escrow was eligible for conflict inspection");
+            require(dispatcher.execute("createtiers recovery inspect_escrow " + entry, source.withPermission(2)) == 1,
+                    "The displayed entry UUID was not usable by a level-2 operator");
+            String fingerprint = messages.stream().filter(line -> line.startsWith("Dry-run fingerprint: "))
+                    .findFirst().orElseThrow().substring("Dry-run fingerprint: ".length()).split("\\.")[0];
+            require(fingerprint.matches("[0-9a-f]{64}"), "Inspect did not return a usable fingerprint");
+            require(dispatcher.execute("createtiers recovery acknowledge_escrow " + entry + " incorrect", source) == 0,
+                    "Wrong fingerprint acknowledged escrow");
+            require(TierSchematicEscrowData.get(level).inspectConflict(first) != null,
+                    "Wrong fingerprint removed escrow");
+            try {
+                require(dispatcher.execute("createtiers recovery acknowledge_escrow " + entry + " " + fingerprint,
+                        source.withPermission(2)) == 0, "Level-2 operator acknowledged escrow");
+            } catch (com.mojang.brigadier.exceptions.CommandSyntaxException expected) { /* permission denied */ }
+            require(dispatcher.execute("createtiers recovery acknowledge_escrow " + entry + " " + fingerprint, source) == 1,
+                    "Valid displayed ID and fingerprint did not acknowledge escrow");
+            require(TierSchematicEscrowData.get(level).inspectConflict(first) == null
+                    && TierSchematicEscrowData.get(level).inspectConflict(sibling) != null,
+                    "Acknowledgement erased a sibling receipt");
+            require(TierSchematicJournal.get(level).isDiscarded(first)
+                    && !TierSchematicJournal.get(level).isDiscarded(parent),
+                    "Entry acknowledgement incorrectly discarded its parent");
+            System.out.println("CT_WORLD_ESCROW_COMMAND_PASS:canonical-id-permissions-fingerprint-sibling");
+        } catch (com.mojang.brigadier.exceptions.CommandSyntaxException failure) {
+            throw new IllegalStateException("Native recovery command fixture failed", failure);
         }
     }
 
@@ -368,6 +520,7 @@ public final class PersistedWorldAcceptance {
         }
         if (!elapsed(40)) return;
         verifyExplosions();
+        verifyEscrowCommands();
         System.out.println("CT_WORLD_LOOT_PASS:attached-default-authored-empty-decay");
         pass("clean checkpoint distinguished from abrupt process exit; actual explosion and authored loot verified");
     }

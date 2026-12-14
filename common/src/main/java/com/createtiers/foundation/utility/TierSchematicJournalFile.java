@@ -37,7 +37,10 @@ public final class TierSchematicJournalFile implements AutoCloseable {
     private static final int BATCH_BYTES = 32 * 1024 * 1024;
     private static final int MAX_PENDING = 4096;
     private static final long MAX_QUEUED_BYTES = 64L * 1024 * 1024;
-    private static final String VERSION = "CTJ1";
+    private static final String VERSION = "CTJ1"; // payload schema
+    private static final int FRAME_V2 = 0x43544a32; // CTJ2; not a valid legacy length
+    private static final int HEADER_BYTES = 16;
+    private static final int LEGACY_HEADER_BYTES = 8;
 
     public enum Kind { INTENT, NOTE, DELIVERED, CONFLICT, ACK, CLEAN }
 
@@ -61,6 +64,8 @@ public final class TierSchematicJournalFile implements AutoCloseable {
     }
 
     private record Write(byte[] bytes, CompletableFuture<Void> result) {}
+    private record Scan(Recovery recovery, long validEnd) {}
+    private record Frame(byte[] payload, Record record) {}
 
     private final FileChannel channel;
     private final Recovery recovery;
@@ -77,8 +82,15 @@ public final class TierSchematicJournalFile implements AutoCloseable {
         if (Files.exists(path) && Files.size(path) >= COMPACT_THRESHOLD) compact(path);
         channel = FileChannel.open(path, StandardOpenOption.CREATE, StandardOpenOption.READ, StandardOpenOption.WRITE);
         try {
-            recovery = readRecovery(channel);
-            channel.position(channel.size());
+            Scan scan = readRecovery(channel);
+            recovery = scan.recovery();
+            // Only a successful full scan can repair a provably incomplete
+            // v2 append. A corrupt or uncertain legacy frame is never truncated.
+            if (channel.size() != scan.validEnd()) {
+                channel.truncate(scan.validEnd());
+                channel.force(true);
+            }
+            channel.position(scan.validEnd());
             // Establish the file before allowing durable admission.
             channel.force(true);
             // Persist the directory entry on filesystems supporting directory fsync.
@@ -112,23 +124,18 @@ public final class TierSchematicJournalFile implements AutoCloseable {
         Path replacement = Files.createTempFile(path.getParent(), ".createtiers-journal-", ".tmp");
         try {
             boolean reclaim;
-            try (FileChannel input = FileChannel.open(path, StandardOpenOption.READ, StandardOpenOption.WRITE);
+            try (FileChannel input = FileChannel.open(path, StandardOpenOption.READ);
                  FileChannel output = FileChannel.open(replacement, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING)) {
-                Recovery retained = readRecovery(input); // validates every complete frame
+                Scan scan = readRecovery(input); // never edits the original
+                Recovery retained = scan.recovery();
                 input.position(0);
-                while (input.position() < input.size()) {
-                    ByteBuffer header = ByteBuffer.allocate(8);
-                    if (!readFully(input, header)) throw new IOException("Journal changed during compaction");
-                    int length = header.getInt(), checksum = header.getInt();
-                    if (length <= 0 || length > MAX_FRAME) throw new IOException("Invalid journal frame during compaction");
-                    ByteBuffer payload = ByteBuffer.allocate(length);
-                    if (!readFully(input, payload) || crc(payload.array()) != checksum)
+                while (input.position() < scan.validEnd()) {
+                    Frame frame = readFrame(input);
+                    if (frame == null || input.position() > scan.validEnd())
                         throw new IOException("Journal changed during compaction");
-                    Record record = deserialize(payload.array());
+                    Record record = frame.record();
                     if (record.kind() != Kind.ACK && !retained.ambiguous().containsKey(record.id())) continue;
-                    header.rewind();
-                    while (header.hasRemaining()) output.write(header);
-                    while (payload.hasRemaining()) output.write(payload);
+                    writeFrame(output, frame.payload());
                 }
                 reclaim = output.size() < input.size();
                 if (reclaim) output.force(true);
@@ -177,9 +184,69 @@ public final class TierSchematicJournalFile implements AutoCloseable {
     }
 
     private static int crc(byte[] payload) {
+        return crc(payload, payload.length);
+    }
+
+    private static int crc(byte[] bytes, int length) {
         CRC32 crc = new CRC32();
-        crc.update(payload);
+        crc.update(bytes, 0, length);
         return (int) crc.getValue();
+    }
+
+    private static void writeFrame(FileChannel channel, byte[] payload) throws IOException {
+        ByteBuffer header = ByteBuffer.allocate(HEADER_BYTES);
+        header.putInt(FRAME_V2).putInt(payload.length).putInt(crc(payload));
+        header.putInt(crc(header.array(), HEADER_BYTES - Integer.BYTES)).flip();
+        while (header.hasRemaining()) channel.write(header);
+        ByteBuffer data = ByteBuffer.wrap(payload);
+        while (data.hasRemaining()) channel.write(data);
+    }
+
+    /**
+     * A complete v2 header must validate before its length can be trusted.
+     * Complete v1 records remain readable, but an incomplete legacy record
+     * cannot prove that its unprotected length is not corrupt: fail closed.
+     */
+    private static Frame readFrame(FileChannel channel) throws IOException {
+        ByteBuffer prefix = ByteBuffer.allocate(Integer.BYTES);
+        if (!readFully(channel, prefix)) {
+            byte[] magic = ByteBuffer.allocate(Integer.BYTES).putInt(FRAME_V2).array();
+            for (int i = 0; i < prefix.position(); i++)
+                if (prefix.array()[i] != magic[i])
+                    throw new IOException("Untrusted incomplete schematic journal header");
+            return null;
+        }
+        int first = prefix.getInt();
+        boolean protectedHeader = first == FRAME_V2;
+        int size, expectedCrc;
+        if (protectedHeader) {
+            ByteBuffer header = ByteBuffer.allocate(HEADER_BYTES);
+            header.putInt(first);
+            if (!readFully(channel, header)) return null;
+            header.getInt(); // magic
+            size = header.getInt();
+            expectedCrc = header.getInt();
+            if (header.getInt() != crc(header.array(), HEADER_BYTES - Integer.BYTES))
+                throw new IOException("Schematic journal header checksum mismatch");
+        } else {
+            size = first;
+            ByteBuffer checksum = ByteBuffer.allocate(LEGACY_HEADER_BYTES - Integer.BYTES);
+            if (!readFully(channel, checksum))
+                throw new IOException("Untrusted incomplete legacy schematic journal header");
+            expectedCrc = checksum.getInt();
+        }
+        if (size <= 0 || size > MAX_FRAME)
+            throw new IOException("Invalid schematic journal frame size");
+        if (size > channel.size() - channel.position()) {
+            if (protectedHeader) return null;
+            throw new IOException("Untrusted incomplete legacy schematic journal frame");
+        }
+        ByteBuffer payload = ByteBuffer.allocate(size);
+        if (!readFully(channel, payload))
+            throw new IOException("Journal changed while reading a complete frame");
+        if (crc(payload.array()) != expectedCrc)
+            throw new IOException("Schematic journal checksum mismatch");
+        return new Frame(payload.array(), deserialize(payload.array()));
     }
 
     private static boolean readFully(FileChannel channel, ByteBuffer target) throws IOException {
@@ -190,7 +257,7 @@ public final class TierSchematicJournalFile implements AutoCloseable {
         return true;
     }
 
-    private static Recovery readRecovery(FileChannel channel) throws IOException {
+    private static Scan readRecovery(FileChannel channel) throws IOException {
         Map<UUID, Record> intents = new LinkedHashMap<>();
         Set<UUID> clean = new HashSet<>();
         Set<UUID> discarded = new HashSet<>();
@@ -198,14 +265,9 @@ public final class TierSchematicJournalFile implements AutoCloseable {
         channel.position(0);
         long validEnd = 0;
         while (channel.position() < channel.size()) {
-            ByteBuffer header = ByteBuffer.allocate(8);
-            if (!readFully(channel, header)) break; // torn trailing frame
-            int size = header.getInt(), expectedCrc = header.getInt();
-            if (size <= 0 || size > MAX_FRAME) throw new IOException("Invalid schematic journal frame size");
-            ByteBuffer payload = ByteBuffer.allocate(size);
-            if (!readFully(channel, payload)) break;
-            if (crc(payload.array()) != expectedCrc) throw new IOException("Schematic journal checksum mismatch");
-            Record record = deserialize(payload.array());
+            Frame frame = readFrame(channel);
+            if (frame == null) break;
+            Record record = frame.record();
             switch (record.kind()) {
                 case INTENT -> intents.put(record.id(), record);
                 case NOTE -> {
@@ -226,14 +288,8 @@ public final class TierSchematicJournalFile implements AutoCloseable {
             }
             validEnd = channel.position();
         }
-        // A frame whose future never completed cannot authorize mutation.
-        // Retain all complete records and discard only an incomplete final frame.
-        if (channel.size() != validEnd) {
-            channel.truncate(validEnd);
-            channel.force(true);
-        }
         intents.values().removeIf(record -> (clean.contains(record.session()) && !conflicts.contains(record.id())) || discarded.contains(record.id()));
-        return new Recovery(intents, discarded);
+        return new Scan(new Recovery(intents, discarded), validEnd);
     }
 
     public synchronized CompletableFuture<Void> append(Record record) {
@@ -280,13 +336,9 @@ public final class TierSchematicJournalFile implements AutoCloseable {
                     Write write = queue.poll();
                     if (write == null) break;
                     batch.add(write);
-                    bytes += write.bytes().length + 8;
+                    bytes += write.bytes().length + HEADER_BYTES;
                 }
-                for (Write write : batch) {
-                    ByteBuffer frame = ByteBuffer.allocate(8 + write.bytes().length);
-                    frame.putInt(write.bytes().length).putInt(crc(write.bytes())).put(write.bytes()).flip();
-                    while (frame.hasRemaining()) channel.write(frame);
-                }
+                for (Write write : batch) writeFrame(channel, write.bytes());
                 // One durable barrier for the whole batch, never one synchronous
                 // disk flush per extraction or item entity on the server thread.
                 channel.force(true);

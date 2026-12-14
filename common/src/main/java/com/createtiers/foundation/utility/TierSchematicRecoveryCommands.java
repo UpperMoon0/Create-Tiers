@@ -60,10 +60,12 @@ public final class TierSchematicRecoveryCommands {
     }
 
     private static int escrow(CommandSourceStack source, int page) {
-        var records = TierSchematicEscrowData.get(source.getLevel()).inspect(page, 20);
+        var records = TierSchematicEscrowData.get(source.getLevel()).entriesForInspection(page, 20);
         output(source, "Retained escrow entries in current dimension, page " + page + ": " + records.size());
-        for (var record : records)
-            output(source, bounded(record.toString()));
+        for (var record : records) {
+            output(source, record.summary());
+            output(source, bounded(record.evidence().toString()));
+        }
         return records.size();
     }
 

@@ -50,8 +50,14 @@ final class TierSchematicEscrow {
         return entry.getList("Items", Tag.TAG_COMPOUND);
     }
 
-    private void enqueue(CompoundTag entry, boolean quarantine) {
+    private void enqueue(ServerLevel level, CompoundTag entry, boolean quarantine) {
+        enqueue(entry, quarantine, TierSchematicJournal.get(level)::retainEscrow);
+    }
+
+    private void enqueue(CompoundTag entry, boolean quarantine,
+            java.util.function.BiConsumer<UUID, UUID> retain) {
         if (!entryIds.add(entryId(entry))) return;
+        retain.accept(transaction(entry), entryId(entry));
         if (quarantine) conflicts.add(entry);
         else entries.addLast(entry);
     }
@@ -62,7 +68,12 @@ final class TierSchematicEscrow {
      * the first SavedData write. Legacy receipts have no durable evidence of
      * extraction/refund ordering, so retain them for explicit reconciliation.
      */
-    boolean initialize(String dimension) {
+    boolean initialize(ServerLevel level) {
+        if (initialized) return false;
+        return initialize(level.dimension().location().toString(), TierSchematicJournal.get(level)::retainEscrow);
+    }
+
+    boolean initialize(String dimension, java.util.function.BiConsumer<UUID, UUID> retain) {
         if (initialized) return false;
         initialized = true;
         List<CompoundTag> pending = List.copyOf(entries);
@@ -103,14 +114,15 @@ final class TierSchematicEscrow {
                 }
                 if (assignReceiptIds(receipts(entry), entryId(entry))) changed = true;
                 boolean quarantine = bucket == 1 || unknown || mismatched;
-                enqueue(entry, quarantine);
+                enqueue(entry, quarantine, retain);
                 if (quarantine && bucket == 0) changed = true;
             }
         }
         return changed;
     }
 
-    void holdLegacyItems(String dimension, BlockPos origin, ListTag raw) {
+    void holdLegacyItems(ServerLevel level, BlockPos origin, ListTag raw) {
+        String dimension = level.dimension().location().toString();
         if (raw.isEmpty()) return;
         UUID id = TierSchematicIdentity.scoped("legacy-cannon-receipts", dimension,
                 Long.toString(origin.asLong()), TierSchematicIdentity.fingerprint(raw));
@@ -122,7 +134,7 @@ final class TierSchematicEscrow {
         ListTag items = raw.copy();
         assignReceiptIds(items, id);
         entry.put("Items", items);
-        enqueue(entry, true);
+        enqueue(level, entry, true);
     }
 
     static UUID transaction(CompoundTag tag) {
@@ -131,7 +143,7 @@ final class TierSchematicEscrow {
         return tag.getUUID("CreateTiersTransaction");
     }
 
-    void holdFlight(BlockPos origin, CompoundTag payload) {
+    void holdFlight(ServerLevel level, BlockPos origin, CompoundTag payload) {
         CompoundTag entry = new CompoundTag();
         entry.putLong("Origin", origin.asLong());
         // Share the payload until the current server-thread operation returns.
@@ -141,7 +153,7 @@ final class TierSchematicEscrow {
         entry.putUUID(TRANSACTION, id);
         entry.putUUID(ENTRY, id);
         assignReceiptIds(receipts(entry), id);
-        enqueue(entry, false);
+        enqueue(level, entry, false);
     }
 
     void holdItems(ServerLevel level, BlockPos origin, List<ItemStack> stacks, UUID parent) {
@@ -156,7 +168,7 @@ final class TierSchematicEscrow {
         entry.putUUID(ENTRY, id);
         entry.putUUID(TRANSACTION, parent == null ? id : parent);
         assignReceiptIds(items, id);
-        enqueue(entry, false);
+        enqueue(level, entry, false);
     }
 
     void tick(ServerLevel level, Runnable dirty) {
@@ -173,7 +185,8 @@ final class TierSchematicEscrow {
             try {
                 UUID id = transaction(entry);
                 var journal = TierSchematicJournal.get(level);
-                if (journal.isDiscarded(id) || journal.isDiscarded(entryId(entry))) {
+                if (journal.isDiscarded(id) || journal.isDiscarded(entryId(entry))
+                        || journal.escrowCompleted(entryId(entry))) {
                     complete = true;
                     continue;
                 }
@@ -205,7 +218,13 @@ final class TierSchematicEscrow {
                                         + "Payment retained in createtiers_schematic_recovery Conflicts; no automatic refund.",
                                 detail.isEmpty() ? origin : BlockPos.of(detail.getLong("Position")), origin,
                                 detail.isEmpty() ? entry.getString(CONFLICT_REASON) : detail.getString("Reason"));
-                    } else entryIds.remove(entryId(entry));
+                    } else {
+                        UUID parent = transaction(entry);
+                        var journal = TierSchematicJournal.get(level);
+                        if (entry.contains("Flight", Tag.TAG_COMPOUND)) journal.completeFlight(parent);
+                        journal.finishEscrow(parent, entryId(entry));
+                        entryIds.remove(entryId(entry));
+                    }
                     dirty.run();
                 } else entries.addLast(entry);
                 active = null;
@@ -278,10 +297,29 @@ final class TierSchematicEscrow {
         return recovery;
     }
 
-    List<CompoundTag> inspect(int page, int size) {
+    record EntryView(UUID entry, UUID parent, boolean quarantined, CompoundTag evidence) {
+        String summary() {
+            return "entry=" + entry + " parent=" + parent + " state="
+                    + (quarantined ? "QUARANTINED" : "PENDING");
+        }
+    }
+
+    private static EntryView view(CompoundTag entry, boolean quarantined) {
+        return new EntryView(entryId(entry), transaction(entry), quarantined, entry.copy());
+    }
+
+    List<EntryView> entriesForInspection(int page, int size) {
         if (page < 0 || size <= 0) return List.of();
-        return java.util.stream.Stream.concat(entries.stream(), conflicts.stream())
-                .skip((long) page * size).limit(size).map(CompoundTag::copy).toList();
+        long skip = (long) page * size;
+        int pending = entries.size();
+        return java.util.stream.Stream.concat(
+                entries.stream().skip(skip).limit(size).map(entry -> view(entry, false)),
+                conflicts.stream().skip(Math.max(0, skip - pending)).limit(size).map(entry -> view(entry, true)))
+                .limit(size).toList();
+    }
+
+    List<CompoundTag> inspect(int page, int size) {
+        return entriesForInspection(page, size).stream().map(EntryView::evidence).toList();
     }
 
     CompoundTag inspectConflict(UUID id) {
@@ -302,6 +340,7 @@ final class TierSchematicEscrow {
             // that happen to share its parent shot.
             if (!journal.acknowledgeEscrow(level, id, origin, fingerprint, operator)) return false;
             iterator.remove();
+            journal.finishEscrow(transaction(entry), id);
             entryIds.remove(id);
             dirty.run();
             return true;
@@ -313,6 +352,7 @@ final class TierSchematicEscrow {
         TierSchematicJournal journal = TierSchematicJournal.get(level);
         boolean changed = conflicts.removeIf(entry -> {
             if (!journal.isDiscarded(entryId(entry)) && !journal.isDiscarded(transaction(entry))) return false;
+            journal.finishEscrow(transaction(entry), entryId(entry));
             entryIds.remove(entryId(entry));
             return true;
         });

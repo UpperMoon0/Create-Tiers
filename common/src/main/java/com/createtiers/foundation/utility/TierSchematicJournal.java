@@ -46,6 +46,13 @@ public final class TierSchematicJournal {
     private final Set<UUID> discarded = new HashSet<>();
     private final Set<UUID> deliveredReceipts = new HashSet<>();
     private final Set<UUID> completedFlights = new HashSet<>();
+    // The durable journal still owns the original intent until a native
+    // clean checkpoint. Only compact replay identities survive retirement
+    // in memory; an escrow entry keeps its parent's live evidence until it
+    // is delivered or explicitly reconciled.
+    private final Set<UUID> retiredAdmissions = new HashSet<>();
+    private final Set<UUID> completedEscrows = new HashSet<>();
+    private final Map<UUID, Set<UUID>> escrowOwners = new HashMap<>();
     private volatile boolean recordFailure;
     private java.util.function.BiConsumer<String, UUID> boundaryObserver;
 
@@ -66,13 +73,57 @@ public final class TierSchematicJournal {
 
     public boolean flightCompleted(UUID id) { return completedFlights.contains(id); }
     public void completeFlight(UUID id) {
-        completedFlights.add(id);
-        note(id, "flight-finished", "Native flight retired");
+        finishPayment(id, "flight-finished", "Native flight retired");
     }
+
+    public void abandonPayment(UUID id) {
+        finishPayment(id, "abandoned-before-extraction", "Plan changed without mutation");
+    }
+
+    public void compensatedPayment(UUID id) {
+        finishPayment(id, "payment-compensated", "Extraction failed; retained remainders belong to escrow");
+    }
+
+    private void finishPayment(UUID id, String operation, String detail) {
+        if (id == null || !completedFlights.add(id)) return;
+        note(id, operation, detail);
+        retireIfUnused(id);
+    }
+
+    boolean escrowCompleted(UUID entry) { return completedEscrows.contains(entry); }
+
+    void retainEscrow(UUID parent, UUID entry) {
+        if (isDiscarded(parent) || isDiscarded(entry) || escrowCompleted(entry)) return;
+        escrowOwners.computeIfAbsent(parent, ignored -> new HashSet<>()).add(entry);
+    }
+
+    void finishEscrow(UUID parent, UUID entry) {
+        completedEscrows.add(entry);
+        Set<UUID> entries = escrowOwners.get(parent);
+        if (entries != null && entries.remove(entry) && entries.isEmpty()) escrowOwners.remove(parent);
+        retireIfUnused(parent);
+    }
+
+    private void retireIfUnused(UUID id) {
+        if (escrowOwners.containsKey(id)) return;
+        Record intent = currentEvidence.get(id);
+        boolean escrowOnly = intent != null && ("resume-escrow".equals(intent.operation())
+                || "refund".equals(intent.operation()));
+        if (!completedFlights.contains(id) && !escrowOnly && !isDiscarded(id) && !isAmbiguous(id)) return;
+        Ticket ticket = admitted.remove(id);
+        if (ticket != null && ticket.ready() && !isDiscarded(id) && !isAmbiguous(id))
+            retiredAdmissions.add(id);
+        currentEvidence.remove(id);
+    }
+
+    // Keep the measured state directly testable without inspecting private
+    // maps or counting the journal writer's independent pending queue.
+    int liveTickets() { return admitted.size(); }
+    int liveEvidence() { return currentEvidence.size(); }
     private final Map<UUID, Ticket> admitted = new HashMap<>();
     private final Map<UUID, Record> currentEvidence = new HashMap<>();
 
-    private TierSchematicJournal(Path path) throws IOException {
+    TierSchematicJournal(Path path) throws IOException {
         file = new TierSchematicJournalFile(path);
         discarded.addAll(file.recovery().discarded());
         for (Record record : file.recovery().ambiguous().values()) addConflict(record);
@@ -102,20 +153,28 @@ public final class TierSchematicJournal {
         TierSchematicJournal journal = WORLDS.remove(server);
         if (journal == null) return;
         try {
-            // An explicit conflict is retained across this checkpoint.
-            if (!journal.recordFailure && journal.file.healthy())
-                journal.record(new Record(Kind.CLEAN, journal.session, CONTROL, "",
-                        0, 0, "native-final-flush", "")).join();
-            journal.file.close();
+            journal.closeAfterCheckpoint();
         } catch (Exception ex) {
             CreateTiers.LOGGER.error("Could not checkpoint schematic journal; next startup must quarantine it", ex);
             try { journal.file.close(); } catch (IOException ignored) {}
         }
     }
 
+    void closeAfterCheckpoint() throws IOException {
+        // An explicit conflict is retained across this checkpoint.
+        if (!recordFailure && file.healthy())
+            record(new Record(Kind.CLEAN, session, CONTROL, "", 0, 0, "native-final-flush", "")).join();
+        file.close();
+    }
+
+    void closeUnclean() throws IOException { file.close(); }
+
     private static String dimension(ServerLevel level) { return level.dimension().location().toString(); }
 
-    public boolean isAdmitted(UUID id) { Ticket ticket = admitted.get(id); return ticket != null && ticket.ready(); }
+    public boolean isAdmitted(UUID id) {
+        Ticket ticket = admitted.get(id);
+        return retiredAdmissions.contains(id) || ticket != null && ticket.ready();
+    }
 
     public boolean isAmbiguous(UUID id) { return id != null && ambiguous.containsKey(id); }
 
@@ -127,12 +186,20 @@ public final class TierSchematicJournal {
 
     public Ticket admit(ServerLevel level, UUID id, BlockPos origin, BlockPos target,
             String operation, String evidence) {
-        if (isAmbiguous(id) || isDiscarded(id) || blockedAt(level, origin))
+        return admit(dimension(level), id, origin.asLong(), target.asLong(), operation, evidence);
+    }
+
+    Ticket admit(String dimension, UUID id, long origin, long target, String operation, String evidence) {
+        if (isAmbiguous(id) || isDiscarded(id) || recordFailure || !file.healthy()
+                || blocked.containsKey(new Origin(dimension, origin)))
             return new Ticket(id, CompletableFuture.failedFuture(new IllegalStateException("Unresolved schematic transaction")));
         Ticket existing = admitted.get(id);
         if (existing != null) return existing;
-        Record record = new Record(Kind.INTENT, session, id, dimension(level), origin.asLong(), target.asLong(),
-                operation, evidence);
+        if (retiredAdmissions.contains(id))
+            return new Ticket(id, CompletableFuture.completedFuture(null));
+        if (completedFlights.contains(id))
+            return new Ticket(id, CompletableFuture.failedFuture(new IllegalStateException("Retired schematic transaction")));
+        Record record = new Record(Kind.INTENT, session, id, dimension, origin, target, operation, evidence);
         currentEvidence.put(id, record);
         Ticket ticket = new Ticket(id, record(record));
         admitted.put(id, ticket);
@@ -156,10 +223,12 @@ public final class TierSchematicJournal {
         if (isDiscarded(id) || isAmbiguous(id)) return;
         Record intent = currentEvidence.get(id);
         if (intent == null) {
+            // A previously retired admission still has its original durable
+            // INTENT. Never replace that evidence with a new synthetic intent.
+            boolean previouslyAdmitted = retiredAdmissions.remove(id);
             intent = new Record(Kind.INTENT, session, id, dimension(level), origin.asLong(), target.asLong(),
-                    "ambiguous", reason);
-            currentEvidence.put(id, intent);
-            record(intent);
+                    "ambiguous", previouslyAdmitted ? "Original payment evidence retained in world journal" : reason);
+            if (!previouslyAdmitted) record(intent);
         }
         Record conflict = new Record(Kind.INTENT, intent.session(), id, intent.dimension(),
                 intent.origin(), intent.target(), "conflict", intent.evidence() + "\nConflict: " + reason);
@@ -168,12 +237,13 @@ public final class TierSchematicJournal {
                 "conflict", reason));
         record(new Record(Kind.CONFLICT, session, id, intent.dimension(), intent.origin(), intent.target(),
                 "conflict", reason));
+        retireIfUnused(id);
     }
 
     public boolean delivered(UUID receipt) { return deliveredReceipts.contains(receipt); }
 
     public void delivered(UUID parent, UUID receipt, String evidence) {
-        deliveredReceipts.add(receipt);
+        if (!deliveredReceipts.add(receipt)) return;
         Record intent = currentEvidence.get(parent);
         if (intent != null)
             record(new Record(Kind.DELIVERED, session, parent, intent.dimension(), intent.origin(),
@@ -210,6 +280,8 @@ public final class TierSchematicJournal {
                 record.target(), "operator-acknowledged", operator + "\nFingerprint: " + confirmation)).join();
         discarded.add(id);
         ambiguous.remove(id);
+        retireIfUnused(id);
+        retiredAdmissions.remove(id);
         Origin origin = new Origin(record.dimension(), record.origin());
         Set<UUID> ids = blocked.get(origin);
         if (ids != null && ids.remove(id) && ids.isEmpty()) blocked.remove(origin);
@@ -224,6 +296,8 @@ public final class TierSchematicJournal {
         record(new Record(Kind.ACK, session, id, dimension(level), origin.asLong(), origin.asLong(),
                 "operator-acknowledged-escrow", operator + "\nFingerprint: " + fingerprint)).join();
         discarded.add(id);
+        retireIfUnused(id);
+        retiredAdmissions.remove(id);
         Record resolved = ambiguous.remove(id);
         if (resolved != null) {
             Origin key = new Origin(resolved.dimension(), resolved.origin());

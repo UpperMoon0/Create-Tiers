@@ -54,7 +54,7 @@ The Gradle Forge verifier also compares refmap members against the generated nam
 
 ## Native NeoForge client acceptance (#4)
 
-The required native NeoForge stage builds the exact candidate and two isolated test mods using `:neoforge-1.21.1:clientAcceptanceArtifacts`. The fixture seeds one tier through the public API and optionally throws `CT_SENTINEL_CONSTRUCTOR_FAILURE`. An independently packaged observer records the actual NeoForge error row after the frame reaches the display, without relying on fixture events. The harness captures a nonblank X11 screenshot while the client is alive; logs alone cannot satisfy the assertion.
+The required native NeoForge stage builds the exact candidate and two isolated test mods using `:neoforge-1.21.1:clientAcceptanceArtifacts`. The fixture seeds one tier through the public API and optionally throws `CT_SENTINEL_CONSTRUCTOR_FAILURE`. An independently packaged observer records the actual NeoForge error row after the frame reaches the display, without relying on fixture events. The required distributed stage captures a nonblank native Windows GPU framebuffer while the client is alive, and validates the renderer and frame digest. X11/Xvfb capture is available only for local diagnostics and historical Linux pipelines; logs alone cannot satisfy either assertion.
 
 All runs use a disposable NeoForge 21.1.228 installation, published Create 6.0.10, and distinct game directories:
 
@@ -359,6 +359,9 @@ store.
 | Forge artifact validation | Final production JAR, `forge-1.20.1/build/createMcpToSrg/output.tsrg`, and verifier/stripped-control results in the build log |
 | Graphical acceptance | `build/client-acceptance/summary.json`, each case's `result.json`, process/latest logs, crash reports, `observations/*.txt` and `screen.png` |
 | Production Forge acceptance | `build/forge-production-acceptance/summary.json`, each case's result/process/latest logs, observations and candidate `screen.png`; reobfuscated probe in `forge-1.20.1/build/forge-acceptance/ct-forge-production-observer.jar` |
+| Native GPU qualification and framebuffer identity | `build/client-acceptance/<case>/observations/gpu-qualification.json`, `build/forge-production-acceptance/<case>/observations/gpu-qualification.json`; rendered cases retain `observations/hardware-frame.json` and `screen.png`. Both summaries must declare `windows-gpu` for extended acceptance. |
+| Persisted-world shards | `build/world-shards/<shard>/result.json`, `build/world-shards/<shard>/<case>/.ct-acceptance`, `build/world-shards/<shard>/<case>/evidence/<phase>.json`, `<phase>.log` and `<phase>.startup.js`; exact SHA, unique nonce, observed save order, transaction and all required phases. |
+| Dedicated handshake | `build/handshake/<target>/result.json`, `build/handshake/<target>/<case>/.ct-acceptance`, `result.properties`, `kubejs/startup_scripts/ct_acceptance.js` and `evidence/*.log`; require matching/reconnect and exact mismatch witnesses for both loaders. |
 | Canonical-main bundle, after activation | `release-output/create-tiers-forge-1.20.1-<version>.jar`, `release-output/create-tiers-neoforge-1.21.1-<version>.jar`, `release-output/SHA256SUMS` and `release-output/provenance.json` |
 | Protected immutable readback | Broker success for the same job/build and its `ci-build.json` repository, source SHA, job/build identity and file hashes |
 
@@ -541,6 +544,14 @@ python3 tools/world_acceptance.py --target neoforge-1.21.1 --output build/world-
 There are 28 cases per loader: three-stage authorization migration, physical
 network unload/restart, clean journal checkpoint/restart, frozen registry
 benchmark, and six paid-operation crash boundaries under four save orderings.
+The `staging-all` and `escrow-publication-all` cases include a third boot per
+loader. Preserve the first hard-stop world, acknowledge its original
+transaction on the second boot, then reopen the stale chunks and SavedData
+with the durable acknowledgement journal. Require the original paid flight or
+pending refund to exist before acknowledgement, verify the tombstone on the
+third boot, and assert no inventory, placement or refund-entity mutation.
+The clean recovery case exercises the real escrow list/inspect/acknowledge
+commands, wrong fingerprint and permission rejection, and sibling isolation.
 To reproduce a single crash case, append
 `--family crash --boundary extraction --save all`; to reproduce the network
 case, use `--family network`. Other boundary and save-order names are shown by
@@ -552,7 +563,8 @@ and the same exact checkout, using zero-based shard indexes:
 python3 tools/world_acceptance.py --target forge-1.20.1 --output build/world-forge-0 --shard-index 0 --shard-count 4 --accept-eula
 ```
 Run indexes 0–3 for each loader, or choose the shard count from available worker
-capacity. Crash/restart pairs never cross shards. Each shard uses a separate
+capacity. All phases of a crash/restart case (including a third acknowledgement
+replay boot where required) stay in the same shard. Each shard uses a separate
 checkout/build directory; Gradle task outputs must not be mutated concurrently
 by different shards. Preserve each shard's result.json and each case's
 .ct-acceptance nonce and evidence directory (logs, phase JSON and startup
@@ -573,7 +585,8 @@ directory, including logs, hashes and startup profile. A hung native shutdown
 is a failed case, even if its in-world assertions already emitted a pass marker.
 
 For dedicated matching/reconnecting and mismatched-registry clients, execute
-the independent handshake runner on a graphical worker (Linux example):
+the independent handshake runner on a Linux worker using local Xvfb for
+non-graphical protocol assertions:
 
 ```sh
 python3 tools/handshake_acceptance.py --target forge-1.20.1 --output build/handshake-forge --xvfb --accept-eula
@@ -600,11 +613,15 @@ Report the precise tested loader/Create build and profile hash.
 
 ## Sharded CI and native Windows graphics
 
-This is the shared CI-only contract incorporated into 0.3.2. The central orchestration is shared by the owner
-PR and canonical main pipelines. After the existing 0.3.1 release is published,
-adopt the reviewed central companion first, then this CI-only main change,
-then merge main into the 0.3.2 branch. Do not change the release branch or
-merge either companion during the 0.3.1 publication.
+The shared CI-only contract from [NsTut-CICD #1510](https://github.com/UpperMoon0/NsTut-CICD/pull/1510)
+and [Create-Tiers #33](https://github.com/UpperMoon0/Create-Tiers/pull/33) is
+already merged and integrated into [0.3.2 #32](https://github.com/UpperMoon0/Create-Tiers/pull/32).
+Central control revision `9fa31f08b48a5ba1c66c18ba02a9ddbcc0018257` was deployed;
+that source activation is not a successful native acceptance receipt. Qualify
+each exact candidate with the admitted reviewed control revision and numbered
+Jenkins result. A newer central evidence contract must be deployed before
+running a candidate whose required phase roster it changes. The CI-only merge
+did not publish a new mod release.
 
 - Linux: exact source/matrix setup, two independent loader JVM/build/native
   GameTest lanes, shared runtime preparation and capacity-based world shards
@@ -625,11 +642,10 @@ merge either companion during the 0.3.1 publication.
   first required failure aborts siblings and prevents dependent work and
   release packaging. Preparation executors are released before fan-out.
 
-The reusable world/handshake harness is backported without the product-specific
-0.3.2 fixtures; the baseline still requires its complete existing native
-coverage. The expanded fixtures remain in #32 and are enabled only by the
-reviewed extended-version roster. This does not implement cross-commit
-PR/main task reuse or artifact promotion (KAN-576).
+The 0.3.1 baseline retains its complete historical acceptance; extended
+0.3.2+ candidates require the world, handshake, visual, escrow command and
+acknowledgement replay witnesses. This does not implement cross-commit PR/main
+task reuse or artifact promotion (KAN-576).
 
 
 The native GameTest startup fixture includes a specialized attached-only tier,

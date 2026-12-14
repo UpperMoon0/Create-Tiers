@@ -20,6 +20,8 @@
 - Preserve authorized attached item identity in state-level and contraption loot, honor authored powered-shaft loot, and normalize powered shafts during capture (#20–23).
 - Bound schematic inventory discovery, allocation, compensation and fuel lookups; add durable payment intent, unclean-shutdown quarantine and audited operator acknowledgement (#24–26).
 - Use a compact signed RPM editor for tier-upgraded creative motors as well as controllers (#27).
+- Protect journal frame headers independently from payloads; preserve the original journal on corrupt or untrusted legacy data. Release completed payment evidence and futures while retaining replay identities and pending escrow (#25–26).
+- Show copyable escrow entry/parent UUIDs and quarantine state, document fingerprint-based operator recovery, and test acknowledged stale flight/refund replay after a real restart (#19, #26).
 
 ### Compatibility notes
 

@@ -38,8 +38,8 @@ class TierSchematicIdentityTest {
 
         TierSchematicEscrow one = TierSchematicEscrow.load(raw);
         TierSchematicEscrow two = TierSchematicEscrow.load(raw);
-        assertTrue(one.initialize("minecraft:overworld"));
-        assertTrue(two.initialize("minecraft:overworld"));
+        assertTrue(one.initialize("minecraft:overworld", (parent, entryId) -> {}));
+        assertTrue(two.initialize("minecraft:overworld", (parent, entryId) -> {}));
         CompoundTag saved = one.save(new CompoundTag());
         assertEquals(saved, two.save(new CompoundTag()));
         assertTrue(saved.getList("Pending", Tag.TAG_COMPOUND).isEmpty());
@@ -52,10 +52,10 @@ class TierSchematicIdentityTest {
         assertEquals(4, retained.getInt("Count"));
         assertTrue(retained.hasUUID("CreateTiersReceipt"));
         TierSchematicEscrow reload = TierSchematicEscrow.load(saved);
-        reload.initialize("minecraft:overworld");
+        reload.initialize("minecraft:overworld", (parent, entryId) -> {});
         assertEquals(saved, reload.save(new CompoundTag()));
         TierSchematicEscrow anotherDimension = TierSchematicEscrow.load(raw);
-        anotherDimension.initialize("minecraft:the_nether");
+        anotherDimension.initialize("minecraft:the_nether", (parent, entryId) -> {});
         assertNotEquals(saved, anotherDimension.save(new CompoundTag()));
     }
 
@@ -72,7 +72,7 @@ class TierSchematicIdentityTest {
         entries.add(entry.copy());
         raw.put("Pending", entries);
         TierSchematicEscrow escrow = TierSchematicEscrow.load(raw);
-        escrow.initialize("minecraft:overworld");
+        escrow.initialize("minecraft:overworld", (parent, entryId) -> {});
         ListTag pending = escrow.save(new CompoundTag()).getList("Pending", Tag.TAG_COMPOUND);
         assertEquals(2, pending.size());
         assertEquals(parent, pending.getCompound(0).getUUID("CreateTiersTransaction"));

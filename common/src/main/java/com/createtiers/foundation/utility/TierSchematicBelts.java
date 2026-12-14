@@ -258,7 +258,7 @@ public final class TierSchematicBelts {
         ListTag segments = data.getList(PAYLOAD, Tag.TAG_COMPOUND);
         for (int i = 0; i < segments.size(); i++)
             if (segments.getCompound(i).getBoolean("Written")) data.putBoolean(ROLLBACK, true);
-        TierSchematicEscrowData.get(level).holdFlight(owner, data);
+        TierSchematicEscrowData.get(level).holdFlight(level, owner, data);
         TierSchematicJournal.get(level).boundary("escrow-publication", TierSchematicEscrow.transaction(data));
     }
 
