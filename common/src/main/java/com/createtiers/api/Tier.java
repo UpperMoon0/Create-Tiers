@@ -6,8 +6,8 @@ import java.util.Objects;
  * Represents a tier for Create kinetic blocks.
  * Tiers are registered during startup via KubeJS or another mod integration.
  *
- * <p>Tier progression is derived from kinetic capability. There is no separate
- * numeric level: higher-capability tiers have non-decreasing Max RPM and Max SU.</p>
+ * <p>Ordinary tier progression is derived from kinetic capability. Specialized tiers
+ * opt out of that progression constraint; RPM and SU remain independent limits.</p>
  */
 public class Tier implements Comparable<Tier> {
 
@@ -17,6 +17,7 @@ public class Tier implements Comparable<Tier> {
     private final int shaftColor;
     private final int cogwheelColor;
     private final String displayName;
+    private final boolean specialized;
 
     /**
      * Creates a new Tier.
@@ -29,12 +30,18 @@ public class Tier implements Comparable<Tier> {
      * @param displayName Optional display name for the tier
      */
     public Tier(String name, int maxRPM, int maxSU, int shaftColor, int cogwheelColor, String displayName) {
+        this(name, maxRPM, maxSU, shaftColor, cogwheelColor, displayName, false);
+    }
+
+    public Tier(String name, int maxRPM, int maxSU, int shaftColor, int cogwheelColor,
+            String displayName, boolean specialized) {
         this.name = name;
         this.maxRPM = maxRPM;
         this.maxSU = maxSU;
         this.shaftColor = shaftColor;
         this.cogwheelColor = cogwheelColor;
         this.displayName = displayName != null ? displayName : name;
+        this.specialized = specialized;
     }
 
     public Tier(String name, int maxRPM, int maxSU) {
@@ -47,6 +54,15 @@ public class Tier implements Comparable<Tier> {
     public int getShaftColor() { return shaftColor; }
     public int getCogwheelColor() { return cogwheelColor; }
     public String getDisplayName() { return displayName; }
+
+    /** Opts out of the ordinary monotonic progression validation, not runtime limits. */
+    public boolean isSpecialized() { return specialized; }
+
+    /** True only when neither independent limit would be reduced. Not recipe authorization. */
+    public boolean dominatesOrEquals(Tier other) {
+        Objects.requireNonNull(other, "tier");
+        return maxRPM >= other.maxRPM && maxSU >= other.maxSU;
+    }
 
     /** Primary visual color retained for API compatibility. */
     public int getColor() { return cogwheelColor; }
@@ -73,9 +89,8 @@ public class Tier implements Comparable<Tier> {
     }
 
     /**
-     * Natural order is capability-derived. Registered tiers are guaranteed not to
-     * cross (higher RPM with lower SU), so RPM then SU is a valid progression order.
-     * Name is only a deterministic tie-breaker for equal-capability tiers.
+     * Deterministic presentation order, not an upgrade permission or dominance test.
+     * Specialized tiers may cross in capability. Name breaks equal-limit ties.
      */
     @Override
     public int compareTo(Tier other) {
@@ -118,6 +133,7 @@ public class Tier implements Comparable<Tier> {
         private int shaftColor = 0xFFFFFF;
         private int cogwheelColor = 0xFFFFFF;
         private String displayName = null;
+        private boolean specialized = false;
 
         public Builder name(String name) {
             this.name = name;
@@ -155,8 +171,13 @@ public class Tier implements Comparable<Tier> {
             return this;
         }
 
+        public Builder specialized(boolean specialized) {
+            this.specialized = specialized;
+            return this;
+        }
+
         public Tier build() {
-            return new Tier(name, maxRPM, maxSU, shaftColor, cogwheelColor, displayName);
+            return new Tier(name, maxRPM, maxSU, shaftColor, cogwheelColor, displayName, specialized);
         }
     }
 }

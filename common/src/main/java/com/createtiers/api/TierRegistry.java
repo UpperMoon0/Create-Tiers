@@ -109,9 +109,8 @@ public class TierRegistry {
     }
 
     /**
-     * Tier order must be derivable from capability alone. If one tier has more RPM
-     * but less SU than another, neither is objectively the higher tier, so reject the
-     * configuration instead of inventing an unrelated ordinal.
+     * Ordinary progression must remain monotonic. Explicitly specialized tiers may
+     * cross ordinary or other specialized tiers; they do not redefine the ordinary chain.
      */
     private static void validateCapabilityOrder(Map<ResourceLocation, Tier> pending) {
         Map<ResourceLocation, Tier> combined = new LinkedHashMap<>(TIERS);
@@ -124,6 +123,7 @@ public class TierRegistry {
         Map.Entry<ResourceLocation, Tier> highestSUEntry = null;
         for (Map.Entry<ResourceLocation, Tier> entry : ordered) {
             Tier tier = entry.getValue();
+            if (tier.isSpecialized()) continue;
             if (tier.getMaxSU() < highestSU) {
                 Tier conflicting = highestSUEntry.getValue();
                 throw new IllegalArgumentException(
@@ -227,7 +227,7 @@ public class TierRegistry {
     }
 
     /**
-     * Registered tiers in derived capability order: Max RPM, then Max SU, then id.
+     * Registered tiers in deterministic presentation order: Max RPM, then Max SU, then id.
      */
     public static Collection<Tier> getAllTiers() {
         List<Map.Entry<ResourceLocation, Tier>> entries = new ArrayList<>(TIERS.entrySet());

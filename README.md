@@ -92,7 +92,16 @@ CreateTiers.registerTiers([
 ])
 ```
 
-Tier progression is capability-derived; there is no numeric level. Tiers are ordered by `maxRPM`, then `maxSU`. Higher RPM may not come with a lower Max SU than another registered tier, because that would make the progression incomparable. Equal-capability tiers are allowed.
+Ordinary tier progression remains capability-derived; there is no numeric level. Ordinary tiers must have non-decreasing Max SU as Max RPM increases. Equal-capability tiers are allowed. For independent RPM/SU specializations, opt in per tier using `specialized: true` in the batch API (or `Tier.builder().specialized(true)` in Java). A specialized tier may have more speed but less stress capacity than another tier, without relaxing the validation of ordinary tiers. All tiers retain their explicit runtime limits, deterministic display order (RPM, SU, ID), and separately registered recipe authorizations.
+
+```js
+CreateTiers.registerTiers([
+  { name: 'torque', maxRPM: 256, maxSU: 8192, specialized: true },
+  { name: 'speed', maxRPM: 1024, maxSU: 1024, specialized: true }
+])
+```
+
+Neither specialization is automatically an upgrade of the other. Pack authors control recipes independently; an explicit capability dominance check is available in Java via `Tier.dominatesOrEquals(other)`. This opt-in does not rename existing registry entries or alter saved tier identity.
 
 Tier IDs and generated names must be unique. Generated names must be valid lowercase Minecraft resource paths. `maxRPM` and `maxSU` must be positive whole 32-bit integers. Colors must be 24-bit RGB values from `0x000000` through `0xFFFFFF`. Batch numeric parsing rejects fractional and overflowing values instead of truncating them. In `registerTiers`, a supplied `displayName` must be a non-empty string; custom namespaces must also be valid Minecraft namespaces.
 
@@ -112,7 +121,7 @@ Batch declarations reject unknown keys before committing any entries. Check the 
 | `registerCustomTier(namespace, name, maxRPM, maxSU)` | Register a custom namespaced tier ID. Generated component names still use `name`. |
 | `registerCustomTierStyled(namespace, name, maxRPM, maxSU, color, displayName)` | Custom-ID styled form with one shared color. |
 | `registerCustomTierStyled(namespace, name, maxRPM, maxSU, shaftColor, cogwheelColor, displayName)` | Custom-ID styled form with separate colors. |
-| `registerTiers([{ name, maxRPM, maxSU, shaftColor?, cogwheelColor?, displayName? }, ...])` | Atomic batch tier registration. `shaftColor` defaults to white; `cogwheelColor` defaults to the shaft color; `displayName` defaults to `name`. |
+| `registerTiers([{ name, maxRPM, maxSU, shaftColor?, cogwheelColor?, displayName?, specialized? }, ...])` | Atomic batch tier registration. `shaftColor` defaults to white; `cogwheelColor` defaults to the shaft color; `displayName` defaults to `name`; `specialized` defaults to false. |
 | `registerTierUpgrade(item, tier)` | Authorize one item+tier pair and enable the default fallback recipe. The tier must already exist. |
 | `registerTierUpgrade(item, tier, defaultRecipe)` | Same, with explicit fallback-recipe control. |
 | `registerTierUpgrades([{ item, tier, defaultRecipe? }, ...])` | Atomic batch authorization; `defaultRecipe` defaults to `true`. All referenced tiers must already exist. |

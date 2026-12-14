@@ -73,6 +73,19 @@ class CreateTiersBindingTest {
     }
 
     @Test
+    void optInSpecializationAllowsIndependentCapabilities() {
+        CreateTiersBinding.registerTiers(List.of(
+                Map.of("name", "torque", "maxRPM", 256, "maxSU", 8192, "specialized", true),
+                Map.of("name", "speed", "maxRPM", 1024, "maxSU", 1024, "specialized", true)));
+        assertTrue(CreateTiersBinding.getTier("torque").isSpecialized());
+        assertFalse(CreateTiersBinding.getTier("torque").dominatesOrEquals(CreateTiersBinding.getTier("speed")));
+        var failure = assertThrows(IllegalArgumentException.class, () -> CreateTiersBinding.registerTiers(List.of(
+                Map.of("name", "invalid", "maxRPM", 256, "maxSU", 1024, "specialized", "yes"))));
+        assertTrue(failure.getMessage().contains("specialized"));
+        assertEquals(2, TierRegistry.size());
+    }
+
+    @Test
     void crossedCapabilitiesInsideBatchAreRejectedAtomically() {
         List<Map<String, Object>> tiers = List.of(
                 Map.of("name", "torque", "maxRPM", 256, "maxSU", 8192),

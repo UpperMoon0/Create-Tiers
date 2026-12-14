@@ -180,6 +180,23 @@ class TierRegistryTest {
     }
 
     @Test
+    void specializedTiersCanCrossWithoutWeakeningOrdinaryProgression() {
+        var torque = Tier.builder().name("torque").maxRPM(256).maxSU(8192).specialized(true).build();
+        var speed = Tier.builder().name("speed").maxRPM(1024).maxSU(1024).specialized(true).build();
+        var normal = new Tier("normal", 512, 4096);
+        TierRegistry.registerAll(Map.of(id("pack", "torque"), torque,
+                id("pack", "speed"), speed, id("pack", "normal"), normal));
+        assertFalse(torque.dominatesOrEquals(speed));
+        assertFalse(speed.dominatesOrEquals(torque));
+        assertTrue(new Tier("best", 2048, 8192).dominatesOrEquals(torque));
+        assertTrue(normal.dominatesOrEquals(normal));
+        assertEquals(List.of(torque, normal, speed), List.copyOf(TierRegistry.getAllTiers()));
+        assertThrows(IllegalArgumentException.class, () -> TierRegistry.register(id("pack", "bad"),
+                new Tier("bad", 1024, 2048)));
+        assertEquals(3, TierRegistry.size());
+    }
+
+    @Test
     void equalCapabilityTiersRemainValidAndDeterministic() {
         Tier beta = new Tier("beta", 512, 4096);
         Tier alpha = new Tier("alpha", 512, 4096);

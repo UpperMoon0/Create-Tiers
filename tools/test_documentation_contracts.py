@@ -88,7 +88,7 @@ class PackAuthorDocumentationContracts(unittest.TestCase):
             "registerCustomTier(namespace, name, maxRPM, maxSU)",
             "registerCustomTierStyled(namespace, name, maxRPM, maxSU, color, displayName)",
             "registerCustomTierStyled(namespace, name, maxRPM, maxSU, shaftColor, cogwheelColor, displayName)",
-            "registerTiers([{ name, maxRPM, maxSU, shaftColor?, cogwheelColor?, displayName? }, ...])",
+            "registerTiers([{ name, maxRPM, maxSU, shaftColor?, cogwheelColor?, displayName?, specialized? }, ...])",
             "registerTierUpgrade(item, tier)",
             "registerTierUpgrade(item, tier, defaultRecipe)",
             "registerTierUpgrades([{ item, tier, defaultRecipe? }, ...])",
