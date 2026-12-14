@@ -6,6 +6,7 @@ import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
 import java.util.Map;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.FullChunkStatus;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.block.entity.BlockEntity;
 
@@ -32,15 +33,15 @@ public final class TierNetworkLookup {
     public static BlockEntity trackedEntity(ServerLevel level, KineticBlockEntity member) {
         if (member.isRemoved() || member.getLevel() != level) return null;
         LevelChunk chunk = loadedChunk(level, member.getBlockPos());
-        return chunk == null || !chunk.isLoaded()
-                ? member : chunk.getBlockEntity(member.getBlockPos(), LevelChunk.EntityCreationType.CHECK);
+        return chunk == null || !chunk.getFullStatus().isOrAfter(FullChunkStatus.FULL)
+                ? member : chunk.getBlockEntities().get(member.getBlockPos());
     }
 
     /** Only persistence metadata changed, not a comparator-visible value. */
     public static void markSnapshotDirty(KineticBlockEntity member) {
         if (member.isRemoved() || !(member.getLevel() instanceof ServerLevel level)) return;
         LevelChunk chunk = loadedChunk(level, member.getBlockPos());
-        if (chunk != null && chunk.isLoaded()) chunk.setUnsaved(true);
+        if (chunk != null && chunk.getFullStatus().isOrAfter(FullChunkStatus.FULL)) chunk.setUnsaved(true);
     }
 
     public static void retireIfEmpty(KineticBlockEntity be, KineticNetwork network) {
