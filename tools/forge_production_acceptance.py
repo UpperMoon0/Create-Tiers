@@ -128,7 +128,7 @@ def install_client(installation: Path, java: str, timeout: int) -> str:
                                    java_major=17, java_component="java-runtime-gamma")
 
 def run_case(case: str, root: Path, installation: Path, installed_version: str,
-             jars: dict[str, Path], observer: Path, java: str, head: str, timeout: int) -> dict:
+             jars: dict[str, Path], observer: Path, java: str, head: str, timeout: int, *, gpu: dict | None = None) -> dict:
     from minecraft_launcher_lib import command, utils
 
     directory = root / case
@@ -146,6 +146,13 @@ def run_case(case: str, root: Path, installation: Path, installed_version: str,
         "enableVsync:false\npauseOnLostFocus:false\ntutorialStep:none\nonboardAccessibility:false\n",
         encoding="utf-8",
     )
+    env = os.environ.copy()
+    env.update({"LIBGL_ALWAYS_SOFTWARE": "1", "ALSOFT_DRIVERS": "null"})
+    hardware_args, process_flags, nonce = ["-Xmx3G"], {"start_new_session": True}, None
+    if gpu is not None:
+        from graphics_platform import launch_options, raw_frame, GPU
+        hardware_args, env, process_flags, nonce = launch_options(gpu)
+        write_json(observations / "gpu-qualification.json", gpu)
     options = utils.generate_test_options()
     options.update({
         "username": "CTForgeAcceptance", "uuid": USER_ID, "token": "",
@@ -153,17 +160,18 @@ def run_case(case: str, root: Path, installation: Path, installed_version: str,
         "customResolution": True, "resolutionWidth": "1280", "resolutionHeight": "720",
         "disableMultiplayer": True, "disableChat": True,
         "jvmArguments": [
-            "-Xmx3G", "-Dct.forgeAcceptance.head=" + head,
+            "-Dct.forgeAcceptance.head=" + head,
             "-Dct.forgeAcceptance.resultDir=" + str(observations),
+            *hardware_args,
         ],
     })
     launch = command.get_minecraft_command(installed_version, installation, options)
-    env = os.environ.copy()
-    env.update({"LIBGL_ALWAYS_SOFTWARE": "1", "ALSOFT_DRIVERS": "null"})
     result = {
         "case": case, "head": head, "minecraft": MC, "forge": FORGE, "create": CREATE_VERSION,
         "installed_version": installed_version, "jars": identities, "passed": False,
     }
+    if gpu is not None:
+        result.update({"graphics_transport": GPU, "gpu": gpu, "graphics_nonce": nonce})
     write_json(directory / "result.json", result)
     screen = None
     capture_error = None
@@ -171,12 +179,13 @@ def run_case(case: str, root: Path, installation: Path, installed_version: str,
     start = time.monotonic()
     with (directory / "process.log").open("wb") as output:
         proc = subprocess.Popen(launch, cwd=directory, env=env, stdout=output,
-                                stderr=subprocess.STDOUT, start_new_session=True)
+                                stderr=subprocess.STDOUT, **process_flags)
         try:
             while proc.poll() is None and not (observations / "observer-failure.txt").exists():
                 if (observations / "survival-drop.json").exists():
                     try:
-                        screen = screenshot(proc, directory / "screen.png")
+                        screen = (raw_frame(directory / "screen.png", nonce=nonce, pid=proc.pid) if gpu is not None
+                                  else screenshot(proc, directory / "screen.png"))
                     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as failure:
                         capture_error = str(failure)
                     break
@@ -276,6 +285,7 @@ def main() -> int:
     mode.add_argument("--prepare-only", action="store_true")
     mode.add_argument("--case", choices=choices)
     parser.add_argument("--prepared-installation", action="store_true")
+    parser.add_argument("--hardware", action="store_true", help="Require native Windows GPU and actual render-target evidence")
     parser.add_argument("--verify-only", action="store_true")
     args = parser.parse_args()
     if not re.fullmatch(r"[0-9a-f]{40}", args.head):
@@ -290,8 +300,15 @@ def main() -> int:
     root.mkdir(parents=True, exist_ok=False)
     summary = {"head": args.head, "passed": False, "cases": []}
     try:
-        if sys.platform != "linux" or not os.environ.get("DISPLAY"):
-            raise ValueError("Run on a dedicated Linux Xvfb display")
+        gpu = None
+        if args.hardware:
+            from graphics_platform import qualify
+            gpu = qualify(True)
+            summary["graphics_transport"] = "windows-gpu"
+        elif sys.platform != "linux" or not os.environ.get("DISPLAY"):
+            raise ValueError("Run on a dedicated Linux Xvfb display or require native Windows GPU")
+        else:
+            summary["graphics_transport"] = "linux-xvfb"
         if args.timeout <= 0 or args.install_timeout <= 0:
             raise ValueError("Timeouts must be positive")
         head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
@@ -310,7 +327,8 @@ def main() -> int:
         observer = args.observer.resolve(strict=True)
         summary["java_version"] = subprocess.run(
             [java, "-version"], capture_output=True, text=True, check=True, timeout=10).stderr
-        from graphics_installation import seal, restore
+        if args.prepare_only or args.prepared_installation:
+            from graphics_installation import seal, restore
         inputs = {"candidate": candidate, "observer": observer}
         cache = installation / "acceptance-inputs"
         if args.prepared_installation:
@@ -333,12 +351,14 @@ def main() -> int:
         chosen = [case for case in CASES if args.case is None or case == args.case]
         for case in chosen:
             try:
-                result = run_case(case, root, installation, version, jars, observer, java, head, args.timeout)
+                result = run_case(case, root, installation, version, jars, observer, java, head, args.timeout, gpu=gpu)
             except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as failure:
                 result = {"case": case, "passed": False, "status": "harness-failure", "error": str(failure)}
             summary["cases"].append(result)
             write_json(root / "summary.json", summary)
-        summary["passed"] = all(row["passed"] for row in summary["cases"])
+            if not result["passed"]:
+                break
+        summary["passed"] = all(row["passed"] for row in summary["cases"]) and len(summary["cases"]) == len(chosen)
         write_json(root / "summary.json", summary)
         if summary["passed"] and args.case is None:
             validate_evidence(root, head, candidate)

@@ -170,6 +170,10 @@ def stop_client(proc: subprocess.Popen, observations: Path, graceful: bool) -> N
             return
         except subprocess.TimeoutExpired:
             pass
+    if sys.platform == "win32":
+        from graphics_platform import terminate
+        terminate(proc)
+        return
     try:
         os.killpg(proc.pid, signal.SIGTERM)
     except ProcessLookupError:
@@ -183,7 +187,7 @@ def stop_client(proc: subprocess.Popen, observations: Path, graceful: bool) -> N
 
 def run_case(case: Case, root: Path, install: Path, version: str,
              jars: dict[str, Path], fixture: Path, observer: Path, java: str,
-             head: str, timeout: int) -> dict:
+             head: str, timeout: int, *, gpu: dict | None = None) -> dict:
     from minecraft_launcher_lib import command, utils
 
     directory = root / case.name
@@ -213,6 +217,14 @@ def run_case(case: Case, root: Path, install: Path, version: str,
     write_json(directory / "result.json", result)
     # Library-documented local test account only; no real credentials, no public
     # multiplayer connection, and each case has its own isolated game directory.
+    env = os.environ.copy()
+    env.update({"LIBGL_ALWAYS_SOFTWARE": "1", "ALSOFT_DRIVERS": "null"})
+    hardware_args, process_flags, nonce = ["-Xmx3G"], {"start_new_session": True}, None
+    if gpu is not None:
+        from graphics_platform import launch_options, raw_frame, GPU
+        hardware_args, env, process_flags, nonce = launch_options(gpu)
+        write_json(observations / "gpu-qualification.json", gpu)
+        result.update({"graphics_transport": GPU, "gpu": gpu, "graphics_nonce": nonce})
     options = utils.generate_test_options()
     options.update({
         "username": "CTAcceptance", "uuid": "00000000-0000-4000-8000-000000000042",
@@ -220,15 +232,14 @@ def run_case(case: Case, root: Path, install: Path, version: str,
         "customResolution": True, "resolutionWidth": "1280", "resolutionHeight": "720",
         "disableMultiplayer": True, "disableChat": True,
         "jvmArguments": [
-            "-Xmx3G", "-Dct.acceptance.resultDir=" + str(observations),
+            "-Dct.acceptance.resultDir=" + str(observations),
             "-Dct.acceptance.mode=" + ("failure" if case.fail_constructor else "healthy"),
             "-Dct.acceptance.failConstructor=" + str(case.fail_constructor).lower(),
             "-Dct.acceptance.seedTier=" + str(case.tier_jar is not None).lower(),
+            *hardware_args,
         ],
     })
     launch = command.get_minecraft_command(version, install, options)
-    env = os.environ.copy()
-    env.update({"LIBGL_ALWAYS_SOFTWARE": "1", "ALSOFT_DRIVERS": "null"})
     marker = observations / ("rendered-error.txt" if case.fail_constructor else "healthy-rendered.txt")
     observer_failure = observations / "observer-failure.txt"
     screen = None
@@ -237,14 +248,15 @@ def run_case(case: Case, root: Path, install: Path, version: str,
     start = time.monotonic()
     with (directory / "process.log").open("wb") as output:
         proc = subprocess.Popen(launch, cwd=directory, env=env, stdout=output,
-                                stderr=subprocess.STDOUT, start_new_session=True)
+                                stderr=subprocess.STDOUT, **process_flags)
         try:
             while proc.poll() is None and not observer_failure.exists():
                 if marker.exists():
                     # The marker is emitted after the real frame has been blitted.
                     # Capture while the window is still visible and the process alive.
                     try:
-                        screen = screenshot(proc, directory / "screen.png")
+                        screen = (raw_frame(directory / "screen.png", nonce=nonce, pid=proc.pid) if gpu is not None
+                                  else screenshot(proc, directory / "screen.png"))
                     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
                         capture_error = str(exc)
                     break
@@ -277,7 +289,7 @@ def run_case(case: Case, root: Path, install: Path, version: str,
 
 def install_with_local_java(installation: Path, java: str, timeout: int, *,
                             loader_id: str, minecraft: str, loader_version: str,
-                            java_major: int, java_component: str) -> str:
+                            java_major: int, java_component: str, _worker: bool = False) -> str:
     """Install the real game/loader, using the same verified JDK for install and launch.
 
     minecraft-launcher-lib 8.0 passes its java argument to loader processors
@@ -286,6 +298,10 @@ def install_with_local_java(installation: Path, java: str, timeout: int, *,
     the compatibility adapter to the pinned dependency, exact component and
     disposable installation; leave all other downloads and failures untouched.
     """
+    if sys.platform == "win32" and not _worker:
+        from graphics_platform import install_in_child
+        return install_in_child(installation, java, timeout, loader_id=loader_id, minecraft=minecraft,
+                                loader_version=loader_version, java_major=java_major, java_component=java_component)
     from importlib.metadata import version
     from unittest.mock import patch
     from minecraft_launcher_lib import install as launcher_install, runtime
@@ -318,16 +334,19 @@ def install_with_local_java(installation: Path, java: str, timeout: int, *,
     def expire(_signum, _frame):
         raise TimeoutError(f"{loader_id} client installation exceeded its deadline")
 
-    previous = signal.signal(signal.SIGALRM, expire)
-    signal.setitimer(signal.ITIMER_REAL, timeout)
+    previous = None
+    if sys.platform != "win32":
+        previous = signal.signal(signal.SIGALRM, expire)
+        signal.setitimer(signal.ITIMER_REAL, timeout)
     try:
         with patch.object(launcher_install, "install_jvm_runtime", use_local_runtime):
             return get_mod_loader(loader_id).install(
                 minecraft, installation, loader_version=loader_version, java=executable,
                 callback={"setStatus": lambda status: print(status, flush=True)})
     finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
-        signal.signal(signal.SIGALRM, previous)
+        if previous is not None:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+            signal.signal(signal.SIGALRM, previous)
 
 
 def install_client(installation: Path, java: str, timeout: int) -> str:
@@ -351,19 +370,27 @@ def main() -> int:
     mode.add_argument("--prepare-only", action="store_true")
     mode.add_argument("--case", choices=choices)
     parser.add_argument("--prepared-installation", action="store_true")
+    parser.add_argument("--hardware", action="store_true", help="Require native Windows GPU and actual render-target evidence")
     args = parser.parse_args()
     root = args.evidence.resolve()
     root.mkdir(parents=True, exist_ok=False)
     summary = {"head": args.head, "passed": False, "cases": []}
     try:
-        if sys.platform != "linux" or not os.environ.get("DISPLAY"):
-            raise ValueError("Run on a dedicated Linux Xvfb display")
+        gpu = None
+        if args.hardware:
+            from graphics_platform import qualify
+            gpu = qualify(True)
+            summary["graphics_transport"] = "windows-gpu"
+        elif sys.platform != "linux" or not os.environ.get("DISPLAY"):
+            raise ValueError("Run on a dedicated Linux Xvfb display or require native Windows GPU")
+        else:
+            summary["graphics_transport"] = "linux-xvfb"
         if args.timeout <= 0 or args.install_timeout <= 0:
             raise ValueError("Timeouts must be positive")
         head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
         if head != args.head or not re.fullmatch(r"[0-9a-f]{40}", head):
             raise ValueError(f"Expected exact candidate head {args.head}, found {head}")
-        for tool in ("xdotool", "import", "identify", args.java):
+        for tool in ((args.java,) if args.hardware else ("xdotool", "import", "identify", args.java)):
             if not shutil.which(tool):
                 raise ValueError(f"Missing executable {tool}")
         installation = args.installation.resolve()
@@ -380,7 +407,8 @@ def main() -> int:
         java = shutil.which(args.java)
         summary["java_version"] = subprocess.run([java, "-version"], capture_output=True,
                                                   text=True, check=True, timeout=10).stderr
-        from graphics_installation import seal, restore
+        if args.prepare_only or args.prepared_installation:
+            from graphics_installation import seal, restore
         inputs = {"candidate": candidate, "fixture": fixture, "observer": observer}
         cache = installation / "acceptance-inputs"
         if args.prepared_installation:
@@ -403,12 +431,14 @@ def main() -> int:
         for case in chosen:
             try:
                 result = run_case(case, root, installation, version, jars, fixture, observer,
-                                  java, head, args.timeout)
+                                  java, head, args.timeout, gpu=gpu)
             except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
                 result = {"case": case.name, "passed": False, "status": "harness-failure", "error": str(exc)}
                 print(f"{case.name}: {exc}", file=sys.stderr)
             summary["cases"].append(result)
             write_json(root / "summary.json", summary)
+            if not result["passed"]:
+                break
         summary["passed"] = all(case["passed"] for case in summary["cases"]) and len(summary["cases"]) == len(chosen)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, ImportError) as exc:
         summary["setup_error"] = str(exc)
@@ -419,4 +449,8 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    if len(sys.argv) == 3 and sys.argv[1] == "--install-worker":
+        from graphics_platform import installer_child
+        installer_child(sys.argv[2])
+    else:
+        raise SystemExit(main())

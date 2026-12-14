@@ -2,6 +2,8 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
+import sys
+import platform
 
 MANIFEST = "ct-graphics-installation.json"
 
@@ -24,7 +26,7 @@ def inventory(root):
 def seal(root, head, target, version, inputs, java_version):
     manifest = {"schema": 1, "head": head, "target": target, "version": version,
                 "inputs": {name: digest(path) for name, path in inputs.items()},
-                "java_version": java_version, "files": inventory(root)}
+                "java_version": java_version, "platform": [sys.platform, platform.machine()], "files": inventory(root)}
     with (root / MANIFEST).open("x", encoding="utf-8") as out:
         json.dump(manifest, out, sort_keys=True)
     return manifest
@@ -34,6 +36,7 @@ def restore(root, head, target, inputs, java_version):
     data = json.loads((root / MANIFEST).read_text(encoding="utf-8"))
     if (data.get("schema") != 1 or data.get("head") != head or data.get("target") != target
             or data.get("java_version") != java_version
+            or data.get("platform") != [sys.platform, platform.machine()]
             or data.get("inputs") != {name: digest(path) for name, path in inputs.items()}
             or data.get("files") != inventory(root)):
         raise ValueError("Prepared graphical installation differs from exact producer")
@@ -49,6 +52,7 @@ def aggregate(source, destination, head, names):
     destination.mkdir(parents=True, exist_ok=False)
     summary = {"head": head, "passed": True, "cases": []}
     java_versions = set()
+    transports = set()
     for name in names:
         shard = source / name
         row = json.loads((shard / "summary.json").read_text())
@@ -58,11 +62,20 @@ def aggregate(source, destination, head, names):
                 or result.get("head") != head or result.get("passed") is not True):
             raise ValueError(f"Graphical shard {name} failed or has stale evidence")
         java_versions.add(row.get("java_version"))
+        transports.add(row.get("graphics_transport"))
+        if row.get("graphics_transport") == "windows-gpu":
+            from graphics_platform import verify_case
+            verify_case(shard / name, result)
         summary["cases"].append(result)
         shutil.copytree(shard / name, destination / name)
     if None in java_versions or len(java_versions) != 1:
         raise ValueError("Graphical shards used different Java toolchains")
     summary["java_version"] = java_versions.pop()
+    if len(transports) != 1:
+        raise ValueError("Mixed graphical execution transports")
+    transport = transports.pop()
+    if transport is not None:
+        summary["graphics_transport"] = transport
     (destination / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     return summary
 
