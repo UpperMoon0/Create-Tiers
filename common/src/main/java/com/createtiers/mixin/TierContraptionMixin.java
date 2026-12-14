@@ -30,7 +30,10 @@ import java.util.Iterator;
 @Mixin(value = Contraption.class, remap = false)
 public abstract class TierContraptionMixin {
 
-    @Inject(method = "capture", at = @At("RETURN"), cancellable = true)
+    // Normalize before Create tries to construct BRACKETED_KINETIC using a
+    // powered state. NeoForge validates the block entity/state pairing at
+    // construction time, so a RETURN hook is already too late.
+    @Inject(method = "capture", at = @At("HEAD"), cancellable = true)
     private void createtiers$normalizePoweredShaft(Level world, BlockPos pos,
             CallbackInfoReturnable<Pair<StructureBlockInfo, BlockEntity>> cir) {
         BlockState live = world.getBlockState(pos);
