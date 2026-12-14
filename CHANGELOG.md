@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- Share Create's native encased-cogwheel shaft properties to prevent connected-texture crashes during client resource reloads on both loaders.
+
 - Preserve the original mod-loading error when Create registrations are incomplete; retry dynamic models when registration becomes available (#4).
 - Restore Create's signed gearbox output directions on both loaders. Existing contraptions relying on the incorrect signs may require adjustment (#7).
 - Restore and validate the Forge production mixin reference map for both block-drop overloads (#9).
