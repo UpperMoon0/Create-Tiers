@@ -319,6 +319,10 @@ if (providers.gradleProperty('ctWorldAcceptanceDir').isPresent()) {
             server {
                 gameDirectory = acceptanceDir
                 systemProperty 'ct.worldAcceptanceDir', acceptanceDir.absolutePath
+                if (providers.gradleProperty('ctWorldAcceptanceLaunchFile').isPresent()) {
+                    systemProperty 'ct.worldAcceptanceLaunchFile', file(providers.gradleProperty('ctWorldAcceptanceLaunchFile').get()).absolutePath
+                    systemProperty 'ct.worldAcceptanceTarget', project.name
+                }
             }
             client {
                 gameDirectory = acceptanceDir
@@ -327,7 +331,4 @@ if (providers.gradleProperty('ctWorldAcceptanceDir').isPresent()) {
         }
     }
     tasks.matching { it.name in ['runServer', 'runClient'] }.configureEach { dependsOn tasks.named(fixture.classesTaskName) }
-    if (providers.gradleProperty('ctWorldAcceptanceLaunchFile').isPresent()) {
-        apply from: rootProject.file('gradle/world-acceptance-launch.gradle')
-    }
 }

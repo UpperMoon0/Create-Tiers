@@ -87,6 +87,7 @@ public final class PersistedWorldAcceptance {
                 "Acceptance directory nonce mismatch");
         phase = control.getProperty("phase");
         require(phase != null, "Missing acceptance phase");
+        PreparedWorldLaunch.capture(run);
         if (phase.startsWith("fault-")) level.noSave = true;
         System.out.println("CT_WORLD_ACCEPTANCE_STARTED:" + phase);
     }

@@ -1,0 +1,62 @@
+package com.createtiers.gametest;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.util.Set;
+
+/** Capture the actual running JVM, rather than Gradle's incomplete JavaExec command-line view. */
+final class PreparedWorldLaunch {
+    private static final Set<String> ENVIRONMENT = Set.of("MOD_CLASSES", "MCP_MAPPINGS", "FORGE_SPEC", "MODDEV_CLASSES");
+
+    private PreparedWorldLaunch() {}
+
+    static void capture(Path run) throws IOException {
+        String configured = System.getProperty("ct.worldAcceptanceLaunchFile");
+        if (configured == null) return;
+        Path export = Path.of(configured).toAbsolutePath().normalize();
+        if (!export.getParent().equals(run.getParent()) || !export.getFileName().toString().equals(".prepared-runtime.json"))
+            throw new IOException("Prepared launch export must be inside the disposable shard root");
+        // A reused launch inherits the original capture property but must not
+        // overwrite the original immutable invocation.
+        if (Files.isRegularFile(export)) return;
+        var info = ProcessHandle.current().info();
+        String executable = info.command().orElseThrow(() -> new IOException("Cannot resolve running Java executable"));
+        String[] arguments = info.arguments().orElseThrow(() -> new IOException("Cannot inspect running Java arguments"));
+        if (!Path.of(executable).isAbsolute() || arguments.length == 0)
+            throw new IOException("Incomplete running JVM invocation");
+        Path argfiles = Files.createDirectory(export.getParent().resolve(".prepared-runtime-args"));
+        JsonArray command = new JsonArray();
+        command.add(executable);
+        for (int index = 0; index < arguments.length; index++) {
+            String arg = arguments[index];
+            if (arg.startsWith("@") && arg.length() > 1) {
+                Path source = Path.of(arg.substring(1));
+                if (!source.isAbsolute()) source = run.resolve(source);
+                Path snapshot = argfiles.resolve(index + ".args");
+                Files.copy(source, snapshot);
+                arg = "@" + snapshot.toAbsolutePath();
+            }
+            command.add(arg);
+        }
+        JsonObject environment = new JsonObject();
+        for (String key : ENVIRONMENT) {
+            String value = System.getenv(key);
+            if (value != null) environment.addProperty(key, value);
+        }
+        String target = System.getProperty("ct.worldAcceptanceTarget");
+        if (!Set.of("forge-1.20.1", "neoforge-1.21.1").contains(target))
+            throw new IOException("Unknown prepared launch target");
+        JsonObject result = new JsonObject();
+        result.addProperty("schema", 1);
+        result.addProperty("target", target);
+        result.addProperty("cwd", run.toString());
+        result.add("command", command);
+        result.add("environment", environment);
+        Files.writeString(export, result.toString(), StandardOpenOption.CREATE_NEW);
+    }
+}
