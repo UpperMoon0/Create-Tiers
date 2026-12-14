@@ -268,7 +268,9 @@ def execute(args) -> int:
     cases = plan(args.boundary or list(BOUNDARIES), args.save or list(ORDERS),
                  args.family or list(FAMILIES))
     cases = shard_plan(cases, args.shard_index, args.shard_count)
-    prepared = root / ".prepared-runtime.json" if args.reuse_runtime else None
+    if args.prepare_only:
+        cases = [{"name": "prepare-runtime", "family": "prepare", "phases": ["prepare-runtime"]}]
+    prepared = root / ".prepared-runtime.json" if args.reuse_runtime or args.prepare_only else None
     report = {"schema": 1, "target": args.target, "revision": subprocess.check_output(
         ["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip(),
               "shard": {"index": args.shard_index, "count": args.shard_count},
@@ -276,6 +278,10 @@ def execute(args) -> int:
     if subprocess.check_output(["git", "status", "--porcelain"], cwd=repo, text=True).strip():
         raise ValueError("Verify an exact committed revision, not a dirty checkout")
     try:
+        if args.prepared_runtime:
+            from prepared_runtime import materialize
+            prepared = materialize(args.prepared_runtime, root / ".runtime", target=args.target,
+                                   revision=report["revision"], java=args.java)
         for spec in cases:
             case = create_case(root, spec["name"], eula=args.accept_eula)
             if spec["family"] == "clean":
@@ -379,8 +385,12 @@ def main() -> int:
     parser.add_argument("--gradle-arg", action="append", default=[])
     parser.add_argument("--accept-eula", action="store_true")
     parser.add_argument("--matrix", action="store_true", help="Print planned cases without launching")
-    parser.add_argument("--reuse-runtime", action="store_true",
+    preparation = parser.add_mutually_exclusive_group()
+    preparation.add_argument("--reuse-runtime", action="store_true",
                         help="Prepare once per shard, then reuse the exact loader Java invocation")
+    preparation.add_argument("--prepare-only", action="store_true", help="Capture one real server launch for portable runtime export")
+    preparation.add_argument("--prepared-runtime", type=Path, help="Verified portable prepared runtime directory")
+    parser.add_argument("--java", type=Path, help="Exact receiving Java toolchain when using a portable runtime")
     parser.add_argument("--shard-index", type=int, default=0)
     parser.add_argument("--shard-count", type=int, default=1)
     parser.add_argument("--merge-results", type=Path, nargs="+",
@@ -404,6 +414,8 @@ def main() -> int:
         print(json.dumps(shard_plan(plan(args.boundary or list(BOUNDARIES), args.save or list(ORDERS),
                               args.family or list(FAMILIES)), args.shard_index, args.shard_count), indent=2))
         return 0
+    if args.prepared_runtime and args.java is None:
+        parser.error("--prepared-runtime requires --java")
     if not args.accept_eula:
         parser.error("--accept-eula is required for dedicated Minecraft server tests")
     return execute(args)

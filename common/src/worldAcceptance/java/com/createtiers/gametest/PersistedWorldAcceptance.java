@@ -128,7 +128,8 @@ public final class PersistedWorldAcceptance {
         try {
             require(ticks <= (phase.equals("handshake") ? 12000 : 2400), "Timed out at step " + step + " for " + phase
                     + (cannon == null ? "" : " cannon=" + cannon.state + "/" + cannon.statusMsg));
-            if (phase.startsWith("fault-")) runFault(phase.substring(6));
+            if (phase.equals("prepare-runtime")) pass("captured exact disposable server runtime");
+            else if (phase.startsWith("fault-")) runFault(phase.substring(6));
             else if (phase.startsWith("recover-")) runRecovery();
             else if (phase.startsWith("migration-")) runMigration();
             else if (phase.startsWith("network-")) runNetwork();
@@ -354,6 +355,18 @@ public final class PersistedWorldAcceptance {
         var journal = TierSchematicJournal.get(level);
         require(!journal.isAmbiguous(transaction()) && !journal.blockedAt(level, CANNON),
                 "Clean checkpoint was treated as a crash");
+        if (step == 0) {
+            // Newly forced chunks are not immediately entity-ticking. Wait
+            // before exploding so spawned loot is observable in the real
+            // entity section rather than only pending chunk-load insertion.
+            var origin = CANNON.offset(0, 16, 16);
+            for (int x = -16; x <= 80; x += 16)
+                for (int z = -16; z <= 16; z += 16)
+                    force(origin.offset(x, 0, z), true);
+            next();
+            return;
+        }
+        if (!elapsed(40)) return;
         verifyExplosions();
         System.out.println("CT_WORLD_LOOT_PASS:attached-default-authored-empty-decay");
         pass("clean checkpoint distinguished from abrupt process exit; actual explosion and authored loot verified");
