@@ -545,7 +545,29 @@ benchmark, and six paid-operation crash boundaries under four save orderings.
 To reproduce a single crash case, append
 `--family crash --boundary extraction --save all`; to reproduce the network
 case, use `--family network`. Other boundary and save-order names are shown by
-`--help`. A phase marker alone is not sufficient: the runner requires the
+`--help`.
+
+For distributed execution, give each isolated executor a unique output directory
+and the same exact checkout, using zero-based shard indexes:
+```sh
+python3 tools/world_acceptance.py --target forge-1.20.1 --output build/world-forge-0 --shard-index 0 --shard-count 4 --accept-eula
+```
+Run indexes 0–3 for each loader, or choose the shard count from available worker
+capacity. Crash/restart pairs never cross shards. Each shard uses a separate
+checkout/build directory; Gradle task outputs must not be mutated concurrently
+by different shards. Preserve each shard's result.json and each case's
+.ct-acceptance nonce and evidence directory (logs, phase JSON and startup
+scripts); world saves themselves are not required for receipt aggregation.
+On the aggregation worker, validate the complete matrix against the exact SHA:
+```sh
+python3 tools/world_acceptance.py --merge-results build/world-*/result.json --revision "$(git rev-parse HEAD)" --output build/world-merged.json
+```
+The merge rejects missing/duplicate cases, stale revisions, invalid phase
+order, wrong crash exits, mismatched recovery transaction IDs and changed
+evidence hashes. The reviewed central contract must use its own pinned copy
+of this validator rather than trusting an application-supplied merge result.
+
+A phase marker alone is not sufficient: the runner requires the
 expected actual child exit and validates the persisted recovery phase before
 writing a passing result. Preserve each output's result.json and evidence
 directory, including logs, hashes and startup profile. A hung native shutdown

@@ -20,6 +20,7 @@ import uuid
 TARGETS = ("forge-1.20.1", "neoforge-1.21.1")
 BOUNDARIES = ("extraction", "escrow-publication", "staging", "commit", "refund-spawn", "receipt-retirement")
 ORDERS = ("none", "chunks", "data", "all")
+FAMILIES = ("migration", "network", "clean", "benchmark", "crash")
 STARTUP = """CreateTiers.registerTierStyled('gametest_native', 1024, 4096, 0x66CCFF, 0x44AAEE, 'GameTest Native')
 CreateTiers.registerTierStyled('acceptance_low', 128, 512, 0x333333, 0x555555, 'Acceptance Low')
 CreateTiers.registerTierUpgrade('create:shaft', 'acceptance_low')
@@ -145,11 +146,15 @@ def phase_run(repo: Path, case: Path, target: str, phase: str, *,
         code = wait_process(spawn(command, repo, output), timeout)
     result = validate_result(case, phase, expected, code, log)
     receipt = {**result, "exit_code": code, "seconds": round(time.monotonic()-began, 2),
-               "profile_sha256": digest(profile), "log_sha256": digest(log), "log": str(log)}
+               "profile_sha256": digest(profile), "log_sha256": digest(log), "log": f"{case.name}/evidence/{phase}.log",
+               "profile": f"{case.name}/evidence/{phase}.startup.js"}
+    (evidence / f"{phase}.startup.js").write_bytes(profile.read_bytes())
     (evidence / f"{phase}.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
     return receipt
 
 def plan(boundaries: list[str], orders: list[str], families: list[str]) -> list[dict]:
+    boundaries = list(dict.fromkeys(boundaries))
+    orders = list(dict.fromkeys(orders))
     cases = []
     if "migration" in families:
         cases.append({"name": "migration", "family": "migration", "phases": ["migration-seed", "migration-missing", "migration-restored"]})
@@ -166,6 +171,22 @@ def plan(boundaries: list[str], orders: list[str], families: list[str]) -> list[
                               "order": order, "phases": [f"fault-{boundary}", f"recover-{boundary}"]})
     return cases
 
+def full_plan() -> list[dict]:
+    return plan(list(BOUNDARIES), list(ORDERS), list(FAMILIES))
+
+def shard_plan(cases: list[dict], index: int, count: int) -> list[dict]:
+    if not 1 <= count <= len(cases) or not 0 <= index < count:
+        raise ValueError("Shard count must be between 1 and the number of cases; index is zero-based")
+    # Keep every crash/restart pair together. Longest-first balancing spreads
+    # three-phase migration and the one-phase benchmark across executors.
+    shards = [[] for _ in range(count)]
+    weights = [0] * count
+    for case in sorted(cases, key=lambda item: -len(item["phases"])):
+        dest = min(range(count), key=lambda i: (weights[i], i))
+        shards[dest].append(case)
+        weights[dest] += len(case["phases"])
+    return shards[index]
+
 def execute(args) -> int:
     repo = Path(__file__).resolve().parent.parent
     root = args.output.resolve()
@@ -173,9 +194,12 @@ def execute(args) -> int:
     commands = [args.gradle] if args.gradle else (["gradlew.bat"] if os.name == "nt" else ["bash", "./gradlew"])
     commands.extend(args.gradle_arg)
     cases = plan(args.boundary or list(BOUNDARIES), args.save or list(ORDERS),
-                 args.family or ["migration", "network", "clean", "benchmark", "crash"])
+                 args.family or list(FAMILIES))
+    cases = shard_plan(cases, args.shard_index, args.shard_count)
     report = {"schema": 1, "target": args.target, "revision": subprocess.check_output(
-        ["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip(), "cases": [], "pass": False}
+        ["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip(),
+              "shard": {"index": args.shard_index, "count": args.shard_count},
+              "cases": [], "pass": False}
     if subprocess.check_output(["git", "status", "--porcelain"], cwd=repo, text=True).strip():
         raise ValueError("Verify an exact committed revision, not a dirty checkout")
     try:
@@ -202,11 +226,77 @@ def execute(args) -> int:
     finally:
         (root / "result.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
 
+def merge_results(paths: list[Path], revision: str) -> dict:
+    """Require the full canonical matrix on both loaders, once per case.
+
+    Receipts must travel with their case directories. Never trust the shard's
+    top-level pass flag alone or allow it to redefine the required matrix.
+    """
+    if not re.fullmatch(r"[0-9a-f]{40}", revision):
+        raise ValueError("Expected a full candidate SHA")
+    expected = {spec["name"]: spec for spec in full_plan()}
+    seen = {}
+    reports = {}
+    for path in paths:
+        root = path.resolve().parent
+        report = json.loads(path.read_text(encoding="utf-8"))
+        target = report.get("target")
+        if (report.get("schema") != 1 or target not in TARGETS
+                or report.get("revision") != revision or report.get("pass") is not True):
+            raise ValueError(f"Invalid, failed or stale shard: {path}")
+        for item in report["cases"]:
+            spec = item["spec"]
+            name = spec["name"]
+            key = (target, name)
+            if key in seen or expected.get(name) != spec or item.get("pass") is not True:
+                raise ValueError(f"Unexpected, duplicate or failed case: {key}")
+            receipts = item["receipts"]
+            if [r.get("phase") for r in receipts] != spec["phases"]:
+                raise ValueError(f"Missing or reordered phases: {key}")
+            nonce_path = root / name / ".ct-acceptance"
+            nonce = nonce_path.read_text(encoding="ascii").strip()
+            transaction = None
+            for receipt in receipts:
+                phase = receipt["phase"]
+                crash = phase.startswith("fault-")
+                status = "crash" if crash else "pass"
+                log = root / name / "evidence" / f"{phase}.log"
+                profile = root / name / "evidence" / f"{phase}.startup.js"
+                phase_file = root / name / "evidence" / f"{phase}.json"
+                if (json.loads(phase_file.read_text(encoding="utf-8")) != receipt
+                        or receipt.get("nonce") != nonce
+                        or receipt.get("status") != status
+                        or receipt.get("log_sha256") != digest(log)
+                        or receipt.get("profile_sha256") != digest(profile)
+                        or profile.read_text(encoding="utf-8") != STARTUP + (
+                            "" if phase == "migration-missing" else AUTHORIZATION)):
+                    raise ValueError(f"Invalid phase evidence: {key}/{phase}")
+                log_text = log.read_text(encoding="utf-8", errors="replace")
+                if crash:
+                    transaction = str(uuid.UUID(receipt["transaction"]))
+                    stage = phase.removeprefix("fault-")
+                    if (receipt.get("exit_code") == 0
+                            or f"CT_WORLD_ACCEPTANCE_CRASH:{stage}:{transaction}" not in log_text
+                            or not re.search(r"exit value 17\b|exit code 17\b", log_text, re.IGNORECASE)):
+                        raise ValueError(f"Missing abrupt exit evidence: {key}/{phase}")
+                elif (receipt.get("exit_code") != 0 or f"CT_WORLD_ACCEPTANCE_PASS:{phase}" not in log_text):
+                    raise ValueError(f"Missing clean exit evidence: {key}/{phase}")
+                if phase.startswith("recover-") and receipt.get("transaction") != transaction:
+                    raise ValueError(f"Recovery transaction mismatch: {key}/{phase}")
+            seen[key] = item
+        reports.setdefault(target, []).append(str(path))
+    missing = {(target, name) for target in TARGETS for name in expected} - seen.keys()
+    if missing:
+        raise ValueError(f"Missing required world cases: {sorted(missing)}")
+    return {"schema": 1, "revision": revision, "pass": True,
+            "case_count": len(seen), "targets": reports,
+            "cases": [{"target": target, **seen[target, name]} for target, name in sorted(seen)]}
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--target", choices=TARGETS, required=True)
+    parser.add_argument("--target", choices=TARGETS)
     parser.add_argument("--output", type=Path, required=True, help="New directory; existing paths are refused")
-    parser.add_argument("--family", choices=("migration", "network", "clean", "benchmark", "crash"), action="append")
+    parser.add_argument("--family", choices=FAMILIES, action="append")
     parser.add_argument("--boundary", choices=BOUNDARIES, action="append")
     parser.add_argument("--save", choices=ORDERS, action="append")
     parser.add_argument("--timeout", type=int, default=600)
@@ -214,10 +304,28 @@ def main() -> int:
     parser.add_argument("--gradle-arg", action="append", default=[])
     parser.add_argument("--accept-eula", action="store_true")
     parser.add_argument("--matrix", action="store_true", help="Print planned cases without launching")
+    parser.add_argument("--shard-index", type=int, default=0)
+    parser.add_argument("--shard-count", type=int, default=1)
+    parser.add_argument("--merge-results", type=Path, nargs="+",
+                        help="Verify and merge complete, portable shard evidence across both loaders")
+    parser.add_argument("--revision", help="Expected full candidate SHA for --merge-results")
     args = parser.parse_args()
+    if args.merge_results:
+        if not args.revision:
+            parser.error("--revision is required for --merge-results")
+        try:
+            result = merge_results(args.merge_results, args.revision)
+            with args.output.open("x", encoding="utf-8") as stream:
+                json.dump(result, stream, indent=2)
+                stream.write("\n")
+            return 0
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            parser.exit(1, f"World receipt verification failed: {exc}\n")
+    if not args.target:
+        parser.error("--target is required for world launches and plans")
     if args.matrix:
-        print(json.dumps(plan(args.boundary or list(BOUNDARIES), args.save or list(ORDERS),
-                              args.family or ["migration", "network", "clean", "benchmark", "crash"]), indent=2))
+        print(json.dumps(shard_plan(plan(args.boundary or list(BOUNDARIES), args.save or list(ORDERS),
+                              args.family or list(FAMILIES)), args.shard_index, args.shard_count), indent=2))
         return 0
     if not args.accept_eula:
         parser.error("--accept-eula is required for dedicated Minecraft server tests")

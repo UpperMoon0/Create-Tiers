@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -45,3 +46,58 @@ class WorldAcceptanceTest(unittest.TestCase):
             acceptance.write_properties(case/"result.properties", receipt)
             with self.assertRaises(RuntimeError):
                 acceptance.validate_result(case, phase, "crash", 1, log)
+
+    def test_shards_cover_whole_cases_with_balanced_phase_counts(self):
+        cases = acceptance.full_plan()
+        for count in range(1, len(cases) + 1):
+            shards = [acceptance.shard_plan(cases, index, count) for index in range(count)]
+            self.assertCountEqual([spec["name"] for spec in cases],
+                                  [spec["name"] for shard in shards for spec in shard])
+            weights = [sum(len(spec["phases"]) for spec in shard) for shard in shards]
+            self.assertLessEqual(max(weights) - min(weights), 3)
+        for index, count in [(0, 0), (-1, 2), (2, 2), (0, 29)]:
+            with self.assertRaises(ValueError):
+                acceptance.shard_plan(cases, index, count)
+
+    def test_portable_receipt_merge_rejects_missing_duplicate_stale_and_tampered_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sha = "a" * 40
+            paths = []
+            for target in acceptance.TARGETS:
+                for index in range(4):
+                    shard = root / f"{target}-{index}"
+                    shard.mkdir()
+                    report = {"schema": 1, "revision": sha, "target": target, "pass": True, "cases": []}
+                    for spec in acceptance.shard_plan(acceptance.full_plan(), index, 4):
+                        case = acceptance.create_case(shard, spec["name"], eula=True)
+                        nonce = (case / ".ct-acceptance").read_text().strip()
+                        tx = str(uuid.uuid4())
+                        receipts = []
+                        for phase in spec["phases"]:
+                            crash = phase.startswith("fault-")
+                            log = case / "evidence" / f"{phase}.log"
+                            log.write_text(
+                                f"CT_WORLD_ACCEPTANCE_CRASH:{phase.removeprefix('fault-')}:{tx}\nexit value 17\n"
+                                if crash else f"CT_WORLD_ACCEPTANCE_PASS:{phase}\n")
+                            profile = case / "evidence" / f"{phase}.startup.js"
+                            profile.write_bytes(acceptance.startup(case, phase != "migration-missing").read_bytes())
+                            receipt = {"phase": phase, "nonce": nonce, "status": "crash" if crash else "pass",
+                                       "exit_code": 1 if crash else 0, "log_sha256": acceptance.digest(log),
+                                       "profile_sha256": acceptance.digest(profile)}
+                            if crash or phase.startswith("recover-"):
+                                receipt["transaction"] = tx
+                            (case / "evidence" / f"{phase}.json").write_text(json.dumps(receipt))
+                            receipts.append(receipt)
+                        report["cases"].append({"spec": spec, "pass": True, "receipts": receipts})
+                    path = shard / "result.json"
+                    path.write_text(json.dumps(report))
+                    paths.append(path)
+            self.assertEqual(56, acceptance.merge_results(paths, sha)["case_count"])
+            for supplied, revision in [(paths[:-1], sha), (paths + paths[:1], sha), (paths, "b" * 40)]:
+                with self.assertRaises(ValueError):
+                    acceptance.merge_results(supplied, revision)
+            log = next(root.glob("*/*/evidence/*.log"))
+            log.write_text("tampered")
+            with self.assertRaises(ValueError):
+                acceptance.merge_results(paths, sha)

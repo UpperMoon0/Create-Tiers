@@ -115,7 +115,7 @@ public final class PersistedWorldAcceptance {
     private boolean elapsed(int n) { return ticks - stepTick >= n; }
 
     private void pass(String detail) {
-        durableResult("pass", detail, null);
+        durableResult("pass", detail, control.containsKey("transaction") ? transaction() : null);
         finished = true;
         System.out.println("CT_WORLD_ACCEPTANCE_PASS:" + phase);
         server.halt(false);
