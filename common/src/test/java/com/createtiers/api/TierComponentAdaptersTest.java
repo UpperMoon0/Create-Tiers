@@ -2,6 +2,7 @@ package com.createtiers.api;
 
 import net.minecraft.resources.ResourceLocation;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -15,6 +16,7 @@ class TierComponentAdaptersTest {
         return new TierComponentAdapters.Adapter(id(id), TierComponentAdapters.VisualPolicy.PRESERVE, List.of());
     }
 
+    @BeforeEach
     @AfterEach
     void reset() { TierComponentAdapters.clearForTests(); }
 
