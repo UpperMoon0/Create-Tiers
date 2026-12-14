@@ -1,6 +1,8 @@
 package com.createtiers.mixin;
 
 import com.createtiers.api.IAttachedTierBlockEntity;
+import com.createtiers.api.IUnresolvedTierIdentity;
+import com.createtiers.foundation.utility.UnresolvedTierIdentity;
 import com.createtiers.api.IReplacementSourceBlockEntity;
 import com.createtiers.api.Tier;
 import com.createtiers.api.TierRegistry;
@@ -25,7 +27,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /** Adds optional persisted tier state to every Create kinetic block entity. */
 @Mixin(value = KineticBlockEntity.class, remap = false)
-public abstract class KineticBlockEntityTierMixin implements IAttachedTierBlockEntity, IReplacementSourceBlockEntity {
+public abstract class KineticBlockEntityTierMixin implements IAttachedTierBlockEntity, IReplacementSourceBlockEntity, IUnresolvedTierIdentity {
 
     @Unique
     private static final String CREATETIERS$TIER_KEY = "CreateTiersTier";
@@ -41,6 +43,14 @@ public abstract class KineticBlockEntityTierMixin implements IAttachedTierBlockE
 
     @Unique
     private ResourceLocation createtiers$replacementSourceBlockId;
+
+    @Unique
+    private UnresolvedTierIdentity createtiers$unresolvedIdentity;
+
+    @Override
+    public UnresolvedTierIdentity createtiers$getUnresolvedIdentity() {
+        return createtiers$unresolvedIdentity;
+    }
 
     @Override
     public ResourceLocation getCreateTiersReplacementSourceBlockId() {
@@ -60,6 +70,8 @@ public abstract class KineticBlockEntityTierMixin implements IAttachedTierBlockE
             throw new IllegalArgumentException(
                     "Illegal Create Tiers replacement source '" + id + "' for " + self.getBlockState());
         }
+        if (createtiers$unresolvedIdentity != null)
+            createtiers$unresolvedIdentity = createtiers$unresolvedIdentity.withoutSource();
         if (java.util.Objects.equals(createtiers$replacementSourceBlockId, id)) {
             return;
         }
@@ -70,9 +82,11 @@ public abstract class KineticBlockEntityTierMixin implements IAttachedTierBlockE
 
     @Override
     public void clearCreateTiersReplacementSourceBlockId() {
-        if (createtiers$replacementSourceBlockId == null) {
-            return;
-        }
+        if (createtiers$replacementSourceBlockId == null
+                && (createtiers$unresolvedIdentity == null
+                    || createtiers$unresolvedIdentity.replacementSourceId() == null)) return;
+        if (createtiers$unresolvedIdentity != null)
+            createtiers$unresolvedIdentity = createtiers$unresolvedIdentity.withoutSource();
         createtiers$replacementSourceBlockId = null;
         KineticBlockEntity self = (KineticBlockEntity) (Object) this;
         AdjustableKineticTierPolicy.refresh(self, getTier());
@@ -127,6 +141,8 @@ public abstract class KineticBlockEntityTierMixin implements IAttachedTierBlockE
             throw new IllegalArgumentException(
                     "Tier '" + id + "' is not registered for this Create kinetic or its replacement source");
         }
+        if (createtiers$unresolvedIdentity != null)
+            createtiers$unresolvedIdentity = createtiers$unresolvedIdentity.withoutTier();
         if (id.equals(createtiers$attachedTierId)) {
             return;
         }
@@ -139,9 +155,11 @@ public abstract class KineticBlockEntityTierMixin implements IAttachedTierBlockE
 
     @Override
     public void clearAttachedTier() {
-        if (createtiers$attachedTierId == null && createtiers$attachedTier == null) {
+        if (createtiers$attachedTierId == null && createtiers$attachedTier == null
+                && (createtiers$unresolvedIdentity == null || createtiers$unresolvedIdentity.tierId() == null))
             return;
-        }
+        if (createtiers$unresolvedIdentity != null)
+            createtiers$unresolvedIdentity = createtiers$unresolvedIdentity.withoutTier();
 
         createtiers$attachedTierId = null;
         createtiers$attachedTier = null;
@@ -190,51 +208,46 @@ public abstract class KineticBlockEntityTierMixin implements IAttachedTierBlockE
         if (sourceId != null) {
             tag.putString(CREATETIERS$SOURCE_BLOCK_KEY, sourceId.toString());
         }
+        if (createtiers$unresolvedIdentity != null)
+            createtiers$unresolvedIdentity.write(tag);
     }
 
     @Inject(method = "read", at = @At("RETURN"))
     private void createtiers$readAttachedTier(CompoundTag tag, boolean clientPacket, CallbackInfo ci) {
-        createtiers$loadReplacementSource(tag);
-        createtiers$loadTier(tag);
+        createtiers$loadPersistedIdentity(tag);
         AdjustableKineticTierPolicy.refresh((KineticBlockEntity) (Object) this, getTier());
     }
 
     @Unique
-    private void createtiers$loadReplacementSource(CompoundTag tag) {
+    private void createtiers$loadPersistedIdentity(CompoundTag tag) {
         createtiers$replacementSourceBlockId = null;
-        if (!tag.contains(CREATETIERS$SOURCE_BLOCK_KEY)) {
-            return;
-        }
-
-        ResourceLocation id = ResourceLocation.tryParse(tag.getString(CREATETIERS$SOURCE_BLOCK_KEY));
-        KineticBlockEntity self = (KineticBlockEntity) (Object) this;
-        if (id != null && ReplacementSourcePolicy.isLegal(self.getBlockState(), id)) {
-            createtiers$replacementSourceBlockId = id;
-        }
-    }
-
-    @Unique
-    private void createtiers$loadTier(CompoundTag tag) {
         createtiers$attachedTierId = null;
         createtiers$attachedTier = null;
-
+        createtiers$unresolvedIdentity = null;
         KineticBlockEntity self = (KineticBlockEntity) (Object) this;
-        if (self.getBlockState().getBlock() instanceof TieredNativeKineticBlock) {
-            return;
-        }
+        BlockState state = self.getBlockState();
+        if (state.getBlock() instanceof TieredNativeKineticBlock) return;
 
-        if (!tag.contains(CREATETIERS$TIER_KEY)) {
-            return;
+        UnresolvedTierIdentity previous = UnresolvedTierIdentity.read(tag, state);
+        ResourceLocation source = UnresolvedTierIdentity.parse(tag, CREATETIERS$SOURCE_BLOCK_KEY);
+        ResourceLocation tierId = UnresolvedTierIdentity.parse(tag, CREATETIERS$TIER_KEY);
+        if (previous != null) {
+            if (source == null) source = previous.replacementSourceId();
+            if (tierId == null) tierId = previous.tierId();
         }
-
-        ResourceLocation id = ResourceLocation.tryParse(tag.getString(CREATETIERS$TIER_KEY));
-        if (id == null) {
-            return;
+        ResourceLocation unresolvedSource = source;
+        if (source != null && ReplacementSourcePolicy.isLegal(state, source)) {
+            createtiers$replacementSourceBlockId = source;
+            unresolvedSource = null;
         }
-        Tier tier = TierRegistry.get(id);
-        if (tier != null && AttachedTierAuthorization.canCarry(self, tier)) {
-            createtiers$attachedTierId = id;
+        ResourceLocation unresolvedTier = tierId;
+        Tier tier = tierId == null ? null : TierRegistry.get(tierId);
+        if (tier != null && createtiers$getReplacementSourceTier() == null
+                && AttachedTierAuthorization.canCarry(self, tier)) {
+            createtiers$attachedTierId = tierId;
             createtiers$attachedTier = tier;
+            unresolvedTier = null;
         }
+        createtiers$unresolvedIdentity = UnresolvedTierIdentity.of(state, unresolvedTier, unresolvedSource);
     }
 }

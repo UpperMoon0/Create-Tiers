@@ -1,0 +1,106 @@
+package com.createtiers.foundation.utility;
+
+import com.createtiers.api.ITieredBlockEntity;
+import com.createtiers.api.Tier;
+import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+
+/** Raw native capacity and unloaded tier constraints are independent of the effective cap. */
+public record TierNetworkSnapshot(UUID generation, float rawCapacity, int size, Map<Integer, Integer> limits) {
+    private static final String KEY = "CreateTiersNetwork";
+    private static final int VERSION = 1;
+    public static final int UNTIERED = -1;
+
+    public TierNetworkSnapshot {
+        limits = Map.copyOf(limits);
+    }
+
+    public record Member(float rawCapacity, int limit) {}
+
+    public record Stored(long networkId, TierNetworkSnapshot snapshot, Member member) {}
+
+    public static float nonNegative(float value) {
+        if (Float.isNaN(value) || value < 0) return 0;
+        return Math.min(value, Float.MAX_VALUE);
+    }
+
+    public static int limitOf(KineticBlockEntity be) {
+        if (!(be instanceof ITieredBlockEntity tiered)) return UNTIERED;
+        Tier tier = tiered.getTier();
+        if (tier == null) return UNTIERED;
+        float speed = Math.abs(be.getTheoreticalSpeed());
+        return !Float.isFinite(speed) || speed > tier.getMaxRPM() ? 0 : tier.getMaxSU();
+    }
+
+    public static void addLimit(Map<Integer, Integer> counts, int limit) {
+        if (limit >= 0) counts.merge(limit, 1, Integer::sum);
+    }
+
+    public static void removeLimit(Map<Integer, Integer> counts, int limit) {
+        if (limit >= 0) counts.computeIfPresent(limit, (key, count) -> count == 1 ? null : count - 1);
+    }
+
+    public float effectiveCapacity() {
+        float raw = nonNegative(rawCapacity);
+        int limit = limits.keySet().stream().mapToInt(Integer::intValue).min().orElse(Integer.MAX_VALUE);
+        return limits.isEmpty() ? raw : Math.min(raw, (float) limit);
+    }
+
+    public static void write(CompoundTag outer, Stored stored) {
+        if (stored == null || !outer.contains("Network", Tag.TAG_COMPOUND)
+                || outer.getCompound("Network").getLong("Id") != stored.networkId()) return;
+        TierNetworkSnapshot snapshot = stored.snapshot();
+        CompoundTag tag = new CompoundTag();
+        tag.putInt("Version", VERSION);
+        tag.putLong("NetworkId", stored.networkId());
+        tag.putUUID("Generation", snapshot.generation());
+        tag.putFloat("RawCapacity", snapshot.rawCapacity());
+        tag.putInt("Size", snapshot.size());
+        tag.putFloat("MemberCapacity", stored.member().rawCapacity());
+        tag.putInt("MemberLimit", stored.member().limit());
+        ListTag counts = new ListTag();
+        snapshot.limits().entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(entry -> {
+            CompoundTag value = new CompoundTag();
+            value.putInt("Limit", entry.getKey());
+            value.putInt("Count", entry.getValue());
+            counts.add(value);
+        });
+        tag.put("Limits", counts);
+        outer.put(KEY, tag);
+    }
+
+    public static Stored read(CompoundTag outer) {
+        if (!outer.contains(KEY, Tag.TAG_COMPOUND) || !outer.contains("Network", Tag.TAG_COMPOUND)) return null;
+        CompoundTag tag = outer.getCompound(KEY);
+        if (tag.getInt("Version") != VERSION || !tag.hasUUID("Generation")
+                || !tag.contains("NetworkId", Tag.TAG_LONG)
+                || tag.getLong("NetworkId") != outer.getCompound("Network").getLong("Id")
+                || !tag.contains("RawCapacity", Tag.TAG_FLOAT)
+                || !tag.contains("MemberCapacity", Tag.TAG_FLOAT)
+                || !tag.contains("MemberLimit", Tag.TAG_INT)) return null;
+        float raw = tag.getFloat("RawCapacity");
+        float member = tag.getFloat("MemberCapacity");
+        int size = tag.getInt("Size"), ownLimit = tag.getInt("MemberLimit");
+        if (size <= 0 || !Float.isFinite(raw) || raw < 0 || !Float.isFinite(member)
+                || member < 0 || member > raw || ownLimit < UNTIERED) return null;
+        ListTag counts = tag.getList("Limits", Tag.TAG_COMPOUND);
+        Map<Integer, Integer> limits = new HashMap<>();
+        long total = 0;
+        for (int i = 0; i < counts.size(); i++) {
+            CompoundTag entry = counts.getCompound(i);
+            int limit = entry.getInt("Limit"), count = entry.getInt("Count");
+            if (limit < 0 || count <= 0 || (total += count) > size
+                    || limits.putIfAbsent(limit, count) != null) return null;
+        }
+        if (limits.isEmpty() || ownLimit >= 0 && !limits.containsKey(ownLimit)) return null;
+        return new Stored(tag.getLong("NetworkId"),
+                new TierNetworkSnapshot(tag.getUUID("Generation"), raw, size, limits),
+                new Member(member, ownLimit));
+    }
+}

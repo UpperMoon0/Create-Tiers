@@ -231,6 +231,8 @@ public final class TierSchematicBelts {
     public static void recordPayment(Level world, LaunchedItem.ForBelt flight,
             BlockPos origin, List<ItemStack> paid) {
         flight.data.putIntArray(ORIGIN, new int[]{origin.getX(), origin.getY(), origin.getZ()});
+        var id = ((com.createtiers.api.TierSchematicFlightAccess) flight).createtiers$flightTransaction();
+        if (id != null) flight.data.putUUID("CreateTiersTransaction", id);
         ListTag receipts = new ListTag();
         for (ItemStack stack : paid) receipts.add(TierSchematicRecovery.save(world, stack));
         flight.data.put(PAID, receipts);
@@ -239,6 +241,8 @@ public final class TierSchematicBelts {
     public static void detach(ServerLevel level, BlockPos owner, LaunchedItem.ForBelt flight) {
         if (!hasPayload(flight) || flight.data.getBoolean(COMMITTED) || flight.data.getBoolean(DETACHED)) return;
         CompoundTag data = flight.data;
+        var id = ((com.createtiers.api.TierSchematicFlightAccess) flight).createtiers$flightTransaction();
+        if (id != null) data.putUUID("CreateTiersTransaction", id);
         if (!data.contains(PAID, Tag.TAG_LIST) && !data.contains(CONFLICT))
             conflict(data, owner, "Missing original payment receipts", () -> {});
         data.putBoolean(DETACHED, true);
@@ -269,7 +273,7 @@ public final class TierSchematicBelts {
             dirty.run();
         }
         if (!data.contains(PAID, Tag.TAG_LIST)) return true;
-        return TierSchematicEscrow.deliver(world, origin, data.getList(PAID, Tag.TAG_COMPOUND), dirty);
+        return TierSchematicEscrow.deliver(world, origin, data.getList(PAID, Tag.TAG_COMPOUND), TierSchematicEscrow.transaction(data), dirty);
     }
 
     private static BlockPos origin(LaunchedItem.ForBelt flight) {
@@ -333,6 +337,14 @@ public final class TierSchematicBelts {
         if (!(world instanceof ServerLevel server)) return false;
         // The world queue is the sole owner after permanent cannon removal.
         if (flight.data.getBoolean(DETACHED) || flight.data.getBoolean(COMMITTED)) return true;
+        var journal = TierSchematicJournal.get(server);
+        var id = TierSchematicEscrow.transaction(flight.data);
+        BlockPos ownerPosition = origin(flight);
+        if (ownerPosition == null) ownerPosition = flight.target;
+        if (journal.isDiscarded(id)) return true;
+        if (journal.isAmbiguous(id) || journal.blockedAt(server, ownerPosition)) return false;
+        if (!journal.isAdmitted(id) && !journal.admit(server, id, ownerPosition, flight.target, "belt-flight", flight.data.toString()).ready())
+            return false;
         ListTag segments = flight.data.getList(PAYLOAD, Tag.TAG_COMPOUND);
         List<BlockPos> positions = positions(flight);
         if (flight.data.getBoolean(RECOVERING)) {
@@ -538,7 +550,7 @@ public final class TierSchematicBelts {
         // Missing escrow is not permission to synthesize items.
         if (origin == null || !flight.data.contains(PAID, Tag.TAG_LIST)) return false;
         boolean complete = TierSchematicEscrow.deliver(world, origin,
-                flight.data.getList(PAID, Tag.TAG_COMPOUND), () -> markDirty(world, flight));
+                flight.data.getList(PAID, Tag.TAG_COMPOUND), TierSchematicEscrow.transaction(flight.data), () -> markDirty(world, flight));
         if (complete) updateStatus(world, flight, "schematicErrored", true);
         return complete || flight.data.getBoolean(DETACHED);
     }

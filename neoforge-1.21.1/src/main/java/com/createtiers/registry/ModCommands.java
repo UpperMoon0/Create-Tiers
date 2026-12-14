@@ -14,6 +14,7 @@ public class ModCommands {
         event.getDispatcher().register(
             Commands.literal("createtiers")
                 .requires(source -> source.hasPermission(2))
+                .then(com.createtiers.foundation.utility.TierSchematicRecoveryCommands.command())
         );
 
         CreateTiers.LOGGER.info("Registered CreateTiers commands");

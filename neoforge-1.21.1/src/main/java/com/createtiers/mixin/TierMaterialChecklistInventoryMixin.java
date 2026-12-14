@@ -86,6 +86,9 @@ public abstract class TierMaterialChecklistInventoryMixin implements TierSchemat
     }
 
     @Override
+    public java.util.UUID createtiers$paymentTransaction() { return createtiers$payment.transaction(); }
+
+    @Override
     public List<ItemStack> createtiers$paidMaterials() {
         return createtiers$payment.paid();
     }
@@ -122,7 +125,11 @@ public abstract class TierMaterialChecklistInventoryMixin implements TierSchemat
         if (!createtiers$payment.failed()) return;
         missingItem = createtiers$payment.missing();
         state = SchematicannonBlockEntity.State.PAUSED;
-        statusMsg = "missingBlock";
+        statusMsg = createtiers$payment.awaitingJournal() ? "createtiersJournalPending" : "missingBlock";
+        if (createtiers$payment.journalConflict()) {
+            state = SchematicannonBlockEntity.State.STOPPED;
+            statusMsg = "createtiersJournalConflict";
+        }
         sendUpdate = true;
         ci.cancel();
     }

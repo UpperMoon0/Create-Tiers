@@ -4,6 +4,7 @@ import com.createtiers.CreateTiers;
 import com.createtiers.api.IAttachedTierBlockEntity;
 import com.createtiers.api.IReplacementSourceBlockEntity;
 import com.createtiers.api.Tier;
+import com.createtiers.api.TierRegistry;
 import com.createtiers.foundation.item.TierUpgradeItemData;
 import com.createtiers.content.kinetics.TieredShaftBlock;
 import com.createtiers.recipe.TierUpgradeRecipe;
@@ -131,6 +132,17 @@ public final class TierUpgradeGameTests {
         if (stateDrop.isEmpty() || !tier.equals(TierUpgradeItemData.getTier(stateDrop))) {
             helper.fail("Native state-level loot lost the authorized attached tier");
         }
+        CompoundTag capturedTier = new CompoundTag();
+        capturedTier.putString("CreateTiersTier", TierRegistry.getId(tier).toString());
+        ItemStack blockedDrop = AllBlocks.SHAFT.asStack();
+        com.createtiers.foundation.utility.AttachedTierDrops.preserveCaptured(kinetic.getBlockState(),
+                kinetic.getBlockState(), capturedTier, java.util.List.of(blockedDrop));
+        if (!tier.equals(TierUpgradeItemData.getTier(blockedDrop)))
+            helper.fail("Authorized captured tier could not annotate a blocked-placement drop");
+        ItemStack unrelatedDrop = AllBlocks.MILLSTONE.asStack();
+        com.createtiers.foundation.utility.AttachedTierDrops.preserveCaptured(kinetic.getBlockState(),
+                kinetic.getBlockState(), capturedTier, java.util.List.of(unrelatedDrop));
+        if (hasRawTierData(unrelatedDrop)) helper.fail("Captured NBT upgraded unrelated loot");
 
         for (ItemStack drop : java.util.List.of(preservedDrop, toolDrop)) {
             BlockPos placed = new BlockPos(3, 1, 1);
@@ -142,6 +154,22 @@ public final class TierUpgradeGameTests {
             }
             GameTestSupport.assertAttachedTier(helper, replacementTier, tier, "Dropped tier did not survive placement");
         }
+        // An absent tier is retained in inactive metadata, never accepted as a paid upgrade.
+        CompoundTag unresolvedData = kinetic.saveWithFullMetadata(helper.getLevel().registryAccess());
+        unresolvedData.putString(GameTestSupport.ATTACHED_TIER_NBT_KEY, "createtiers:missing_fixture");
+        kinetic.loadWithComponents(unresolvedData, helper.getLevel().registryAccess());
+        if (attachable.getAttachedTier() != null || attachable.getTier() != null)
+            helper.fail("Missing tier became an active upgrade");
+        CompoundTag quarantined = kinetic.saveWithFullMetadata(helper.getLevel().registryAccess());
+        if (quarantined.contains(GameTestSupport.ATTACHED_TIER_NBT_KEY)
+                || !quarantined.contains(com.createtiers.foundation.utility.UnresolvedTierIdentity.KEY))
+            helper.fail("Missing tier identity was discarded or emitted as active NBT");
+        kinetic.loadWithComponents(quarantined, helper.getLevel().registryAccess());
+        if (!(kinetic instanceof com.createtiers.api.IUnresolvedTierIdentity inactive)
+                || inactive.createtiers$getUnresolvedIdentity() == null)
+            helper.fail("Inactive tier identity failed to roundtrip");
+        attachable.setAttachedTier(tier);
+
         // Even a valid attached tier cannot turn an unrelated or empty loot table
         // into a registered tier-upgrade item.
         var dirt = net.minecraft.world.level.block.Blocks.DIRT.defaultBlockState();

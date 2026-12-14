@@ -1,53 +1,181 @@
 package com.createtiers.mixin;
 
-import com.createtiers.api.ITieredBlockEntity;
-import com.createtiers.api.Tier;
+import com.createtiers.api.TierNetworkMemberAccess;
+import com.createtiers.api.TierNetworkPersistenceAccess;
+import com.createtiers.foundation.utility.TierNetworkLookup;
+import com.createtiers.foundation.utility.TierNetworkSnapshot;
 import com.simibubi.create.content.kinetics.KineticNetwork;
 import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
+import net.minecraft.core.BlockPos;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import java.util.HashMap;
 import java.util.Map;
+import java.util.UUID;
 
 @Mixin(value = KineticNetwork.class, remap = false)
-public abstract class KineticNetworkMixin {
+public abstract class KineticNetworkMixin implements TierNetworkPersistenceAccess {
+    @Shadow public Long id;
+    @Shadow public Map<KineticBlockEntity, Float> sources;
+    @Shadow public Map<KineticBlockEntity, Float> members;
+    @Shadow private float unloadedCapacity;
+    @Shadow private float unloadedStress;
+    @Shadow private int unloadedMembers;
+    @Shadow public abstract float calculateCapacity();
+    @Shadow public abstract float getActualCapacityOf(KineticBlockEntity be);
+    @Shadow public abstract float getActualStressOf(KineticBlockEntity be);
+    @Shadow public abstract int getSize();
 
-    @Shadow
-    public Map<KineticBlockEntity, Float> members;
+    @Unique private final Map<Integer, Integer> createtiers$unloadedLimits = new HashMap<>();
+    @Unique private final Map<BlockPos, TierNetworkSnapshot.Member> createtiers$suspended = new HashMap<>();
+    @Unique private TierNetworkSnapshot createtiers$snapshot;
+    @Unique private UUID createtiers$generation = UUID.randomUUID();
+    @Unique private boolean createtiers$snapshotDirty = true;
 
     @Inject(method = "calculateCapacity", at = @At("RETURN"), cancellable = true)
     private void createtiers$enforceTierLimits(CallbackInfoReturnable<Float> cir) {
-        float capacity = cir.getReturnValue();
-        float minThroughput = Float.MAX_VALUE;
-        boolean hasTieredBlock = false;
-
+        Map<Integer, Integer> limits = new HashMap<>(createtiers$unloadedLimits);
         for (KineticBlockEntity be : members.keySet()) {
-            if (be instanceof ITieredBlockEntity tieredBe) {
-                Tier tier = tieredBe.getTier();
-                if (tier == null) continue;
-
-                float speed = Math.abs(be.getTheoreticalSpeed());
-                
-                // RPM Limit
-                if (speed > tier.getMaxRPM()) {
-                    cir.setReturnValue(0f);
-                    return;
-                }
-
-                // SU Hard Limit (Hard Cap)
-                float limit = (float) tier.getMaxSU();
-                if (limit < minThroughput) {
-                    minThroughput = limit;
-                }
-                hasTieredBlock = true;
-            }
+            if (be.isRemoved()) continue;
+            TierNetworkSnapshot.addLimit(limits, TierNetworkSnapshot.limitOf(be));
+        }
+        TierNetworkSnapshot previous = createtiers$snapshot;
+        createtiers$snapshotDirty = false;
+        if (limits.isEmpty()) {
+            createtiers$snapshot = null;
+        } else {
+            createtiers$snapshot = new TierNetworkSnapshot(createtiers$generation,
+                    TierNetworkSnapshot.nonNegative(cir.getReturnValue()), getSize(), limits);
+            cir.setReturnValue(createtiers$snapshot.effectiveCapacity());
         }
 
-        if (hasTieredBlock && minThroughput < capacity) {
-            cir.setReturnValue(minThroughput);
+        // A raw capacity change hidden by a constant effective cap must still
+        // dirty native member chunks, otherwise they keep the obsolete seed.
+        if (!java.util.Objects.equals(previous, createtiers$snapshot)) {
+            for (KineticBlockEntity be : members.keySet())
+                if (!be.isRemoved() && be.getLevel() != null && !be.getLevel().isClientSide) be.setChanged();
+        }
+    }
+
+    @Override
+    public void createtiers$seed(TierNetworkSnapshot snapshot) {
+        createtiers$generation = snapshot.generation();
+        createtiers$unloadedLimits.clear();
+        createtiers$unloadedLimits.putAll(snapshot.limits());
+        createtiers$suspended.clear();
+        createtiers$snapshot = snapshot;
+        createtiers$snapshotDirty = true;
+    }
+
+    @Unique
+    private void createtiers$invalidateOfflineMembership() {
+        unloadedCapacity = 0;
+        unloadedStress = 0;
+        unloadedMembers = 0;
+        createtiers$unloadedLimits.clear();
+        createtiers$suspended.clear();
+        createtiers$generation = UUID.randomUUID();
+        createtiers$snapshotDirty = true;
+    }
+
+    @Unique
+    private boolean createtiers$isManaged() {
+        return createtiers$snapshot != null || !createtiers$unloadedLimits.isEmpty();
+    }
+
+    @Inject(method = "add", at = @At("HEAD"))
+    private void createtiers$topologyAddition(KineticBlockEntity be, CallbackInfo ci) {
+        if (members.containsKey(be)) return;
+        // A true topology edit invalidates an old unloaded-membership seed.
+        // Never credit a disconnected generator from an unverified old topology.
+        if (createtiers$isManaged()) createtiers$invalidateOfflineMembership();
+        createtiers$snapshotDirty = true;
+    }
+
+    @Inject(method = "remove", at = @At("HEAD"))
+    private void createtiers$topologyRemoval(KineticBlockEntity be, CallbackInfo ci) {
+        if (!members.containsKey(be)) return;
+        if (createtiers$isManaged()) createtiers$invalidateOfflineMembership();
+        createtiers$snapshotDirty = true;
+    }
+
+    @Inject(method = "updateCapacityFor", at = @At("HEAD"))
+    private void createtiers$sourceChanged(KineticBlockEntity be, float capacity, CallbackInfo ci) {
+        createtiers$snapshotDirty = true;
+    }
+
+    @Override
+    public void createtiers$restoreMember(KineticBlockEntity be, Runnable nativeRestore) {
+        if (members.containsKey(be)) {
+            nativeRestore.run();
+            return;
+        }
+        int before = unloadedMembers;
+        float rawBefore = unloadedCapacity;
+        boolean managed = createtiers$isManaged();
+        TierNetworkSnapshot.Member old = createtiers$suspended.remove(be.getBlockPos());
+        if (old == null && be instanceof TierNetworkMemberAccess persisted) {
+            TierNetworkSnapshot.Stored stored = persisted.createtiers$storedNetwork();
+            if (stored != null && id != null && id.longValue() == stored.networkId()
+                    && createtiers$generation.equals(stored.snapshot().generation())) old = stored.member();
+        }
+        nativeRestore.run();
+        if (managed && before > 0) {
+            if (old == null) {
+                // A missing/stale receipt cannot establish membership. Drop
+                // unverifiable offline credit and rebuild from returning members.
+                createtiers$invalidateOfflineMembership();
+            } else {
+                unloadedCapacity = Math.max(0f, rawBefore - old.rawCapacity());
+                TierNetworkSnapshot.removeLimit(createtiers$unloadedLimits, old.limit());
+                if (unloadedMembers == 0) createtiers$invalidateOfflineMembership();
+            }
+        }
+        createtiers$snapshotDirty = true;
+        if (managed || TierNetworkSnapshot.limitOf(be) >= 0) be.networkDirty = true;
+    }
+
+    @Unique
+    private TierNetworkSnapshot.Member createtiers$contribution(KineticBlockEntity be) {
+        float capacity = sources.containsKey(be) ? getActualCapacityOf(be) : 0;
+        return new TierNetworkSnapshot.Member(TierNetworkSnapshot.nonNegative(capacity),
+                TierNetworkSnapshot.limitOf(be));
+    }
+
+    @Override
+    public TierNetworkSnapshot.Stored createtiers$snapshotFor(KineticBlockEntity be) {
+        if (id == null || !members.containsKey(be)) return null;
+        if (createtiers$snapshotDirty) calculateCapacity();
+        if (createtiers$snapshot == null) return null;
+        return new TierNetworkSnapshot.Stored(id, createtiers$snapshot, createtiers$contribution(be));
+    }
+
+    @Override
+    public void createtiers$suspend(KineticBlockEntity be) {
+        TierNetworkSnapshot.Stored stored = createtiers$snapshotFor(be);
+        if (stored == null) return; // ordinary Create networks retain native behavior
+        TierNetworkSnapshot.Member member = stored.member();
+        float stress = getActualStressOf(be);
+        members.remove(be);
+        sources.remove(be);
+        unloadedCapacity = TierNetworkSnapshot.nonNegative(unloadedCapacity + member.rawCapacity());
+        unloadedStress = TierNetworkSnapshot.nonNegative(unloadedStress + stress);
+        unloadedMembers++;
+        TierNetworkSnapshot.addLimit(createtiers$unloadedLimits, member.limit());
+        createtiers$suspended.put(be.getBlockPos().immutable(), member);
+        createtiers$snapshotDirty = true;
+        ((TierNetworkMemberAccess) be).createtiers$recordSuspension(stored);
+        // With no live members, every departing BE already has the persisted
+        // seed. Do not keep dormant networks or their position indexes forever.
+        if (members.isEmpty()) {
+            TierNetworkLookup.retireIfEmpty(be, (KineticNetwork) (Object) this);
+            createtiers$suspended.clear();
         }
     }
 }

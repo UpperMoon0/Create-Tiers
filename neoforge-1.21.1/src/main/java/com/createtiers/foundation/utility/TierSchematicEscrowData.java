@@ -36,8 +36,12 @@ public final class TierSchematicEscrowData extends SavedData {
     }
 
     public void holdItems(ServerLevel level, BlockPos origin, List<ItemStack> stacks) {
+        holdItems(level, origin, stacks, null);
+    }
+
+    public void holdItems(ServerLevel level, BlockPos origin, List<ItemStack> stacks, java.util.UUID parent) {
         if (stacks.isEmpty()) return;
-        recovery.holdItems(level, origin, stacks);
+        recovery.holdItems(level, origin, stacks, parent);
         setDirty();
     }
 
@@ -45,6 +49,8 @@ public final class TierSchematicEscrowData extends SavedData {
         TierSchematicEscrowData data = get(level);
         data.recovery.tick(level, data::setDirty);
     }
+
+    public List<CompoundTag> inspect(int page, int size) { return recovery.inspect(page, size); }
 
     public int conflictsAt(BlockPos pos) { return recovery.conflictsAt(pos); }
 

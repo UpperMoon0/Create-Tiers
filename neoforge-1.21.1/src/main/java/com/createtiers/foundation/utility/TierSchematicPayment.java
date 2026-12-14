@@ -17,6 +17,67 @@ import java.util.List;
 public final class TierSchematicPayment {
     private record Slot(IItemHandler handler, int index, ItemStack stock) {}
     private record Receipt(Slot slot, ItemStack original, int damage) {}
+    private record Extraction(Slot slot, ItemStack wanted, int damage, ItemStack expected) {}
+    private record Prepared(net.minecraft.core.BlockPos target, List<Extraction> extractions,
+                            TierSchematicJournal.Ticket ticket) {}
+
+    private Prepared prepared;
+    private java.util.UUID transaction;
+    private boolean awaitingJournal, journalConflict;
+    public java.util.UUID transaction() { return transaction; }
+    public boolean awaitingJournal() { return awaitingJournal; }
+    public boolean journalConflict() { return journalConflict; }
+
+    private static boolean samePlan(List<Extraction> old, List<Extraction> next) {
+        if (old.size() != next.size()) return false;
+        for (int i = 0; i < old.size(); i++) {
+            Extraction a = old.get(i), b = next.get(i);
+            if (a.slot().handler() != b.slot().handler() || a.slot().index() != b.slot().index()
+                    || a.damage() != b.damage() || !ItemStack.matches(a.wanted(), b.wanted())) return false;
+        }
+        return true;
+    }
+
+    private boolean admit(SchematicannonBlockEntity cannon, List<Extraction> extractions) {
+        if (!(cannon.getLevel() instanceof ServerLevel server)) return true;
+        var journal = TierSchematicJournal.get(server);
+        var origin = cannon.getBlockPos();
+        var target = cannon.printer.getCurrentTarget();
+        if (target == null) target = origin;
+        if (journal.blockedAt(server, origin)) { journalConflict = true; return false; }
+        if (prepared == null || !target.equals(prepared.target())
+                || !samePlan(prepared.extractions(), extractions)) {
+            if (prepared != null)
+                journal.note(prepared.ticket().id(), "abandoned-before-extraction", "Plan changed without mutation");
+            ListTag evidence = new ListTag();
+            for (Extraction e : extractions) {
+                CompoundTag entry = new CompoundTag();
+                entry.putInt("Slot", e.slot().index());
+                entry.putInt("Handler", System.identityHashCode(e.slot().handler()));
+                entry.putInt("Damage", e.damage());
+                entry.put("Before", TierSchematicRecovery.save(server,
+                        e.slot().handler().getStackInSlot(e.slot().index())));
+                entry.put("Requested", TierSchematicRecovery.save(server, e.wanted()));
+                evidence.add(entry);
+            }
+            var ticket = journal.admit(server, java.util.UUID.randomUUID(), origin, target,
+                    "extract", evidence.toString());
+            prepared = new Prepared(target.immutable(), List.copyOf(extractions), ticket);
+        }
+        if (!prepared.ticket().ready()) {
+            journalConflict = prepared.ticket().failed();
+            awaitingJournal = !journalConflict;
+            return false;
+        }
+        transaction = prepared.ticket().id();
+        prepared = null;
+        return true;
+    }
+
+    /** GameTest waits on the real durable admission before attempting extraction again. */
+    public void awaitAdmissionForTest() {
+        if (prepared != null) prepared.ticket().durable().join();
+    }
 
     private List<TierMaterialAllocation.Demand> demands = List.of();
     private final List<Slot> slots = new ArrayList<>();
@@ -72,6 +133,9 @@ public final class TierSchematicPayment {
         failed = false;
         discoveryUnsupported = false;
         simulated = 0;
+        transaction = null;
+        awaitingJournal = false;
+        journalConflict = false;
     }
 
     public void requirements(ItemRequirement requirement) {
@@ -120,7 +184,7 @@ public final class TierSchematicPayment {
             return false;
         }
 
-        List<Receipt> staged = new ArrayList<>();
+        List<Extraction> extractions = new ArrayList<>();
         for (int j = 0; j < slots.size(); j++) {
             int count = 0, damage = 0;
             ItemStack expected = ItemStack.EMPTY;
@@ -135,10 +199,19 @@ public final class TierSchematicPayment {
             int extracting = damage > 0 ? 1 : count;
             ItemStack wanted = slot.stock().copy();
             wanted.setCount(extracting);
-            ItemStack extracted = slot.handler().extractItem(slot.index(), extracting, false);
-            if (!extracted.isEmpty()) staged.add(new Receipt(slot, extracted.copy(), damage));
+            extractions.add(new Extraction(slot, wanted, damage, expected));
+        }
+        if (!admit(cannon, extractions)) { fail(required.stack); return false; }
+
+        List<Receipt> staged = new ArrayList<>();
+        try {
+        for (Extraction extraction : extractions) {
+            Slot slot = extraction.slot();
+            ItemStack wanted = extraction.wanted();
+            ItemStack extracted = slot.handler().extractItem(slot.index(), wanted.getCount(), false);
+            if (!extracted.isEmpty()) staged.add(new Receipt(slot, extracted.copy(), extraction.damage()));
             if (detached || !ItemStack.matches(wanted, extracted)) {
-                fail(expected);
+                fail(extraction.expected());
                 for (int k = staged.size() - 1; k >= 0; k--)
                     restore(staged.get(k).slot(), staged.get(k).original(), cannon);
                 return false;
@@ -161,7 +234,19 @@ public final class TierSchematicPayment {
             }
         }
         committed = true;
+        if (transaction != null && cannon.getLevel() instanceof ServerLevel server)
+            TierSchematicJournal.get(server).note(transaction, "extracted", paid.toString());
         return true;
+        } catch (RuntimeException ex) {
+            // A capability throwing after mutation cannot prove what it consumed.
+            // Never compensate an unknown result automatically.
+            if (transaction != null && cannon.getLevel() instanceof ServerLevel server)
+                TierSchematicJournal.get(server).conflict(server, transaction, cannon.getBlockPos(),
+                        cannon.getBlockPos(), "Inventory operation threw: " + ex);
+            journalConflict = true;
+            fail(required.stack);
+            return false;
+        }
     }
 
     private void fail(ItemStack stack) {
@@ -174,7 +259,7 @@ public final class TierSchematicPayment {
         if (!remainder.isEmpty()) remainder = ItemHandlerHelper.insertItemStacked(slot.handler(), remainder, false);
         if (!remainder.isEmpty()) {
             if (cannon.getLevel() instanceof ServerLevel server)
-                TierSchematicEscrowData.get(server).holdItems(server, cannon.getBlockPos(), List.of(remainder));
+                TierSchematicEscrowData.get(server).holdItems(server, cannon.getBlockPos(), List.of(remainder), transaction);
             else {
                 rollbackEscrow.add(remainder.copy());
                 cannon.setChanged();

@@ -17,7 +17,8 @@ public class ModCommands {
     public static void registerCommands(RegisterCommandsEvent event) {
         event.getDispatcher().register(
             Commands.literal("createtiers")
-                .requires(source -> source.hasPermission(2)) // Requires OP level 2
+                .requires(source -> source.hasPermission(2))
+                .then(com.createtiers.foundation.utility.TierSchematicRecoveryCommands.command()) // Requires OP level 2
                 .then(Commands.literal("dumpdata")
                     .executes(context -> {
                         try {

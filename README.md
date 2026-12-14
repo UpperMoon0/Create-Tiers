@@ -255,6 +255,71 @@ Standard Create encasings are discovered from Create's own encasing registry rat
 
 The legacy Java `Tier.getMaxCapacity()` helper saturates at `Integer.MAX_VALUE` instead of overflowing. It remains a derived compatibility helper; `getMaxSU()` is the actual network cap and keeps the full supported positive integer range.
 
+## World registry and tier migration
+
+Back up a world and retain its original startup scripts before updating the tier registry.
+Create Tiers records the intrinsic block/item IDs in a world-local registry manifest before
+opening the world. A later removal or rename is rejected before normal chunk loading rather
+than silently replacing an existing intrinsic component. Forge also rejects missing
+Create Tiers block/item mappings in the native missing-mapping event. The manifest cannot
+retroactively identify lost registry IDs in a legacy world that was opened without its
+original declarations; restore those declarations before the first update.
+
+Unknown or unauthorized attached-tier/source IDs are stored as inactive, versioned
+CreateTiersUnresolvedIdentity metadata associated with the original block ID. They grant
+no tier, replacement provenance, recipe or schematic authorization while unresolved.
+Restoring a compatible registration can reactivate the identity only after current
+authorization and source validation. Replacing the upgrade explicitly clears its previous
+inactive tier. Matching legitimate item drops retain inactive metadata; authored empty
+or unrelated loot does not create replacement items. Resolve inactive provenance before
+transforming or destroying the affected component. Schematic material collection rejects
+unresolved identities rather than treating them as ordinary paid components.
+
+A deliberate intrinsic-ID rename/removal requires migration of actual world chunks,
+inventories, schematics and datapacks on a backup. Do not delete the registry manifest
+as a substitute for migration. Ordinary capability changes with unchanged IDs are allowed.
+
+## Kinetic network persistence
+
+Tiered networks save raw generator capacity separately from Create's effective,
+tier-clamped capacity. On reload, native unloaded-generator accounting is seeded
+with the raw capacity, while tier limits (including overspeed) remain accounted
+for until their saved members return. Live chunk unloading suspends a member
+without force-loading its chunk. A real topology addition/removal, or inconsistent
+saved membership, invalidates unverified offline credit; connected loaded members
+rebuild the network without speculative capacity. Networks without tier constraints
+continue to use ordinary Create behavior. Legacy saves cannot reconstruct raw
+capacity already lost by an earlier version; returning generators rebuild it.
+
+## Schematic transaction recovery
+
+Paid schematicannon placement and detached refund delivery use a world-local,
+checksummed transaction journal. Extraction starts only after its intent has
+been durably admitted. Placement and refunds retain transaction identities;
+refund receipts also have individual identities. Journal writes are batched
+off the server tick thread. A failed admission does not authorize extraction.
+
+Minecraft saves chunks, inventories, block entities, dimension data and
+entities separately. The journal does not make those stores atomic. After an
+unclean shutdown, unresolved transactions are quarantined instead of
+automatically replayed or refunded. The affected cannon origin remains blocked
+until an operator reviews its actual persisted state. A clean, completed
+server shutdown checkpoints the journal.
+
+Operators can inspect the recovery state using:
+
+- /createtiers recovery list
+- /createtiers recovery escrow
+- /createtiers recovery inspect <transaction>
+- /createtiers recovery acknowledge <transaction> <evidence>
+
+Acknowledgement records an explicit operator decision and never creates an
+item refund. Back up the world, inspect the transaction and its evidence,
+and reconcile the actual inventory, placed blocks, and retained receipts
+before acknowledging. Do not delete the journal to bypass recovery. A
+checksum failure or unsuccessful journal write fails closed rather than
+assuming a payment did not occur.
+
 ## Compatibility credit
 
 Thanks to [@MoonScenty](https://github.com/MoonScenty) for creating [CreateTiersEngineCompat](https://github.com/MoonScenty/CreateTiersEngineCompat), sharing the tiered-shaft belt/Steam-Engine compatibility work, and explicitly giving permission for that work to be integrated or adapted into Create Tiers. The final compatibility implementation in Create Tiers is native and independently maintained; this credit acknowledges the reference work and permission rather than implying the current code is a direct copy.

@@ -1,6 +1,7 @@
 package com.createtiers.foundation.utility;
 
 import com.createtiers.api.IAttachedTierBlockEntity;
+import com.createtiers.api.IUnresolvedTierIdentity;
 import com.createtiers.api.IReplacementSourceBlockEntity;
 import com.createtiers.api.Tier;
 import com.createtiers.api.TierRegistry;
@@ -28,6 +29,8 @@ public final class TierSchematicRequirements {
 
     public static ItemRequirement preserve(BlockState state, BlockEntity blockEntity, ItemRequirement original) {
         if (!(blockEntity instanceof KineticBlockEntity) || original.isInvalid()) return original;
+        if (blockEntity instanceof IUnresolvedTierIdentity unresolved
+                && unresolved.createtiers$getUnresolvedIdentity() != null) return ItemRequirement.INVALID;
         Tier tier = blockEntity instanceof IAttachedTierBlockEntity attachable ? attachable.getAttachedTier() : null;
         Block source = blockEntity instanceof IReplacementSourceBlockEntity provenance
                 ? ReplacementSourcePolicy.resolveLegalSource(blockEntity.getBlockState(),
@@ -118,6 +121,7 @@ public final class TierSchematicRequirements {
                 sameItem = expected.getBlock() == actual.getBlock();
             }
             return sameItem
+                    && !TierUpgradeItemData.hasUnresolvedIdentity(other)
                     && Objects.equals(tier, TierUpgradeItemData.getTier(other));
         }
     }

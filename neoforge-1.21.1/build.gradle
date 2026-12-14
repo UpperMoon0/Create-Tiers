@@ -18,7 +18,6 @@ def commonJavaSrc = fileTree(dir: '../common/src/main/java', exclude: [
     'com/createtiers/content/kinetics/**',
     'com/createtiers/mixin/KineticBlockEntityAccessor.java',
     'com/createtiers/mixin/KineticEffectHandlerAccessor.java',
-    'com/createtiers/mixin/KineticNetworkMixin.java',
     'com/createtiers/mixin/SpeedGaugeBlockEntityMixin.java',
     'com/createtiers/client/DynamicResourcePack.java',
     'com/createtiers/client/AllTieredPartialModels.java',

@@ -6,6 +6,8 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.level.Level;
 import net.minecraft.server.level.ServerLevel;
 import org.spongepowered.asm.mixin.Unique;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.createtiers.api.TierMaterialChecklistAccess;
 import com.simibubi.create.content.schematics.cannon.MaterialChecklist;
 import com.createtiers.foundation.utility.TierSchematicBelts;
@@ -54,11 +56,88 @@ public abstract class TierSchematicCannonMixin {
         Level world = ((SchematicannonBlockEntity) (Object) this).getLevel();
         if (world == null || !world.isClientSide) flyingBlocks.clear();
     }
+    @Inject(method = "readFlyingBlocks", at = @At("RETURN"))
+    private void createtiers$migrateLegacyFlights(CallbackInfo ci) {
+        SchematicannonBlockEntity cannon = (SchematicannonBlockEntity) (Object) this;
+        if (cannon.getLevel() != null && cannon.getLevel().isClientSide) return;
+        // Assign legacy identities only on the first server tick, where the
+        // dimension is available. Serialized new flights retain their own UUID.
+        cannon.setChanged();
+    }
+
+    @Inject(method = {"launchBlock", "launchBelt", "launchEntity"}, at = @At("RETURN"))
+    private void createtiers$recordFlightIdentity(CallbackInfo ci) {
+        SchematicannonBlockEntity cannon = (SchematicannonBlockEntity) (Object) this;
+        if (!(cannon.getLevel() instanceof ServerLevel server) || flyingBlocks.isEmpty()) return;
+        LaunchedItem flight = flyingBlocks.get(flyingBlocks.size() - 1);
+        var id = ((TierSchematicPaymentAccess) this).createtiers$paymentTransaction();
+        if (id == null) id = java.util.UUID.randomUUID();
+        ((com.createtiers.api.TierSchematicFlightAccess) flight)
+                .createtiers$setFlightTransaction(id, cannon.getBlockPos());
+        com.createtiers.foundation.utility.TierSchematicJournal.get(server)
+                .note(id, "flight-created", flight.target.toString());
+        cannon.setChanged();
+    }
+
+    @WrapOperation(method = "tickFlyingBlocks", at = @At(value = "INVOKE",
+            target = "Lcom/simibubi/create/content/schematics/cannon/LaunchedItem;update(Lnet/minecraft/world/level/Level;)Z"))
+    private boolean createtiers$updateJournaledFlight(LaunchedItem flight, Level world,
+            Operation<Boolean> original) {
+        if (!(world instanceof ServerLevel server)) return original.call(flight, world);
+        SchematicannonBlockEntity cannon = (SchematicannonBlockEntity) (Object) this;
+        var access = (com.createtiers.api.TierSchematicFlightAccess) flight;
+        var id = access.createtiers$flightTransaction();
+        if (id == null) {
+            // Deterministic migration of a legacy, already serialized flight.
+            String identity = server.dimension().location() + "|" + cannon.getBlockPos().asLong()
+                    + "|" + flight.target.asLong() + "|" + flight.totalTicks + "|" + flight.stack
+                    + "|" + flyingBlocks.indexOf(flight);
+            id = java.util.UUID.nameUUIDFromBytes(identity.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            access.createtiers$setFlightTransaction(id, cannon.getBlockPos());
+            cannon.setChanged();
+        }
+        if (flight instanceof LaunchedItem.ForBelt belt && TierSchematicBelts.hasPayload(belt))
+            belt.data.putUUID("CreateTiersTransaction", id);
+        var journal = com.createtiers.foundation.utility.TierSchematicJournal.get(server);
+        if (journal.isDiscarded(id) || journal.flightCompleted(id)) {
+            cannon.setChanged();
+            return true;
+        }
+        if (journal.isAmbiguous(id) || journal.blockedAt(server, access.createtiers$flightOrigin())) return false;
+        if (flight.ticksRemaining <= 0 && (!server.isLoaded(flight.target)
+                || !journal.admit(server, id, access.createtiers$flightOrigin(), flight.target,
+                    "resume-flight", flight.stack.toString()).ready())) return false;
+        try {
+            boolean complete = original.call(flight, world);
+            if (complete) {
+                journal.completeFlight(id);
+                cannon.setChanged();
+            }
+            return complete;
+        } catch (RuntimeException failure) {
+            journal.conflict(server, id, access.createtiers$flightOrigin(), flight.target,
+                    "Placement threw: " + failure);
+            cannon.setChanged();
+            return false;
+        }
+    }
+
     @Unique private CompoundTag createtiers$pendingFlight;
 
     @Inject(method = "tickPrinter", at = @At("HEAD"), cancellable = true)
     private void createtiers$waitForPaidFlight(CallbackInfo ci) {
         createtiers$pendingFlight = null;
+        SchematicannonBlockEntity cannon = (SchematicannonBlockEntity) (Object) this;
+        if (cannon.getLevel() instanceof ServerLevel server
+                && com.createtiers.foundation.utility.TierSchematicJournal.get(server)
+                    .blockedAt(server, cannon.getBlockPos())) {
+            state = SchematicannonBlockEntity.State.STOPPED;
+            statusMsg = "createtiersJournalConflict";
+            sendUpdate = true;
+            blockSkipped = false;
+            ci.cancel();
+            return;
+        }
         if (flyingBlocks.stream().anyMatch(f -> f instanceof LaunchedItem.ForBelt belt
                 && TierSchematicBelts.hasPayload(belt))) {
             blockSkipped = false;

@@ -1,0 +1,207 @@
+package com.createtiers.foundation.utility;
+
+import com.createtiers.CreateTiers;
+import com.createtiers.foundation.utility.TierSchematicJournalFile.Kind;
+import com.createtiers.foundation.utility.TierSchematicJournalFile.Record;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.storage.LevelResource;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.WeakHashMap;
+import java.util.concurrent.CompletableFuture;
+
+/**
+ * A durable intent precedes every paid shot and every recovery first resumed in
+ * another server session. An unclean session is evidence of ambiguity, NOT
+ * evidence that an extraction, placement, or refund definitely occurred.
+ */
+public final class TierSchematicJournal {
+    private static final Map<MinecraftServer, TierSchematicJournal> WORLDS = new WeakHashMap<>();
+    private static final UUID CONTROL = new UUID(0, 0);
+
+    private record Origin(String dimension, long pos) {}
+
+    public record Ticket(UUID id, CompletableFuture<Void> durable) {
+        public boolean ready() { return durable.isDone() && !durable.isCompletedExceptionally(); }
+        public boolean failed() { return durable.isCompletedExceptionally(); }
+    }
+
+    private final UUID session = UUID.randomUUID();
+    private final TierSchematicJournalFile file;
+    private final Map<UUID, Record> ambiguous = new LinkedHashMap<>();
+    private final Map<Origin, Set<UUID>> blocked = new HashMap<>();
+    private final Set<UUID> discarded = new HashSet<>();
+    private final Set<UUID> deliveredReceipts = new HashSet<>();
+    private final Set<UUID> completedFlights = new HashSet<>();
+    private volatile boolean recordFailure;
+
+    private CompletableFuture<Void> record(Record record) {
+        return file.append(record).whenComplete((result, error) -> {
+            if (error != null) recordFailure = true;
+        });
+    }
+
+    public boolean flightCompleted(UUID id) { return completedFlights.contains(id); }
+    public void completeFlight(UUID id) {
+        completedFlights.add(id);
+        note(id, "flight-finished", "Native flight retired");
+    }
+    private final Map<UUID, Ticket> admitted = new HashMap<>();
+    private final Map<UUID, Record> currentEvidence = new HashMap<>();
+
+    private TierSchematicJournal(Path path) throws IOException {
+        file = new TierSchematicJournalFile(path);
+        discarded.addAll(file.recovery().discarded());
+        for (Record record : file.recovery().ambiguous().values()) addConflict(record);
+        if (!ambiguous.isEmpty())
+            CreateTiers.LOGGER.warn("Retained {} ambiguous schematic transactions after an unclean server session. "
+                    + "Inspect with /createtiers recovery list; no automatic replay.", ambiguous.size());
+    }
+
+    public static synchronized void open(MinecraftServer server) {
+        if (WORLDS.containsKey(server)) return;
+        try {
+            Path path = server.getWorldPath(LevelResource.ROOT).resolve("createtiers-schematic-journal.bin");
+            WORLDS.put(server, new TierSchematicJournal(path));
+        } catch (IOException e) {
+            throw new IllegalStateException("Could not read durable Create Tiers schematic journal", e);
+        }
+    }
+
+    public static synchronized TierSchematicJournal get(ServerLevel level) {
+        MinecraftServer server = level.getServer();
+        open(server);
+        return WORLDS.get(server);
+    }
+
+    /** Only call after native saveAllChunks has returned with flush=true. */
+    public static synchronized void checkpointAndClose(MinecraftServer server) {
+        TierSchematicJournal journal = WORLDS.remove(server);
+        if (journal == null) return;
+        try {
+            // An explicit conflict is retained across this checkpoint.
+            if (!journal.recordFailure && journal.file.healthy())
+                journal.record(new Record(Kind.CLEAN, journal.session, CONTROL, "",
+                        0, 0, "native-final-flush", "")).join();
+            journal.file.close();
+        } catch (Exception ex) {
+            CreateTiers.LOGGER.error("Could not checkpoint schematic journal; next startup must quarantine it", ex);
+            try { journal.file.close(); } catch (IOException ignored) {}
+        }
+    }
+
+    private static String dimension(ServerLevel level) { return level.dimension().location().toString(); }
+
+    public boolean isAdmitted(UUID id) { Ticket ticket = admitted.get(id); return ticket != null && ticket.ready(); }
+
+    public boolean isAmbiguous(UUID id) { return id != null && ambiguous.containsKey(id); }
+
+    public boolean isDiscarded(UUID id) { return id != null && discarded.contains(id); }
+
+    public boolean blockedAt(ServerLevel level, BlockPos origin) {
+        return recordFailure || !file.healthy() || blocked.containsKey(new Origin(dimension(level), origin.asLong()));
+    }
+
+    public Ticket admit(ServerLevel level, UUID id, BlockPos origin, BlockPos target,
+            String operation, String evidence) {
+        if (isAmbiguous(id) || isDiscarded(id) || blockedAt(level, origin))
+            return new Ticket(id, CompletableFuture.failedFuture(new IllegalStateException("Unresolved schematic transaction")));
+        Ticket existing = admitted.get(id);
+        if (existing != null) return existing;
+        Record record = new Record(Kind.INTENT, session, id, dimension(level), origin.asLong(), target.asLong(),
+                operation, evidence);
+        currentEvidence.put(id, record);
+        Ticket ticket = new Ticket(id, record(record));
+        admitted.put(id, ticket);
+        return ticket;
+    }
+
+    public void note(UUID id, String operation, String evidence) {
+        Record intent = currentEvidence.get(id);
+        if (intent == null) return;
+        record(new Record(Kind.NOTE, session, id, intent.dimension(), intent.origin(), intent.target(),
+                operation, evidence));
+    }
+
+    private void addConflict(Record record) {
+        ambiguous.put(record.id(), record);
+        blocked.computeIfAbsent(new Origin(record.dimension(), record.origin()), ignored -> new HashSet<>())
+                .add(record.id());
+    }
+
+    public void conflict(ServerLevel level, UUID id, BlockPos origin, BlockPos target, String reason) {
+        Record intent = currentEvidence.get(id);
+        if (intent == null) {
+            intent = new Record(Kind.INTENT, session, id, dimension(level), origin.asLong(), target.asLong(),
+                    "ambiguous", reason);
+            currentEvidence.put(id, intent);
+            record(intent);
+        }
+        Record conflict = new Record(Kind.INTENT, intent.session(), id, intent.dimension(),
+                intent.origin(), intent.target(), "conflict", intent.evidence() + "\nConflict: " + reason);
+        addConflict(conflict);
+        record(new Record(Kind.NOTE, session, id, intent.dimension(), intent.origin(), intent.target(),
+                "conflict", reason));
+        record(new Record(Kind.CONFLICT, session, id, intent.dimension(), intent.origin(), intent.target(),
+                "conflict", reason));
+    }
+
+    public boolean delivered(UUID receipt) { return deliveredReceipts.contains(receipt); }
+
+    public void delivered(UUID parent, UUID receipt, String evidence) {
+        deliveredReceipts.add(receipt);
+        Record intent = currentEvidence.get(parent);
+        if (intent != null)
+            record(new Record(Kind.DELIVERED, session, parent, intent.dimension(), intent.origin(),
+                    intent.target(), receipt.toString(), evidence));
+    }
+
+    public List<Record> list(int page, int pageSize) {
+        if (page < 0 || pageSize <= 0) return List.of();
+        long skip = (long) page * pageSize;
+        if (skip >= ambiguous.size()) return List.of();
+        return ambiguous.values().stream().skip(skip).limit(pageSize).toList();
+    }
+
+    public Record inspect(UUID id) { return ambiguous.get(id); }
+
+    public static String confirmation(Record record) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(record.toString().getBytes(StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /**
+     * An operator explicitly confirms external reconciliation. No item is
+     * spawned, extracted, or restored by this operation, including retries.
+     */
+    public boolean acknowledge(UUID id, String confirmation) {
+        if (discarded.contains(id)) return true;
+        Record record = ambiguous.get(id);
+        if (record == null || !confirmation(record).equals(confirmation)) return false;
+        record(new Record(Kind.ACK, session, id, record.dimension(), record.origin(),
+                record.target(), "operator-acknowledged", confirmation)).join();
+        discarded.add(id);
+        ambiguous.remove(id);
+        Origin origin = new Origin(record.dimension(), record.origin());
+        Set<UUID> ids = blocked.get(origin);
+        if (ids != null && ids.remove(id) && ids.isEmpty()) blocked.remove(origin);
+        return true;
+    }
+}

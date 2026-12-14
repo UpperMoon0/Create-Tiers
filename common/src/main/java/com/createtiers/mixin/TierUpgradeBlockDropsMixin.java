@@ -1,6 +1,7 @@
 package com.createtiers.mixin;
 
 import com.createtiers.foundation.utility.AttachedTierDrops;
+import com.createtiers.foundation.utility.ContraptionTierDrops;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
@@ -23,7 +24,9 @@ public abstract class TierUpgradeBlockDropsMixin {
     @Inject(method = "getDrops(Lnet/minecraft/world/level/storage/loot/LootParams$Builder;)Ljava/util/List;",
             at = @At("RETURN"))
     private void createtiers$preserveTier(LootParams.Builder params, CallbackInfoReturnable<List<ItemStack>> cir) {
-        AttachedTierDrops.preserve((BlockState) (Object) this,
+        BlockState state = (BlockState) (Object) this;
+        AttachedTierDrops.preserve(state,
                 params.getOptionalParameter(LootContextParams.BLOCK_ENTITY), cir.getReturnValue());
+        ContraptionTierDrops.preserve(state, params, cir.getReturnValue());
     }
 }

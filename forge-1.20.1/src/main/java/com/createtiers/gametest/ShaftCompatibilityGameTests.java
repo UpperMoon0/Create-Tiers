@@ -41,6 +41,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 
@@ -187,6 +188,14 @@ public final class ShaftCompatibilityGameTests {
             helper.fail("Tiered powered shaft block entity did not retain its intrinsic tier");
         }
 
+        BlockState capturedShaft = com.createtiers.foundation.utility.TierContraptionShafts.normalize(poweredState);
+        if (!(capturedShaft.getBlock() instanceof TieredShaftBlock capturedBlock)
+                || !tier.equals(capturedBlock.getTier())
+                || !capturedShaft.getValue(ShaftBlock.AXIS).equals(poweredState.getValue(ShaftBlock.AXIS))
+                || !capturedShaft.getValue(BlockStateProperties.WATERLOGGED).equals(
+                        poweredState.getValue(BlockStateProperties.WATERLOGGED))
+                || !com.createtiers.foundation.utility.TierContraptionShafts.matchesRemoval(poweredState, capturedShaft))
+            helper.fail("Contraption shaft normalization did not preserve its tier and properties");
         var poweredDrops = Block.getDrops(poweredState, helper.getLevel(), pos, blockEntity);
         if (poweredDrops.size() != 1 || !ItemStack.matches(poweredDrops.get(0), powered.getTieredShaftStack())) {
             helper.fail("Powered shaft default loot did not return exactly its ordinary tiered shaft");

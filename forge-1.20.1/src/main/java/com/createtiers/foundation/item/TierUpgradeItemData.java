@@ -4,6 +4,7 @@ import com.createtiers.api.ITieredBlockEntity;
 import com.createtiers.api.Tier;
 import com.createtiers.api.TierRegistry;
 import com.createtiers.foundation.utility.AttachedTierAuthorization;
+import com.createtiers.foundation.utility.UnresolvedTierIdentity;
 import com.createtiers.api.TieredNativeKineticBlock;
 import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
 import com.simibubi.create.content.kinetics.gauge.GaugeBlock;
@@ -73,6 +74,33 @@ public final class TierUpgradeItemData {
         }
         ResourceLocation itemId = BuiltInRegistries.ITEM.getKey(stack.getItem());
         return AttachedTierAuthorization.isRegisteredForItem(stack.getItem(), id) ? TierRegistry.get(id) : null;
+    }
+
+    private static CompoundTag identityData(ItemStack stack) {
+        CompoundTag data = BlockItem.getBlockEntityData(stack);
+        return data == null ? new CompoundTag() : data.copy();
+    }
+
+    /** Do not consume inactive identity as an ordinary untiered schematic material. */
+    public static boolean hasUnresolvedIdentity(ItemStack stack) {
+        CompoundTag data = identityData(stack);
+        return data.contains(UnresolvedTierIdentity.KEY)
+                || data.contains(TIER_KEY) && getTier(stack) == null;
+    }
+
+    public static void preserveUnresolved(ItemStack stack, UnresolvedTierIdentity identity) {
+        if (!(stack.getItem() instanceof BlockItem item)
+                || !identity.blockId().equals(BuiltInRegistries.BLOCK.getKey(item.getBlock()))) return;
+        BlockEntityType<?> type;
+        try {
+            type = requireKineticType(stack);
+        } catch (IllegalArgumentException incompatible) {
+            // A changed block implementation must not make legitimate loot fail.
+            return;
+        }
+        CompoundTag data = identityData(stack);
+        identity.write(data);
+        BlockItem.setBlockEntityData(stack, type, data);
     }
 
     private static BlockEntityType<?> requireKineticType(ItemStack stack) {

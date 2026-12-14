@@ -211,7 +211,17 @@ final class SchematicCannonPlatform {
         if (!payment.reserve(wear, java.util.List.of(handler))
                 || !payment.reserve(consume, java.util.List.of(handler)))
             helper.fail("Rollback fixture failed to simulate both requirements");
-        if (payment.consume(wear, cannon) || !payment.failed() || !payment.paid().isEmpty()
+        boolean consumed = payment.consume(wear, cannon);
+        if (payment.awaitingJournal()) {
+            payment.awaitAdmissionForTest();
+            payment.begin();
+            payment.requirements(new ItemRequirement(java.util.List.of(wear, consume)));
+            if (!payment.reserve(wear, java.util.List.of(handler))
+                    || !payment.reserve(consume, java.util.List.of(handler)))
+                helper.fail("Rollback fixture could not revalidate its admitted plan");
+            consumed = payment.consume(wear, cannon);
+        }
+        if (consumed || !payment.failed() || !payment.paid().isEmpty()
                 || !(denyInsertion ? handler.getStackInSlot(0).isEmpty() : ItemStack.matches(handler.getStackInSlot(0), tool))
                 || !handler.getStackInSlot(1).is(Items.IRON_INGOT))
             helper.fail("Failed real extraction did not roll back the original undamaged tool");
