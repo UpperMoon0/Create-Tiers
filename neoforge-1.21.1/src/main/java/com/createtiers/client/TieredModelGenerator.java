@@ -4,6 +4,7 @@ import com.createtiers.Compat;
 import com.createtiers.CreateTiers;
 import com.createtiers.api.Tier;
 import com.createtiers.api.TierRegistry;
+import com.createtiers.api.TierComponentFamily;
 import com.createtiers.api.TieredNativeKineticBlock;
 import com.createtiers.registry.CreateEncasingVariants;
 import com.createtiers.registry.CreateRegistryReadiness;
@@ -74,26 +75,30 @@ public class TieredModelGenerator {
         generateCogwheelModels(tierName, false, models, resourceManager);
         generateCogwheelModels(tierName, true, models, resourceManager);
         generateItemModels(tierName, models);
-        generateShaftBlockstate(tierName, blockstates);
-        generatePoweredShaftBlockstate(tierName, blockstates);
-        generateCogwheelBlockstate(tierName, false, blockstates);
-        generateCogwheelBlockstate(tierName, true, blockstates);
+        if (tier.generates(TierComponentFamily.SHAFTS)) {
+            generateShaftBlockstate(tierName, blockstates);
+            generatePoweredShaftBlockstate(tierName, blockstates);
+        }
+        if (tier.generates(TierComponentFamily.COGWHEELS)) {
+            generateCogwheelBlockstate(tierName, false, blockstates);
+            generateCogwheelBlockstate(tierName, true, blockstates);
+        }
 
         for (CreateEncasingVariants.Variant variant : CreateEncasingVariants.shaftVariants()) {
             generateEncasedShaftModels(tierName, variant.casingKey(), models, resourceManager);
-            generateEncasedShaftBlockstate(tierName, variant.casingKey(), blockstates);
+            if (tier.generates(TierComponentFamily.SHAFTS)) generateEncasedShaftBlockstate(tierName, variant.casingKey(), blockstates);
         }
         for (CreateEncasingVariants.Variant variant : CreateEncasingVariants.cogwheelVariants()) {
             generateEncasedCogwheelModels(tierName, variant.casingKey(), false, models, resourceManager);
-            generateEncasedCogwheelBlockstate(tierName, variant.casingKey(), false, blockstates);
+            if (tier.generates(TierComponentFamily.COGWHEELS)) generateEncasedCogwheelBlockstate(tierName, variant.casingKey(), false, blockstates);
         }
         for (CreateEncasingVariants.Variant variant : CreateEncasingVariants.largeCogwheelVariants()) {
             generateEncasedCogwheelModels(tierName, variant.casingKey(), true, models, resourceManager);
-            generateEncasedCogwheelBlockstate(tierName, variant.casingKey(), true, blockstates);
+            if (tier.generates(TierComponentFamily.COGWHEELS)) generateEncasedCogwheelBlockstate(tierName, variant.casingKey(), true, blockstates);
         }
 
         generateGearboxModels(tierName, models, resourceManager);
-        generateGearboxBlockstate(tierName, blockstates);
+        if (tier.generates(TierComponentFamily.GEARBOXES)) generateGearboxBlockstate(tierName, blockstates);
 
         generateEncasedItemModels(tierName, models);
         generateGearboxItemModels(tierName, models, resourceManager);

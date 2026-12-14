@@ -78,6 +78,7 @@ public final class TierUpgradeGameTests {
 
     @GameTest(template = GameTestSupport.TEMPLATE, timeoutTicks = 20)
     public static void tierUpgradeRecipeItemRoundTrip(GameTestHelper helper) {
+        TierComponentRegistrationAssertions.verify(helper);
         Tier tier = GameTestSupport.ensureAttachmentTier();
         TierUpgradeRecipe recipe = new TierUpgradeRecipe(
                 new net.minecraft.resources.ResourceLocation(CreateTiers.MOD_ID, "gametest_tier_upgrade_recipe"),

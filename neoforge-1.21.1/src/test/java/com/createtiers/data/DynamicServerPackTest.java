@@ -11,6 +11,7 @@ import java.util.Set;
 
 import com.createtiers.Compat;
 import com.createtiers.api.Tier;
+import com.createtiers.api.TierComponentFamily;
 import com.createtiers.api.TierRegistry;
 import com.createtiers.api.TierUpgradeRegistry;
 import net.minecraft.resources.ResourceLocation;
@@ -48,6 +49,27 @@ class DynamicServerPackTest {
         assertFalse(DynamicServerPack.isResourcesGenerated());
         assertTrue(DynamicServerPack.getTags().isEmpty());
         assertTrue(DynamicServerPack.getLootTables().isEmpty());
+    }
+
+    @Test
+    void disabledFamiliesDoNotCreateMissingBlockTagsOrLoot() {
+        TierRegistry.register(ResourceLocation.fromNamespaceAndPath("createtiers", "attached_only"),
+                Tier.builder().name("attached_only").maxRPM(512).maxSU(2048).components(Set.of()).build());
+        TierRegistry.register(ResourceLocation.fromNamespaceAndPath("createtiers", "controls_only"),
+                Tier.builder().name("controls_only").maxRPM(1024).maxSU(4096)
+                        .components(Set.of(TierComponentFamily.CONTROLS)).build());
+        TierRegistry.freeze();
+        DynamicServerPack.generateResources();
+        String tags = DynamicServerPack.getTags().values().toString();
+        String loot = DynamicServerPack.getLootTables().keySet().toString();
+        assertFalse(tags.contains("attached_only"));
+        assertFalse(loot.contains("attached_only"));
+        assertTrue(tags.contains("clutch_controls_only"));
+        assertTrue(loot.contains("clutch_controls_only"));
+        assertFalse(tags.contains("shaft_controls_only"));
+        assertFalse(loot.contains("shaft_controls_only"));
+        assertFalse(tags.contains("cogwheel_controls_only"));
+        assertFalse(loot.contains("gearbox_controls_only"));
     }
 
     @Test

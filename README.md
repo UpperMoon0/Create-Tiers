@@ -57,7 +57,25 @@ Untiered Create components keep Create's normal configured maximum RPM. A high-s
 
 Tiers must exist before Minecraft freezes the block/item registries. Register them in KubeJS `startup_scripts` or from another mod during initialization. Runtime datapacks cannot create new tier block registry entries.
 
-Each `registerTier` automatically creates the canonical native transmission/control family for that tier: shafts and powered-shaft runtime state, cogwheels, large cogwheels, standard Create encasings discovered from the running Create version, gearbox/vertical gearbox, clutch, gearshift, encased chain drive, adjustable chain gearshift, Rotation Speed Controller, and the metal-girder encased shaft.
+By default, each `registerTier` creates the canonical native transmission/control family for that tier: shafts and powered-shaft runtime state, cogwheels, large cogwheels, standard Create encasings discovered from the running Create version, gearbox/vertical gearbox, clutch, gearshift, encased chain drive, adjustable chain gearshift, Rotation Speed Controller, and the metal-girder encased shaft.
+
+Pack authors may select independent native groups through the batch `components` list or
+`Tier.builder().components(Set<TierComponentFamily>)`. Omit it for all four groups (the
+legacy behavior), or pass an empty list for an attached-upgrade-only tier.
+
+| Group | Generated native components |
+| --- | --- |
+| `shafts` | Shaft, powered-shaft state, shaft encasings, metal-girder encased shaft |
+| `cogwheels` | Small/large cogwheels and their encasings |
+| `gearboxes` | Gearbox and vertical gearbox item |
+| `controls` | Clutch, gearshift, chain drive, adjustable chain gearshift and RPM controller |
+
+For example, `{ name: 'fast', maxRPM: 2048, maxSU: 4096, specialized: true, components: ['shafts', 'controls'] }`
+generates only those two groups. Each selected group includes its required conversion variants;
+attached upgrades and their visual templates remain available independently. Disabled groups
+do not register native blocks/items or generate their loot or block tags. Removing a previously
+generated group is an intrinsic registry-ID removal and requires an explicit backed-up world
+migration; the world manifest prevents silently loading missing IDs.
 
 These are intrinsic tier components. Functional machines and generators are **not** generated automatically; eligible ordinary Create blocks must be explicitly authorized with `registerTierUpgrade`.
 
@@ -121,7 +139,7 @@ Batch declarations reject unknown keys before committing any entries. Check the 
 | `registerCustomTier(namespace, name, maxRPM, maxSU)` | Register a custom namespaced tier ID. Generated component names still use `name`. |
 | `registerCustomTierStyled(namespace, name, maxRPM, maxSU, color, displayName)` | Custom-ID styled form with one shared color. |
 | `registerCustomTierStyled(namespace, name, maxRPM, maxSU, shaftColor, cogwheelColor, displayName)` | Custom-ID styled form with separate colors. |
-| `registerTiers([{ name, maxRPM, maxSU, shaftColor?, cogwheelColor?, displayName?, specialized? }, ...])` | Atomic batch tier registration. `shaftColor` defaults to white; `cogwheelColor` defaults to the shaft color; `displayName` defaults to `name`; `specialized` defaults to false. |
+| `registerTiers([{ name, maxRPM, maxSU, shaftColor?, cogwheelColor?, displayName?, specialized?, components? }, ...])` | Atomic batch tier registration. `shaftColor` defaults to white; `cogwheelColor` defaults to the shaft color; `displayName` defaults to `name`; `specialized` defaults to false; `components` defaults to all families. |
 | `registerTierUpgrade(item, tier)` | Authorize one item+tier pair and enable the default fallback recipe. The tier must already exist. |
 | `registerTierUpgrade(item, tier, defaultRecipe)` | Same, with explicit fallback-recipe control. |
 | `registerTierUpgrades([{ item, tier, defaultRecipe? }, ...])` | Atomic batch authorization; `defaultRecipe` defaults to `true`. All referenced tiers must already exist. |

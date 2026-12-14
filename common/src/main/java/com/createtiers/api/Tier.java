@@ -1,6 +1,8 @@
 package com.createtiers.api;
 
 import java.util.Objects;
+import java.util.EnumSet;
+import java.util.Set;
 
 /**
  * Represents a tier for Create kinetic blocks.
@@ -18,6 +20,7 @@ public class Tier implements Comparable<Tier> {
     private final int cogwheelColor;
     private final String displayName;
     private final boolean specialized;
+    private final Set<TierComponentFamily> components;
 
     /**
      * Creates a new Tier.
@@ -35,6 +38,12 @@ public class Tier implements Comparable<Tier> {
 
     public Tier(String name, int maxRPM, int maxSU, int shaftColor, int cogwheelColor,
             String displayName, boolean specialized) {
+        this(name, maxRPM, maxSU, shaftColor, cogwheelColor, displayName, specialized,
+                EnumSet.allOf(TierComponentFamily.class));
+    }
+
+    public Tier(String name, int maxRPM, int maxSU, int shaftColor, int cogwheelColor,
+            String displayName, boolean specialized, Set<TierComponentFamily> components) {
         this.name = name;
         this.maxRPM = maxRPM;
         this.maxSU = maxSU;
@@ -42,6 +51,7 @@ public class Tier implements Comparable<Tier> {
         this.cogwheelColor = cogwheelColor;
         this.displayName = displayName != null ? displayName : name;
         this.specialized = specialized;
+        this.components = Set.copyOf(components);
     }
 
     public Tier(String name, int maxRPM, int maxSU) {
@@ -57,6 +67,10 @@ public class Tier implements Comparable<Tier> {
 
     /** Opts out of the ordinary monotonic progression validation, not runtime limits. */
     public boolean isSpecialized() { return specialized; }
+
+    public Set<TierComponentFamily> getComponents() { return components; }
+
+    public boolean generates(TierComponentFamily family) { return components.contains(family); }
 
     /** True only when neither independent limit would be reduced. Not recipe authorization. */
     public boolean dominatesOrEquals(Tier other) {
@@ -134,6 +148,7 @@ public class Tier implements Comparable<Tier> {
         private int cogwheelColor = 0xFFFFFF;
         private String displayName = null;
         private boolean specialized = false;
+        private Set<TierComponentFamily> components = EnumSet.allOf(TierComponentFamily.class);
 
         public Builder name(String name) {
             this.name = name;
@@ -176,8 +191,13 @@ public class Tier implements Comparable<Tier> {
             return this;
         }
 
+        public Builder components(Set<TierComponentFamily> components) {
+            this.components = Set.copyOf(components);
+            return this;
+        }
+
         public Tier build() {
-            return new Tier(name, maxRPM, maxSU, shaftColor, cogwheelColor, displayName, specialized);
+            return new Tier(name, maxRPM, maxSU, shaftColor, cogwheelColor, displayName, specialized, components);
         }
     }
 }

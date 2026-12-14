@@ -10,6 +10,8 @@ import java.util.List;
 import java.util.Map;
 
 import com.createtiers.api.Tier;
+import com.createtiers.api.TierComponentFamily;
+import java.util.Set;
 import com.createtiers.api.TierRegistry;
 import com.createtiers.api.TierUpgradeRegistry;
 import net.minecraft.resources.ResourceLocation;
@@ -83,6 +85,25 @@ class CreateTiersBindingTest {
                 Map.of("name", "invalid", "maxRPM", 256, "maxSU", 1024, "specialized", "yes"))));
         assertTrue(failure.getMessage().contains("specialized"));
         assertEquals(2, TierRegistry.size());
+    }
+
+    @Test
+    void componentFamiliesAreExplicitImmutableAndDefaultToAll() {
+        CreateTiersBinding.registerTiers(List.of(
+                Map.of("name", "legacy", "maxRPM", 128, "maxSU", 512),
+                Map.of("name", "only_shaft", "maxRPM", 256, "maxSU", 1024, "components", List.of("shafts")),
+                Map.of("name", "attached_only", "maxRPM", 512, "maxSU", 2048, "components", List.of())));
+        assertEquals(Set.of(TierComponentFamily.values()), CreateTiersBinding.getTier("legacy").getComponents());
+        assertEquals(Set.of(TierComponentFamily.SHAFTS), CreateTiersBinding.getTier("only_shaft").getComponents());
+        assertTrue(CreateTiersBinding.getTier("attached_only").getComponents().isEmpty());
+        assertThrows(UnsupportedOperationException.class, () -> CreateTiersBinding.getTier("only_shaft")
+                .getComponents().add(TierComponentFamily.CONTROLS));
+        for (Object bad : List.of(List.of("shaft"), List.of("shafts", "shafts"), List.of(1), "shafts")) {
+            var failure = assertThrows(IllegalArgumentException.class, () -> CreateTiersBinding.registerTiers(List.of(
+                    Map.of("name", "invalid", "maxRPM", 512, "maxSU", 2048, "components", bad))));
+            assertTrue(failure.getMessage().contains("components"));
+            assertEquals(3, TierRegistry.size());
+        }
     }
 
     @Test

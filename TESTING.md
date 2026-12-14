@@ -605,3 +605,10 @@ checks. Sharding the persisted-world matrix is allowed; omitting a case or
 combining evidence from different candidate revisions is not. This contract
 extension belongs to the reviewed, signed central CI change after the
 0.3.1 baseline is established.
+
+
+The native GameTest startup fixture includes a specialized attached-only tier,
+a shaft-only tier, a cogwheel-only tier, and a gearbox/control-only tier.
+The tier-upgrade recipe round-trip verifies actual block/item registry presence,
+dependent powered/girder and vertical gearbox variants, absent disabled IDs,
+and attached-only item identity independently on both loaders.

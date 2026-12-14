@@ -45,7 +45,8 @@ public class CreateTiersBinding {
             ResourceLocation id = ResourceLocation.fromNamespaceAndPath("createtiers", name);
             Tier tier = Tier.builder().name(name).maxRPM(maxRPM).maxSU(maxSU)
                     .shaftColor(shaftColor).cogwheelColor(cogwheelColor).displayName(displayName)
-                    .specialized(optionalBoolean(tierData, "specialized", false, index)).build();
+                    .specialized(optionalBoolean(tierData, "specialized", false, index))
+                    .components(BatchRegistrationSchema.components(tierData, index)).build();
             if (registrations.putIfAbsent(id, tier) != null) {
                 throw fieldError(index, "name", "duplicates another tier in this batch");
             }
