@@ -1,20 +1,15 @@
 package com.createtiers.client;
 
 import com.createtiers.CreateTiers;
-import com.createtiers.api.Tier;
-import com.createtiers.api.TierUpgradeRegistry;
 import com.createtiers.api.TieredNativeKineticBlock;
-import com.createtiers.api.Tier;
 import com.createtiers.content.kinetics.TieredCogwheelBlock;
 import com.createtiers.content.kinetics.TieredEncasedCogwheelBlock;
 import com.createtiers.content.kinetics.TieredEncasedShaftBlock;
 import com.createtiers.content.kinetics.TieredGearboxBlock;
 import com.createtiers.content.kinetics.TieredShaftBlock;
 import com.createtiers.registry.ModBlocks;
-import com.createtiers.foundation.item.TierUpgradeItemData;
 import com.simibubi.create.content.kinetics.base.KineticBlockEntityRenderer;
 import net.minecraft.network.chat.Component;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.packs.PackLocationInfo;
 import net.minecraft.server.packs.PackSelectionConfig;
 import net.minecraft.server.packs.PackType;
@@ -46,10 +41,6 @@ public class ClientEventHandler {
 
             SuperByteBufferCache.getInstance().registerCompartment(KineticBlockEntityRenderer.KINETIC_BLOCK);
 
-            DynamicResourcePack.clear();
-
-            CreateTiers.LOGGER.info("Create-Tiers dynamic models generated successfully!");
-
             dynamicResourcePack = new DynamicResourcePack();
 
             event.addRepositorySource((packConsumer) -> {
@@ -59,7 +50,7 @@ public class ClientEventHandler {
                     PackSource.BUILT_IN,
                     java.util.Optional.empty()
                 );
-                PackSelectionConfig selectionConfig = new PackSelectionConfig(true, Pack.Position.TOP, true);
+                PackSelectionConfig selectionConfig = new PackSelectionConfig(true, Pack.Position.BOTTOM, true);
                 Pack.ResourcesSupplier resourcesSupplier = new Pack.ResourcesSupplier() {
                     @Override
                     public net.minecraft.server.packs.PackResources openPrimary(PackLocationInfo loc) {
@@ -193,22 +184,7 @@ public class ClientEventHandler {
             return -1;
         }, nativeRelayItems.toArray(new net.minecraft.world.item.Item[0]));
 
-        java.util.Set<Item> upgradeItems = new java.util.LinkedHashSet<>();
-        for (TierUpgradeRegistry.Registration registration : TierUpgradeRegistry.getAll()) {
-            Item item = BuiltInRegistries.ITEM.get(registration.itemId());
-            if (registration.itemId().equals(BuiltInRegistries.ITEM.getKey(item))) {
-                upgradeItems.add(item);
-            }
-        }
-
-        if (!upgradeItems.isEmpty()) {
-            event.register((stack, tintIndex) -> {
-                Tier tier = TierUpgradeItemData.getTier(stack);
-                if (tier == null) return -1;
-                if (tintIndex == 0) return tier.getShaftColor();
-                if (tintIndex == 1) return tier.getCogwheelColor();
-                return -1;
-            }, upgradeItems.toArray(new Item[0]));
-        }
+        // Attached upgrades use reserved baked-quad channels resolved by ItemColorsTierMixin.
+        // Do not replace item-wide addon providers: their registration order must not matter.
     }
 }

@@ -116,6 +116,12 @@ repositories {
     maven { url = 'https://maven.quiltmc.org/repository/release/' }
 }
 
+configurations {
+    // Production visual signatures expose compile-only APIs to their tests.
+    // Runtime dependencies still supply the implementation when tests execute.
+    testCompileOnly.extendsFrom compileOnly
+}
+
 dependencies {
     minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
     annotationProcessor "org.spongepowered:mixin:0.8.7:processor"
@@ -144,6 +150,41 @@ dependencies {
 mixin {
     add sourceSets.main, "createtiers-refmap.json"
     config "createtiers.mixins.json"
+}
+
+// MixinGradle writes both the AP map and its artifact-named copy under the
+// compiler's temporary directory. They are not Java class files: declare all
+// of them as compile outputs so cache hits cannot silently omit the refmap.
+// Keep MixinGradle responsible for generating and contributing the map once.
+tasks.named('compileJava', JavaCompile).configure { compileTask ->
+    options.incremental = false // The refmap aggregates selectors across the source set.
+    inputs.files(tasks.named('createMcpToSrg'))
+    outputs.files(providers.provider {
+        [
+            compileTask.ext.refMapFile,
+            compileTask.ext.outTsrgFile,
+            new File(compileTask.ext.refMapFile.parentFile, compileTask.ext.refMap.toString())
+        ]
+    })
+}
+
+def forgeArchive = tasks.named('jar', Jar).flatMap { it.archiveFile }
+def forgeMappings = tasks.named('createMcpToSrg').flatMap { it.output }
+def pythonCommand = System.getProperty('os.name').toLowerCase().contains('windows')
+        ? ['py', '-3']
+        : ['python3']
+tasks.register('verifyForgeArtifact', Exec) {
+    group = 'verification'
+    description = 'Check the final reobfuscated Forge JAR contains its usable production refmap.'
+    dependsOn 'reobfJar'
+    inputs.file(forgeArchive)
+    inputs.file(forgeMappings)
+    inputs.file(rootProject.file('tools/verify_forge_artifact.py'))
+    doFirst {
+        commandLine(*(pythonCommand + [rootProject.file('tools/verify_forge_artifact.py').absolutePath,
+                                       forgeArchive.get().asFile.absolutePath,
+                                       '--mappings', forgeMappings.get().asFile.absolutePath, '--negative-control']))
+    }
 }
 jar {
     manifest {
@@ -196,4 +237,65 @@ def prepareGameTestKubeJs = tasks.register('prepareGameTestKubeJs', Copy) {
 
 tasks.matching { it.name == 'runGameTestServer' }.configureEach {
     dependsOn prepareGameTestKubeJs
+}
+
+// Production Forge acceptance must use a reobfuscated probe as well as the
+// reobfuscated mod. Test probes stay outside build/libs and the release bundle.
+def forgeAcceptance = sourceSets.create('forgeAcceptance')
+forgeAcceptance.java.srcDir '../common/src/clientAcceptance/java'
+forgeAcceptance.compileClasspath += sourceSets.main.compileClasspath
+tasks.named(forgeAcceptance.compileJavaTaskName, JavaCompile).configure {
+    options.compilerArgs += ['-proc:none']
+}
+
+tasks.register('forgeAcceptanceJar', Jar) {
+    group = 'verification'
+    description = 'Build the intermediate test-only Forge client observer.'
+    archiveFileName = 'ct-forge-production-observer-intermediate.jar'
+    destinationDirectory = layout.buildDirectory.dir('intermediates/forge-acceptance')
+    from(forgeAcceptance.output)
+}
+
+reobf {
+    forgeAcceptanceJar {}
+}
+
+// MixinGradle contributes the production refmap and MixinConfigs manifest
+// attribute to every reobf archive, even this unrelated observer. Never put
+// that intermediate on the game classpath: it would supply the missing map
+// to the historical broken JAR and invalidate the negative control.
+// Copy only the already-reobfuscated observer classes and its own metadata
+// into a new, non-reobf JAR with a fresh manifest.
+def observerIntermediate = tasks.named('forgeAcceptanceJar', Jar).flatMap { it.archiveFile }
+def isolatedObserver = tasks.register('isolatedForgeAcceptanceJar', Jar) {
+    group = 'verification'
+    description = 'Package isolated reobfuscated Forge probe without product mixin resources.'
+    dependsOn 'reobfForgeAcceptanceJar'
+    archiveFileName = 'ct-forge-production-observer.jar'
+    destinationDirectory = layout.buildDirectory.dir('forge-acceptance')
+    duplicatesStrategy = DuplicatesStrategy.FAIL
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+    from({ zipTree(observerIntermediate.get().asFile) }) {
+        include 'ctacceptance/**/*.class', 'META-INF/mods.toml', 'pack.mcmeta'
+    }
+}
+def observerArchive = isolatedObserver.flatMap { it.archiveFile }
+tasks.register('verifyForgeAcceptanceObserver', Exec) {
+    group = 'verification'
+    dependsOn isolatedObserver
+    inputs.file(observerIntermediate)
+    inputs.file(observerArchive)
+    inputs.file(rootProject.file('tools/verify_forge_observer.py'))
+    doFirst {
+        commandLine(*(pythonCommand + [rootProject.file('tools/verify_forge_observer.py').absolutePath,
+                                       observerArchive.get().asFile.absolutePath,
+                                       observerIntermediate.get().asFile.absolutePath]))
+    }
+}
+
+tasks.register('forgeAcceptanceArtifacts') {
+    group = 'verification'
+    // Preserve the exact candidate produced by the earlier core gate.
+    dependsOn 'verifyForgeAcceptanceObserver'
 }

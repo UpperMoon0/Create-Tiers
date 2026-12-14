@@ -184,10 +184,18 @@ neoForge {
 configurations {
     runtimeClasspath.extendsFrom localRuntime
     testImplementation.extendsFrom testLocal
+    // Tests compile against main classes whose signatures expose compile-only
+    // APIs (for example Flywheel PartialModel). Runtime dependencies still own
+    // the actual implementation used when those tests execute.
+    testCompileOnly.extendsFrom compileOnly
 }
 
 dependencies {
-    implementation "com.simibubi.create:create-${minecraft_version}:${create_version}"
+    implementation("com.simibubi.create:create-${minecraft_version}:${create_version}:slim") { transitive = false }
+    implementation "net.createmod.ponder:ponder-neoforge:${ponder_version}+mc${minecraft_version}"
+    compileOnly "dev.engine-room.flywheel:flywheel-neoforge-api-${minecraft_version}:${flywheel_version}"
+    runtimeOnly "dev.engine-room.flywheel:flywheel-neoforge-${minecraft_version}:${flywheel_version}"
+    implementation "com.tterrag.registrate:Registrate:${registrate_version}"
     implementation "dev.latvian.mods:kubejs-neoforge:2101.7.2-build.363"
     compileOnly "curse.maven:jade-324717:${jade_version}"
     localRuntime "curse.maven:jade-324717:${jade_version}"
@@ -231,6 +239,16 @@ publishing {
     }
 }
 
+// ModDevGradle configures the FML test runtime but does not select a JUnit
+// engine. Without this, Gradle's default JUnit 4 discovery silently runs zero
+// of our Jupiter tests.
+tasks.withType(Test).configureEach {
+    useJUnitPlatform()
+    testLogging {
+        events "passed", "skipped", "failed"
+    }
+}
+
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
 }
@@ -250,4 +268,32 @@ def prepareGameTestKubeJs = tasks.register('prepareGameTestKubeJs', Copy) {
 
 tasks.matching { it.name == 'runGameTestServer' }.configureEach {
     dependsOn prepareGameTestKubeJs
+}
+
+
+// Isolated native client acceptance fixtures; these are never on the main
+// runtime classpath or under build/libs (release artifact selection).
+def clientAcceptance = sourceSets.create('clientAcceptance')
+clientAcceptance.java.srcDir '../common/src/clientAcceptance/java'
+clientAcceptance.compileClasspath += sourceSets.main.compileClasspath
+tasks.named(clientAcceptance.compileJavaTaskName, JavaCompile).configure {
+    options.compilerArgs += ['-proc:none']
+}
+
+['fixture', 'observer'].each { kind ->
+    tasks.register("clientAcceptance${kind.capitalize()}Jar", Jar) {
+        group = 'verification'
+        description = "Build the test-only native client ${kind} mod."
+        archiveFileName = "ct-acceptance-${kind}.jar"
+        destinationDirectory = layout.buildDirectory.dir('client-acceptance')
+        from(clientAcceptance.output) {
+            include "ctacceptance/${kind}/**"
+        }
+        from(layout.projectDirectory.dir("src/clientAcceptance/${kind}"))
+    }
+}
+
+tasks.register('clientAcceptanceArtifacts') {
+    group = 'verification'
+    dependsOn 'jar', 'clientAcceptanceFixtureJar', 'clientAcceptanceObserverJar'
 }

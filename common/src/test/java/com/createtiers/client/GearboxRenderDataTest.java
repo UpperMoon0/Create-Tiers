@@ -1,111 +1,56 @@
 package com.createtiers.client;
 
-import java.util.EnumMap;
-import java.util.Map;
-
+import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.TestInstance;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
-@TestInstance(TestInstance.Lifecycle.PER_CLASS)
-public class GearboxRenderDataTest {
+class GearboxRenderDataTest {
+    private static final Direction[] FACES = {
+            Direction.DOWN, Direction.UP, Direction.NORTH,
+            Direction.SOUTH, Direction.WEST, Direction.EAST
+    };
 
-    enum Direction {
-        NORTH, SOUTH, EAST, WEST, UP, DOWN;
-
-        enum Axis { X, Y, Z }
-    }
-
-    @Test
-    void calculateShaftDirectionsExcludesBoxAxis() {
-        Direction.Axis boxAxis = Direction.Axis.Y;
-
-        Map<Direction, Direction.Axis> expectedShafts = new EnumMap<>(Direction.class);
-        for (Direction direction : Direction.values()) {
-            if (direction != Direction.UP && direction != Direction.DOWN) {
-                expectedShafts.put(direction, getAxis(direction));
-            }
-        }
-
-        assertEquals(4, expectedShafts.size());
-        assertTrue(expectedShafts.containsKey(Direction.NORTH));
-        assertTrue(expectedShafts.containsKey(Direction.SOUTH));
-        assertTrue(expectedShafts.containsKey(Direction.EAST));
-        assertTrue(expectedShafts.containsKey(Direction.WEST));
-        assertFalse(expectedShafts.containsKey(Direction.UP));
-        assertFalse(expectedShafts.containsKey(Direction.DOWN));
-    }
-
-    private Direction.Axis getAxis(Direction direction) {
-        return switch (direction) {
-            case NORTH, SOUTH -> Direction.Axis.Z;
-            case EAST, WEST -> Direction.Axis.X;
-            case UP, DOWN -> Direction.Axis.Y;
-        };
-    }
-
-    private float calculateSpeed(Direction direction, float speed, Direction sourceFacing) {
-        if (speed != 0 && sourceFacing != null) {
-            if (getAxis(sourceFacing) == getAxis(direction)) {
-                speed *= sourceFacing == direction ? 1 : -1;
-            }
-        }
-        return speed;
-    }
+    // Rows are source faces; columns are rendered half-shaft faces in FACES order.
+    // This is the face-specific Create gearbox contract, including negative directions.
+    private static final int[][] SIGNS = {
+            { 1, -1, -1,  1, -1,  1},
+            {-1,  1,  1, -1,  1, -1},
+            {-1,  1,  1, -1, -1,  1},
+            { 1, -1, -1,  1,  1, -1},
+            {-1,  1, -1,  1,  1, -1},
+            { 1, -1,  1, -1, -1,  1}
+    };
 
     @Test
-    void speedCalculationWithSameAxis() {
-        float speed = 60f;
-        Direction sourceFacing = Direction.NORTH;
-
-        for (Direction direction : Direction.values()) {
-            if (getAxis(direction) == getAxis(sourceFacing)) {
-                float expectedSpeed = sourceFacing == direction ? speed : -speed;
-                float actualSpeed = calculateSpeed(direction, speed, sourceFacing);
-                assertEquals(expectedSpeed, actualSpeed,
-                    "Speed calculation mismatch for direction: " + direction);
+    void productionSpeedMatchesEverySourceAndRenderedFaceAtBothSpeedSigns() {
+        for (float speed : new float[] {64, -64}) {
+            for (int source = 0; source < FACES.length; source++) {
+                for (int face = 0; face < FACES.length; face++) {
+                    assertEquals(speed * SIGNS[source][face],
+                            TieredGearboxVisual.getDirectionalSpeed(speed, FACES[source], FACES[face]),
+                            "source=" + FACES[source] + ", face=" + FACES[face] + ", speed=" + speed);
+                }
             }
         }
     }
 
     @Test
-    void speedCalculationWithoutSourceFacing() {
-        float speed = 60f;
-        Direction sourceFacing = null;
-
-        for (Direction direction : Direction.values()) {
-            float actualSpeed = calculateSpeed(direction, speed, sourceFacing);
-            assertEquals(speed, actualSpeed,
-                "Speed should be unchanged without source facing for direction: " + direction);
+    void stationaryAndSourceFreeFacesDoNotAcquireRotation() {
+        for (Direction source : FACES) {
+            for (Direction face : FACES) {
+                assertEquals(0, TieredGearboxVisual.getDirectionalSpeed(0, source, face));
+                assertEquals(64, TieredGearboxVisual.getDirectionalSpeed(64, null, face));
+                assertEquals(-64, TieredGearboxVisual.getDirectionalSpeed(-64, null, face));
+            }
         }
     }
 
-    record GearboxRenderState(
-        int tierColor,
-        Direction.Axis boxAxis,
-        Map<Direction, Float> shaftSpeeds,
-        float primaryAngle
-    ) {}
-
     @Test
-    void renderStateRecordHoldsCorrectState() {
-        Map<Direction, Float> shaftSpeeds = new EnumMap<>(Direction.class);
-        shaftSpeeds.put(Direction.NORTH, 60f);
-        shaftSpeeds.put(Direction.SOUTH, -60f);
-
-        GearboxRenderState state = new GearboxRenderState(
-            0xFF8800,
-            Direction.Axis.Y,
-            shaftSpeeds,
-            1.5f
-        );
-
-        assertEquals(0xFF8800, state.tierColor());
-        assertEquals(Direction.Axis.Y, state.boxAxis());
-        assertEquals(2, state.shaftSpeeds().size());
-        assertEquals(60f, state.shaftSpeeds().get(Direction.NORTH));
-        assertEquals(-60f, state.shaftSpeeds().get(Direction.SOUTH));
-        assertEquals(1.5f, state.primaryAngle());
+    void changingSourceReversesTheOpposingFaceWithoutChangingItsGeometry() {
+        assertEquals(64, TieredGearboxVisual.getDirectionalSpeed(64, Direction.WEST, Direction.WEST));
+        assertEquals(-64, TieredGearboxVisual.getDirectionalSpeed(64, Direction.EAST, Direction.WEST));
+        assertEquals(64, TieredGearboxVisual.getDirectionalSpeed(64, Direction.NORTH, Direction.NORTH));
+        assertEquals(-64, TieredGearboxVisual.getDirectionalSpeed(64, Direction.SOUTH, Direction.NORTH));
     }
 }

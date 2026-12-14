@@ -1,15 +1,10 @@
 package com.createtiers.mixin;
 
-import com.createtiers.api.IAttachedTierBlockEntity;
-import com.createtiers.api.Tier;
-import com.createtiers.api.TierRegistry;
-import com.createtiers.api.TierUpgradeRegistry;
-import com.createtiers.foundation.item.TierUpgradeItemData;
+import com.createtiers.foundation.utility.AttachedTierDrops;
+
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -44,22 +39,6 @@ public abstract class TierUpgradeBlockDropsMixin {
     }
 
     private static void createtiers$preserve(BlockState state, @Nullable BlockEntity blockEntity, List<ItemStack> drops) {
-        if (!(blockEntity instanceof IAttachedTierBlockEntity attachable)) {
-            return;
-        }
-        Tier tier = attachable.getAttachedTier();
-        if (tier == null) {
-            return;
-        }
-
-        for (ItemStack drop : drops) {
-            if (drop.getItem() instanceof BlockItem blockItem && blockItem.getBlock() == state.getBlock()) {
-                var tierId = TierRegistry.getId(tier);
-                var itemId = BuiltInRegistries.ITEM.getKey(drop.getItem());
-                if (tierId != null && TierUpgradeRegistry.isRegistered(itemId, tierId)) {
-                    TierUpgradeItemData.setTier(drop, blockEntity.getType(), tier);
-                }
-            }
-        }
+        AttachedTierDrops.preserve(state, blockEntity, drops);
     }
 }

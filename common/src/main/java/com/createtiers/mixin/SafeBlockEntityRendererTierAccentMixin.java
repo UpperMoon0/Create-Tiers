@@ -25,7 +25,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(value = SafeBlockEntityRenderer.class, remap = false)
 public abstract class SafeBlockEntityRendererTierAccentMixin {
 
-    @Inject(method = "render", at = @At("TAIL"))
+    @Inject(method = "render", remap = true, at = @At("TAIL"))
     private void createtiers$renderAttachedTierAccent(BlockEntity blockEntity, float partialTicks, PoseStack poseStack,
             MultiBufferSource bufferSource, int light, int overlay, CallbackInfo ci) {
         if (KineticDebugger.isActive() || !(blockEntity instanceof KineticBlockEntity kinetic)

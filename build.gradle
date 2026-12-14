@@ -4,10 +4,14 @@ plugins {
 
 allprojects {
     group = 'com.createtiers'
-    version = '0.2.1'
+    version = mod_version
 
     tasks.withType(JavaCompile).configureEach {
         options.encoding = 'UTF-8'
+    }
+
+    tasks.withType(Jar).configureEach {
+        from(rootProject.file('LICENSE'))
     }
 
     idea {
@@ -37,7 +41,7 @@ tasks.register('testAllTargets') {
 tasks.register('buildAllTargets') {
     group = 'verification'
     description = 'Build every supported loader target.'
-    dependsOn ':forge-1.20.1:build', ':neoforge-1.21.1:build'
+    dependsOn ':forge-1.20.1:build', ':forge-1.20.1:verifyForgeArtifact', ':neoforge-1.21.1:build'
 }
 
 tasks.register('gameTestAllTargets') {

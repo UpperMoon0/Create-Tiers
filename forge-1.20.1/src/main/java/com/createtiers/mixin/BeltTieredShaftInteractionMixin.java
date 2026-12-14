@@ -19,7 +19,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(value = BeltBlock.class, remap = false)
 public abstract class BeltTieredShaftInteractionMixin {
 
-    @Inject(method = "use", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "use", remap = true, at = @At("HEAD"), cancellable = true)
     private void createtiers$addTieredPulley(BlockState state, Level level, BlockPos pos,
             Player player, InteractionHand hand, BlockHitResult hit,
             CallbackInfoReturnable<InteractionResult> cir) {

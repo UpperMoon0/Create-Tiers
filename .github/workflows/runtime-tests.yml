@@ -80,10 +80,68 @@ jobs:
             ${{ matrix.target }}/run/crash-reports/**
           if-no-files-found: ignore
 
+  native-client:
+    name: Native NeoForge client error-screen regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Install isolated graphical test dependencies
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth xdotool imagemagick libgl1-mesa-dri libglx-mesa0 libopenal1 libpulse0
+          python3 -m venv "$RUNNER_TEMP/ct-client-venv"
+          "$RUNNER_TEMP/ct-client-venv/bin/pip" install -r tools/client_acceptance_requirements.txt
+      - name: Build exact-head candidate and isolated observer/fixture
+        env:
+          EXACT_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXACT_HEAD"
+          chmod +x gradlew
+          ./gradlew :neoforge-1.21.1:clientAcceptanceArtifacts --stacktrace --no-daemon
+      - name: Reproduce historical crash and verify native error screen and healthy reloads
+        env:
+          EXACT_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^mod_version=//p' gradle.properties | tr -d '\r')"
+          xvfb-run -a -s '-screen 0 1440x900x24' "$RUNNER_TEMP/ct-client-venv/bin/python" \
+            tools/client_acceptance.py \
+            --head "$EXACT_HEAD" \
+            --candidate "neoforge-1.21.1/build/libs/create-tiers-neoforge-1.21.1-$version.jar" \
+            --fixture neoforge-1.21.1/build/client-acceptance/ct-acceptance-fixture.jar \
+            --observer neoforge-1.21.1/build/client-acceptance/ct-acceptance-observer.jar \
+            --installation "$RUNNER_TEMP/ct-production-install" \
+            --evidence build/client-acceptance
+      - name: Upload native client evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-client-acceptance
+          path: |
+            build/client-acceptance/summary.json
+            build/client-acceptance/*/result.json
+            build/client-acceptance/*/process.log
+            build/client-acceptance/*/logs/latest.log
+            build/client-acceptance/*/crash-reports/**
+            build/client-acceptance/*/observations/*.txt
+            build/client-acceptance/*/screen.png
+          if-no-files-found: ignore
+
   required-runtime:
     name: Required runtime verification
     if: always()
-    needs: [select, gametest]
+    needs: [select, gametest, native-client]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -100,10 +158,12 @@ jobs:
           EXACT_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
           SELECT_RESULT: ${{ needs.select.result }}
           MATRIX_RESULT: ${{ needs.gametest.result }}
+          NATIVE_CLIENT_RESULT: ${{ needs.native-client.result }}
         shell: bash
         run: |
           test "$SELECT_RESULT" = success
           test "$MATRIX_RESULT" = success
+          test "$NATIVE_CLIENT_RESULT" = success
           python3 tools/runtime_verification.py \
             --verify-receipts build/runtime-results \
             --head "$EXACT_HEAD"

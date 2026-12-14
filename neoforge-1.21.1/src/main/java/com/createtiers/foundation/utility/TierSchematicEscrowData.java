@@ -1,0 +1,52 @@
+package com.createtiers.foundation.utility;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.saveddata.SavedData;
+
+import java.util.List;
+
+/** SavedData is scoped to the dimension, not the block entity's lifetime. */
+public final class TierSchematicEscrowData extends SavedData {
+    public static final String ID = "createtiers_schematic_recovery";
+    private final TierSchematicEscrow recovery;
+
+    public TierSchematicEscrowData() { this(new TierSchematicEscrow()); }
+    private TierSchematicEscrowData(TierSchematicEscrow recovery) { this.recovery = recovery; }
+
+    public static TierSchematicEscrowData load(CompoundTag tag, HolderLookup.Provider registries) {
+        return new TierSchematicEscrowData(TierSchematicEscrow.load(tag));
+    }
+
+    public static TierSchematicEscrowData get(ServerLevel level) {
+        return level.getDataStorage().computeIfAbsent(new SavedData.Factory<>(TierSchematicEscrowData::new, TierSchematicEscrowData::load), ID);
+    }
+
+    @Override
+    public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+        return recovery.save(tag);
+    }
+
+    public void holdFlight(BlockPos origin, CompoundTag data) {
+        recovery.holdFlight(origin, data);
+        setDirty();
+    }
+
+    public void holdItems(ServerLevel level, BlockPos origin, List<ItemStack> stacks) {
+        if (stacks.isEmpty()) return;
+        recovery.holdItems(level, origin, stacks);
+        setDirty();
+    }
+
+    public static void tick(ServerLevel level) {
+        TierSchematicEscrowData data = get(level);
+        data.recovery.tick(level, data::setDirty);
+    }
+
+    public int conflictsAt(BlockPos pos) { return recovery.conflictsAt(pos); }
+
+    public int pendingAt(BlockPos pos) { return recovery.pendingAt(pos); }
+}

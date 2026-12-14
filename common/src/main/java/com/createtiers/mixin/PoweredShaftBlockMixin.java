@@ -18,13 +18,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(value = PoweredShaftBlock.class, remap = false)
 public abstract class PoweredShaftBlockMixin {
 
-    @Inject(method = "tick", at = @At("HEAD"))
+    @Inject(method = "tick", remap = true, at = @At("HEAD"))
     private void createtiers$captureAttachedTierBeforePoweredShaftRevert(
             BlockState state, ServerLevel level, BlockPos pos, RandomSource random, CallbackInfo ci) {
         AttachedTierTransfer.begin(level, pos);
     }
 
-    @Inject(method = "tick", at = @At("RETURN"))
+    @Inject(method = "tick", remap = true, at = @At("RETURN"))
     private void createtiers$restoreAttachedTierAfterPoweredShaftRevert(
             BlockState state, ServerLevel level, BlockPos pos, RandomSource random, CallbackInfo ci) {
         AttachedTierTransfer.end(level, pos);

@@ -23,6 +23,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BooleanSupplier;
 
 /**
  * A dynamic resource pack that generates models and blockstates at runtime.
@@ -44,6 +45,7 @@ public class DynamicResourcePack implements PackResources {
     // Track if resources have been generated
     private static volatile boolean resourcesGenerated = false;
     private static final Object GENERATION_LOCK = new Object();
+    private static boolean generationInProgress;
 
     // Pack metadata
     private final PackMetadataSection metadata;
@@ -132,6 +134,7 @@ public class DynamicResourcePack implements PackResources {
         synchronized (GENERATION_LOCK) {
             MODELS.clear();
             GRAYSCALE_TEXTURES.clear();
+            GRAYSCALE_CACHE.clear();
             for (Map.Entry<ResourceLocation, JsonElement> entry : models.entrySet()) {
                 addModel(entry.getKey(), entry.getValue());
             }
@@ -160,27 +163,38 @@ public class DynamicResourcePack implements PackResources {
      * Ensure resources are generated before attempting to retrieve them.
      */
     private static void ensureResourcesGenerated() {
-        if (!resourcesGenerated) {
-            synchronized (GENERATION_LOCK) {
-                if (!resourcesGenerated) {
-                    // Check if tiers are registered yet
-                    if (TierRegistry.size() == 0) {
-                        CreateTiers.LOGGER.warn("TierRegistry is empty - cannot generate resources yet.");
-                        return;
-                    }
+        if (!resourcesGenerated && TierRegistry.size() != 0) {
+            // Defer access to Minecraft until after registry readiness is established.
+            TieredModelGenerator.ensureModelsGenerated(
+                    () -> net.minecraft.client.Minecraft.getInstance().getResourceManager());
+        }
+    }
 
-                    CreateTiers.LOGGER.info("Generating Create-Tiers dynamic resources...");
-                    // We need a resource manager here. Since this is called from getResource, we
-                    // can't easily get it.
-                    // But generateAllModels is also called from ModelManagerMixin which DOES have
-                    // it.
-                    // If we reach here, it means the mixin didn't run or failed.
-                    // For now, we'll try to get it from Minecraft.
-                    TieredModelGenerator
-                            .generateAllModels(net.minecraft.client.Minecraft.getInstance().getResourceManager());
-                }
+    /**
+     * Shared eager/lazy entry gate. A skipped request never clears resources or
+     * marks generation complete. Guard recursive resource queries during reload.
+     */
+    static boolean generateIfReady(boolean onlyIfMissing, BooleanSupplier ready, Runnable generate) {
+        synchronized (GENERATION_LOCK) {
+            if (generationInProgress || (onlyIfMissing && resourcesGenerated)) {
+                return false;
+            }
+            if (!ready.getAsBoolean()) {
+                CreateTiers.LOGGER.debug("Skipping dynamic model generation: Create block registration is incomplete");
+                return false;
+            }
+            generationInProgress = true;
+            try {
+                generate.run();
+                return true;
+            } finally {
+                generationInProgress = false;
             }
         }
+    }
+
+    static boolean isResourcesGenerated() {
+        return resourcesGenerated;
     }
 
     @Override
@@ -242,6 +256,12 @@ public class DynamicResourcePack implements PackResources {
             }
         }
 
+        if (path.startsWith("textures/block/grayscale/") && path.endsWith(".png.mcmeta")) {
+            ResourceLocation image = Compat.rl(namespace, path.substring(0, path.length() - ".mcmeta".length()));
+            return GeneratedTextureSource.metadata(
+                    net.minecraft.client.Minecraft.getInstance().getResourceManager(), image);
+        }
+
         // Handle textures - Minecraft requests "textures/block/grayscale/shaft.png"
         if (path.startsWith("textures/block/grayscale/") && path.endsWith(".png")) {
             return getGrayscaleTextureStream(location);
@@ -273,29 +293,13 @@ public class DynamicResourcePack implements PackResources {
                 net.minecraft.server.packs.resources.ResourceManager rm = net.minecraft.client.Minecraft.getInstance()
                         .getResourceManager();
 
-                // Try different possible paths for the original texture in Create
-                String[] possiblePaths = {
-                        "textures/block/" + fileName,
-                        "textures/block/kinetic/" + fileName
-                };
-
-                net.minecraft.server.packs.resources.Resource originalResource = null;
-                ResourceLocation usedLoc = null;
-
-                for (String p : possiblePaths) {
-                    ResourceLocation loc = Compat.rl("create", p);
-                    java.util.Optional<net.minecraft.server.packs.resources.Resource> res = rm.getResource(loc);
-                    if (res.isPresent()) {
-                        originalResource = res.get();
-                        usedLoc = loc;
-                        break;
-                    }
-                }
-
-                if (originalResource == null) {
+                GeneratedTextureSource.Source source = GeneratedTextureSource.find(rm, location);
+                if (source == null) {
                     CreateTiers.LOGGER.error("Could not find original Create texture for grayscaling: {}", fileName);
                     return null;
                 }
+                var originalResource = source.texture();
+                ResourceLocation usedLoc = source.location();
 
                 CreateTiers.LOGGER.debug("Grayscaling texture {} from {}", location, usedLoc);
 
@@ -376,6 +380,9 @@ public class DynamicResourcePack implements PackResources {
             GRAYSCALE_TEXTURES.forEach(loc -> {
                 if (loc.getPath().startsWith(path)) {
                     output.accept(loc, getGrayscaleTextureStream(loc));
+                    IoSupplier<InputStream> metadata = GeneratedTextureSource.metadata(
+                            net.minecraft.client.Minecraft.getInstance().getResourceManager(), loc);
+                    if (metadata != null) output.accept(Compat.withSuffix(loc, ".mcmeta"), metadata);
                 }
             });
         }

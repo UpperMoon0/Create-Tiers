@@ -14,5 +14,13 @@
   "createtiers.jade.max_su": "Max SU: %s SU",
   "config.jade.plugin_createtiers": "Create Tiers",
   "config.jade.plugin_createtiers.tier_info": "Tier Information",
-  "createtiers.tooltip.upgraded_tier": "Tier: %s"
+  "createtiers.tooltip.upgraded_tier": "Tier: %s",
+  "createtiers.schematic.material.tier": " \u2014 %s (%s)",
+  "createtiers.schematic.material.plain": " \u2014 plain",
+  "createtiers.schematic.material.stock": "\n %s / %s available",
+  "createtiers.schematic.material.uses": "\n %s / %s uses",
+  "createtiers.schematic.unsupported_belt": "A tiered belt has an incomplete chain, incompatible material requirements, or an unsafe replacement destination and cannot be printed safely.",
+  "createtiers.schematic.unsupported_allocation": "Material allocation is too complex to verify safely. Reduce overlapping material requirements or split the schematic.",
+  "create.schematicannon.status.createtiersAllocationUnsupported": "Material allocation too complex to verify safely",
+  "create.schematicannon.status.createtiersRollbackConflict": "Belt rollback conflict; payment retained for review"
 }

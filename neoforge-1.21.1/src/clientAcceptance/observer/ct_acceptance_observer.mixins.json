@@ -1,0 +1,14 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "ctacceptance.observer.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "LoadingMessageEntryMixin",
+    "MinecraftFrameMixin",
+    "ItemRendererAccessor"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

@@ -1,7 +1,11 @@
 package com.createtiers.client;
 
+import com.createtiers.Compat;
 import com.createtiers.api.Tier;
 import com.createtiers.api.TierRegistry;
+import net.minecraft.resources.ResourceLocation;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 
@@ -10,6 +14,21 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 public class GearboxModelTest {
+
+    @BeforeEach
+    void setUp() {
+        Compat.init(ResourceLocation::fromNamespaceAndPath);
+        TierRegistry.clear();
+        AllTieredPartialModels.TIERS.clear();
+        TierRegistry.register(ResourceLocation.fromNamespaceAndPath("createtiers_test", "gearbox_model"),
+                new Tier("gearbox_model", 256, 1024));
+    }
+
+    @AfterEach
+    void tearDown() {
+        AllTieredPartialModels.TIERS.clear();
+        TierRegistry.clear();
+    }
 
     @Test
     void tieredPartialsMapIsPopulated() {

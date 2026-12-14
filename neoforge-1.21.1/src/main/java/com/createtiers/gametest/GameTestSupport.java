@@ -167,7 +167,7 @@ final class GameTestSupport {
     }
 
     static void assertFloat(GameTestHelper helper, float expected, float actual, String message) {
-        if (Math.abs(expected - actual) > 0.0001f) {
+        if (!Float.isFinite(expected) || !Float.isFinite(actual) || Math.abs(expected - actual) > 0.0001f) {
             helper.fail(message + " (expected " + expected + ", got " + actual + ")");
         }
     }

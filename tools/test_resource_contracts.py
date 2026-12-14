@@ -130,12 +130,17 @@ class ResourceContractTests(unittest.TestCase):
             self.assertIn("new BakedQuad(", source)
             self.assertIn("getRenderPasses", source)
 
+        # Attached upgrades reserve their own quad channels instead of replacing
+        # an addon's item-wide provider. Existing channels retain event-order semantics.
         for path in (FORGE_CLIENT_COLORS, NEO_CLIENT_COLORS):
             source = path.read_text(encoding="utf-8")
-            self.assertIn("TierUpgradeRegistry.getAll()", source)
-            self.assertIn("TierUpgradeItemData.getTier(stack)", source)
-            self.assertIn("tier.getShaftColor()", source)
-            self.assertIn("tier.getCogwheelColor()", source)
+            self.assertNotIn("upgradeItems.toArray", source)
+        hook = (ROOT / "common/src/main/java/com/createtiers/mixin/ItemColorsTierMixin.java").read_text(encoding="utf-8")
+        self.assertIn("TierUpgradeItemTintPolicy.isTierTint(tintIndex)", hook)
+        self.assertIn("TierUpgradeItemData.getTier(stack)", hook)
+        for target in ("forge-1.20.1", "neoforge-1.21.1"):
+            config = json.loads((ROOT / target / "src/main/resources/createtiers.mixins.json").read_text(encoding="utf-8"))
+            self.assertIn("ItemColorsTierMixin", config["client"])
 
     def test_gametest_kubejs_fixture_isolated_from_normal_dev_run(self):
         for path in (FORGE_BUILD, NEO_BUILD_SCRIPT):
@@ -164,6 +169,36 @@ class ResourceContractTests(unittest.TestCase):
             self.assertIn("CreateEncasingVariants.shaftVariants()", source)
             self.assertIn("CreateEncasingVariants.cogwheelVariants()", source)
             self.assertIn("CreateEncasingVariants.largeCogwheelVariants()", source)
+
+
+    def test_incomplete_create_registry_cannot_mask_original_mod_construction_failure(self):
+        readiness = (ROOT / "common/src/main/java/com/createtiers/registry/CreateRegistryReadiness.java").read_text(encoding="utf-8")
+        self.assertIn("BuiltInRegistries.BLOCK.containsKey", readiness)
+        self.assertIn("shaft", readiness)
+        self.assertNotIn("AllBlocks.SHAFT.get()", readiness)
+
+        for generator in (FORGE_MODEL_GENERATOR, NEO_MODEL_GENERATOR):
+            source = generator.read_text(encoding="utf-8")
+            guard = source.index("CreateRegistryReadiness::canGenerateModels")
+            first_generation = source.index("Generating tiered models with grayscale textures")
+            self.assertLess(guard, first_generation)
+            self.assertIn("DynamicResourcePack.generateIfReady(onlyIfMissing", source)
+            self.assertIn("generateModels(false,", source)
+            self.assertIn("generateModels(true,", source)
+
+        for pack in (
+            ROOT / "common/src/main/java/com/createtiers/client/DynamicResourcePack.java",
+            ROOT / "neoforge-1.21.1/src/main/java/com/createtiers/client/DynamicResourcePack.java",
+        ):
+            source = pack.read_text(encoding="utf-8")
+            self.assertIn("TieredModelGenerator.ensureModelsGenerated(", source)
+            self.assertLess(source.index("!ready.getAsBoolean()"), source.index("generate.run()"))
+
+        neo_mixin = (ROOT / "neoforge-1.21.1/src/main/java/com/createtiers/mixin/ModelManagerMixin.java").read_text(encoding="utf-8")
+        self.assertNotIn("DynamicResourcePack.clear()", neo_mixin)
+        neo_events = (ROOT / "neoforge-1.21.1/src/main/java/com/createtiers/client/ClientEventHandler.java").read_text(encoding="utf-8")
+        self.assertNotIn("DynamicResourcePack.clear()", neo_events)
+        self.assertNotIn("dynamic models generated successfully", neo_events)
 
 
 if __name__ == "__main__":

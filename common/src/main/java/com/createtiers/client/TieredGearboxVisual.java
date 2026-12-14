@@ -12,8 +12,8 @@ import dev.engine_room.flywheel.api.visualization.VisualizationContext;
 import dev.engine_room.flywheel.lib.instance.AbstractInstance;
 import dev.engine_room.flywheel.lib.instance.FlatLit;
 import dev.engine_room.flywheel.lib.model.Models;
+import dev.engine_room.flywheel.lib.visual.SimpleTickableVisual;
 import net.createmod.catnip.data.Iterate;
-import net.createmod.catnip.theme.Color;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -22,7 +22,8 @@ import java.util.EnumMap;
 import java.util.Map;
 import java.util.function.Consumer;
 
-public class TieredGearboxVisual extends KineticBlockEntityVisual<TieredGearboxBlockEntity> {
+public class TieredGearboxVisual extends KineticBlockEntityVisual<TieredGearboxBlockEntity>
+        implements SimpleTickableVisual {
     private final EnumMap<Direction, RotatingInstance> shafts = new EnumMap<>(Direction.class);
     private final Tier tier;
     private Direction sourceFacing;
@@ -55,14 +56,11 @@ public class TieredGearboxVisual extends KineticBlockEntityVisual<TieredGearboxB
     }
 
     public static float getDirectionalSpeed(float speed, Direction sourceFacing, Direction direction) {
-        // Opposite-facing shaft-half models are already rotated 180 degrees. Use one
-        // canonical direction per axis so that model transform, rather than a second
-        // RPM sign inversion, supplies the visible opposite-face rotation.
-        Direction canonicalDirection = Direction.get(Direction.AxisDirection.POSITIVE, direction.getAxis());
+        // Match Create: the base model orientation does not invert its world-axis RPM.
         if (speed != 0 && sourceFacing != null) {
-            if (sourceFacing.getAxis() == canonicalDirection.getAxis())
-                speed *= sourceFacing == canonicalDirection ? 1 : -1;
-            else if (sourceFacing.getAxisDirection() == canonicalDirection.getAxisDirection())
+            if (sourceFacing.getAxis() == direction.getAxis())
+                speed *= sourceFacing == direction ? 1 : -1;
+            else if (sourceFacing.getAxisDirection() == direction.getAxisDirection())
                 speed *= -1;
         }
         return speed;
@@ -83,7 +81,7 @@ public class TieredGearboxVisual extends KineticBlockEntityVisual<TieredGearboxB
 
     private void applyTierColor() {
         for (RotatingInstance shaft : shafts.values()) {
-            shaft.setColor(new Color(tier.getShaftColor()));
+            shaft.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, tier.getShaftColor()));
             shaft.setChanged();
         }
     }
@@ -95,6 +93,11 @@ public class TieredGearboxVisual extends KineticBlockEntityVisual<TieredGearboxB
             Direction direction = entry.getKey();
             entry.getValue().setup(blockEntity, direction.getAxis(), getSpeed(direction)).setChanged();
         }
+        applyTierColor();
+    }
+
+    @Override
+    public void tick(Context context) {
         applyTierColor();
     }
 
