@@ -25,6 +25,8 @@ import net.minecraft.core.Vec3i;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ChunkLevel;
+import net.minecraft.server.level.FullChunkStatus;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -51,7 +53,12 @@ public final class PersistedWorldAcceptance {
     private static final BlockPos TARGET = new BlockPos(2051, 80, 2061);
     private static final BlockPos MIGRATION = new BlockPos(2055, 80, 2049);
     private static final BlockPos MOTOR = new BlockPos(3073, 80, 2048);
-    private static final BlockPos RECEIVER = MOTOR.east(96);
+    // A demoted FULL chunk can still be resident inside the generation
+    // dependency radius of a forced chunk. Separate the two endpoints beyond
+    // the complete native ticket range, not just the block-ticking range.
+    private static final int NETWORK_SPAN = 16 * (ChunkLevel.MAX_LEVEL
+            - ChunkLevel.byStatus(FullChunkStatus.ENTITY_TICKING) + 2);
+    private static final BlockPos RECEIVER = MOTOR.east(NETWORK_SPAN);
     private static final ResourceLocation TIER = ResourceLocation.tryParse("createtiers:gametest_native");
     private static final ResourceLocation LOW = ResourceLocation.tryParse("createtiers:acceptance_low");
 
@@ -428,11 +435,11 @@ public final class PersistedWorldAcceptance {
     private void runNetwork() {
         if (phase.equals("network-seed")) {
             if (step == 0) {
-                for (int x = 0; x <= 96; x += 16) force(MOTOR.east(x), true);
+                for (int x = 0; x <= NETWORK_SPAN; x += 16) force(MOTOR.east(x), true);
                 level.setBlock(MOTOR, AllBlocks.CREATIVE_MOTOR.getDefaultState()
                         .setValue(CreativeMotorBlock.FACING, Direction.EAST), 3);
-                for (int x = 1; x <= 96; x++)
-                    placeShaft(MOTOR.east(x), x == 1 ? tier(LOW) : x == 96 ? tier(TIER) : null, Direction.Axis.X);
+                for (int x = 1; x <= NETWORK_SPAN; x++)
+                    placeShaft(MOTOR.east(x), x == 1 ? tier(LOW) : x == NETWORK_SPAN ? tier(TIER) : null, Direction.Axis.X);
                 next();
             } else if (step == 1 && elapsed(40)) {
                 assertNetwork(true);
@@ -443,8 +450,12 @@ public final class PersistedWorldAcceptance {
                 for (int i = 0; i < 1000; i++) network.calculateCapacity();
                 System.out.println("CT_WORLD_NETWORK_BENCHMARK:members=" + network.getSize()
                         + " mean_ns=" + (System.nanoTime() - start) / 1000);
-                for (int x = 0; x < 96; x += 16) force(MOTOR.east(x), false);
+                for (int x = 0; x < NETWORK_SPAN; x += 16) force(MOTOR.east(x), false);
                 next();
+            } else if (step == 2 && ticks % 100 == 0 && !originalMotor.isRemoved()) {
+                System.out.println("CT_WORLD_UNLOAD_PENDING:span=" + NETWORK_SPAN + " motor="
+                        + level.getChunkSource().getChunkDebugData(new ChunkPos(MOTOR)).replace('\n', ' ')
+                        + " forced=" + level.getForcedChunks().contains(new ChunkPos(MOTOR).toLong()));
             } else if (step == 2 && originalMotor.isRemoved() && !level.isLoaded(MOTOR)) {
                 assertNetwork(false);
                 require(!level.isLoaded(MOTOR), "Capacity query reacquired the unloaded generator chunk");
@@ -461,7 +472,7 @@ public final class PersistedWorldAcceptance {
                 next();
             } else if (step == 1 && elapsed(30)) {
                 assertNetwork(false);
-                for (int x = 0; x <= 96; x += 16) force(MOTOR.east(x), true);
+                for (int x = 0; x <= NETWORK_SPAN; x += 16) force(MOTOR.east(x), true);
                 next();
             } else if (step == 2 && elapsed(40)) {
                 assertNetwork(true);
