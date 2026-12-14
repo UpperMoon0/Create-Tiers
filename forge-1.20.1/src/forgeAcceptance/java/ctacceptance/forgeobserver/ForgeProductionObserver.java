@@ -2,6 +2,7 @@ package ctacceptance.forgeobserver;
 
 import com.google.gson.Gson;
 import ctacceptance.observer.PartialOrientationChecks;
+import ctacceptance.observer.HardwareFrame;
 import ctacceptance.observer.VisualCustomizationChecks;
 import ctacceptance.fixture.VisualFixtureTier;
 import net.minecraft.client.Minecraft;
@@ -158,6 +159,7 @@ public final class ForgeProductionObserver {
                 }
             }
             publish("partial-orientation.txt", "actual upstream helper: source Y aligns to positive X/Y/Z; center 0.5/0.5/0.5 preserved");
+            HardwareFrame.capture(mc, Path.of(EVIDENCE));
             publish("survival-drop.json", new Gson().toJson(result));
             System.out.println("CT_FORGE_PRODUCTION_SURVIVAL_PASS");
             finished = true;

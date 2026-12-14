@@ -16,7 +16,7 @@ passed for its exact final head through central Jenkins; see [CI status](#ci-sta
 | Production Forge client | Published missing-refmap negative control; exact packaged candidate boot/join, production drop overload, real survival breaking and dropped-item re-placement | Full-pack compatibility or every Forge distribution |
 | Release gate | The same core and runtime contract completed for the exact release commit before packaging | Behavior outside the declared contract |
 
-The native client regression uses an independent post-render observer and screenshots of a real Xvfb client. It does not compare pixels against a golden image.
+The native client regression uses an independent post-render observer. Protected CI uses the native GPU render target; local legacy tests may use Xvfb.
 
 ## Required runtime scenarios
 
@@ -598,18 +598,38 @@ before claiming compatibility; the existence of a lock or a smoke runner
 does not establish support for FTB, ATM, Craftoria or other pack releases.
 Report the precise tested loader/Create build and profile hash.
 
-The 0.3.2 protected owner and canonical pipelines use the same reviewed
-central fan-out contract. Two loader lanes independently build, run JVM and
-native GameTests, and test their exact packaged artifacts graphically.
-Each loader also has four independently admitted persisted-world shards and
-a dedicated matching/reconnecting/mismatched registry handshake lane. The
-preparation executor is released before fan-out; failed required lanes abort
-the campaign. The aggregation executor rechecks both production archives,
-runtime and graphical evidence, all 56 world cases and handshake receipts
-before release packaging. This requires the corresponding signed central
-contract rollout (NsTut-CICD #1503), not merely this application commit.
-Installed modpack support still requires a separately verified pack lock and
-real receipt; no particular installed pack is certified by this matrix.
+## Sharded CI and native Windows graphics
+
+This is the shared CI-only contract incorporated into 0.3.2. The central orchestration is shared by the owner
+PR and canonical main pipelines. After the existing 0.3.1 release is published,
+adopt the reviewed central companion first, then this CI-only main change,
+then merge main into the 0.3.2 branch. Do not change the release branch or
+merge either companion during the 0.3.1 publication.
+
+- Linux: exact source/matrix setup, two independent loader JVM/build/native
+  GameTest lanes, shared runtime preparation and capacity-based world shards
+  for the extended (0.3.2+) fixture roster, networking/handshake verification
+  and final receipt aggregation.
+- Windows: only the two platform-specific client preparations and seven
+  independent graphical cases, using the existing interactive graphics/GPU
+  capability selector. Use the Linux-built production JAR and test-only
+  observers; never rebuild the candidate on the graphics runner. Prepare and
+  seal the real launcher installation and its Python dependencies once per
+  loader, then verify those exact bytes on every consumer.
+- The native GPU harness captures the actual Minecraft render target from
+  its render thread on the private CI desktop, verifies the GPU context and
+  frame digest/nonblank image, and stops only its own processes. No silent
+  software-rendering fallback. The older Xvfb route is retained for local
+  diagnostics and historical release sources.
+- All required parallel groups use the fleet-wide fail-fast contract. The
+  first required failure aborts siblings and prevents dependent work and
+  release packaging. Preparation executors are released before fan-out.
+
+The reusable world/handshake harness is backported without the product-specific
+0.3.2 fixtures; the baseline still requires its complete existing native
+coverage. The expanded fixtures remain in #32 and are enabled only by the
+reviewed extended-version roster. This does not implement cross-commit
+PR/main task reuse or artifact promotion (KAN-576).
 
 
 The native GameTest startup fixture includes a specialized attached-only tier,
