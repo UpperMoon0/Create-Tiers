@@ -598,12 +598,18 @@ before claiming compatibility; the existence of a lock or a smoke runner
 does not establish support for FTB, ATM, Craftoria or other pack releases.
 Report the precise tested loader/Create build and profile hash.
 
-The protected owner pipeline must eventually include these receipt families
-in addition to the existing JVM, 44-scenario runtime and packaged graphical
-checks. Sharding the persisted-world matrix is allowed; omitting a case or
-combining evidence from different candidate revisions is not. This contract
-extension belongs to the reviewed, signed central CI change after the
-0.3.1 baseline is established.
+The 0.3.2 protected owner and canonical pipelines use the same reviewed
+central fan-out contract. Two loader lanes independently build, run JVM and
+native GameTests, and test their exact packaged artifacts graphically.
+Each loader also has four independently admitted persisted-world shards and
+a dedicated matching/reconnecting/mismatched registry handshake lane. The
+preparation executor is released before fan-out; failed required lanes abort
+the campaign. The aggregation executor rechecks both production archives,
+runtime and graphical evidence, all 56 world cases and handshake receipts
+before release packaging. This requires the corresponding signed central
+contract rollout (NsTut-CICD #1503), not merely this application commit.
+Installed modpack support still requires a separately verified pack lock and
+real receipt; no particular installed pack is certified by this matrix.
 
 
 The native GameTest startup fixture includes a specialized attached-only tier,
@@ -611,3 +617,26 @@ a shaft-only tier, a cogwheel-only tier, and a gearbox/control-only tier.
 The tier-upgrade recipe round-trip verifies actual block/item registry presence,
 dependent powered/girder and vertical gearbox variants, absent disabled IDs,
 and attached-only item identity independently on both loaders.
+
+
+## Optional prepared runtime and addon acceptance
+
+The persisted-world runner accepts `--reuse-runtime` to perform one Gradle
+server launch per shard and reuse its exact executable, JVM arguments,
+loader environment and snapshotted argument files in subsequent isolated
+case directories. Every recovery launch still requires a real native exit
+and independently checked receipt. Omit the option to use the original
+Gradle launch per phase. Example:
+
+```sh
+python3 tools/world_acceptance.py --target forge-1.20.1 --output build/reuse-clean --family clean --reuse-runtime --accept-eula
+```
+
+The independent addon test mod `ct_adapter_fixture` is loaded only by the
+native GameTest server; it is not included in either published JAR. Its
+42nd native test exercises the explicit addon adapter through real placement,
+transformation, source identity, authored loot and rejection of an
+undeclared destination. Both loader logs must contain
+`CT_ADDON_ACCEPTANCE_PASS:explicit-adapter` in addition to the existing
+44 scenario markers. The separate fixture pack descriptors ensure real
+Minecraft loot-table loading rather than synthetic drops.
