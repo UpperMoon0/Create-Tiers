@@ -44,6 +44,7 @@ public final class TierSchematicEscrowData extends SavedData {
         if (stacks.isEmpty()) return;
         recovery.holdItems(level, origin, stacks, parent);
         setDirty();
+        TierSchematicJournal.get(level).boundary("escrow-publication", parent);
     }
 
     public static void tick(ServerLevel level) {

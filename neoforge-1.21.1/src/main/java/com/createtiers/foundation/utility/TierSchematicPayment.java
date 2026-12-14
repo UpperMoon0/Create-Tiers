@@ -215,7 +215,11 @@ public final class TierSchematicPayment {
             Slot slot = extraction.slot();
             ItemStack wanted = extraction.wanted();
             ItemStack extracted = slot.handler().extractItem(slot.index(), wanted.getCount(), false);
-            if (!extracted.isEmpty()) staged.add(new Receipt(slot, extracted.copy(), extraction.damage()));
+            if (!extracted.isEmpty()) {
+                staged.add(new Receipt(slot, extracted.copy(), extraction.damage()));
+                if (transaction != null && cannon.getLevel() instanceof ServerLevel server)
+                    TierSchematicJournal.get(server).boundary("extraction", transaction);
+            }
             if (detached || !ItemStack.matches(wanted, extracted)) {
                 fail(extraction.expected());
                 for (int k = staged.size() - 1; k >= 0; k--)

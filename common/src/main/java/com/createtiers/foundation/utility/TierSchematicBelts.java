@@ -259,6 +259,7 @@ public final class TierSchematicBelts {
         for (int i = 0; i < segments.size(); i++)
             if (segments.getCompound(i).getBoolean("Written")) data.putBoolean(ROLLBACK, true);
         TierSchematicEscrowData.get(level).holdFlight(owner, data);
+        TierSchematicJournal.get(level).boundary("escrow-publication", TierSchematicEscrow.transaction(data));
     }
 
     static boolean recoverDetached(ServerLevel world, BlockPos origin, CompoundTag data, Runnable dirty) {
@@ -430,6 +431,7 @@ public final class TierSchematicBelts {
             if (!stageSegment(world, at, desired.get(i), shafts.get(i), flight.casings[i],
                     identity, () -> markDirty(world, flight)))
                 return fail(world, flight, true);
+            TierSchematicJournal.get(server).boundary("staging", id);
             if (flight.data.getBoolean(DETACHED)) return true;
         }
 
@@ -450,6 +452,7 @@ public final class TierSchematicBelts {
         flight.data.putBoolean(COMMITTED, true);
         flight.data.remove(PAID);
         markDirty(world, flight);
+        TierSchematicJournal.get(server).boundary("commit", id);
         for (int i = 0; i < positions.size(); i++)
             TierSchematicWrite.release(world, positions.get(i), segments.getCompound(i));
         for (BlockPos at : positions)

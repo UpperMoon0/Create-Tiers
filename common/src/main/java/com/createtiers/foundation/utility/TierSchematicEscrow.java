@@ -243,9 +243,11 @@ final class TierSchematicEscrow {
             item.setUUID(receiptId);
             item.setDefaultPickUpDelay();
             if (!level.addFreshEntity(item)) return false;
+            journal.boundary("refund-spawn", parent);
             journal.delivered(parent, receiptId, stackTag.toString());
             receipts.remove(0);
             dirty.run();
+            journal.boundary("receipt-retirement", parent);
         }
         return receipts.isEmpty();
     }

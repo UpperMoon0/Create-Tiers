@@ -47,6 +47,16 @@ public final class TierSchematicJournal {
     private final Set<UUID> deliveredReceipts = new HashSet<>();
     private final Set<UUID> completedFlights = new HashSet<>();
     private volatile boolean recordFailure;
+    private java.util.function.BiConsumer<String, UUID> boundaryObserver;
+
+    void observeBoundaries(java.util.function.BiConsumer<String, UUID> observer) {
+        boundaryObserver = observer;
+    }
+
+    void boundary(String stage, UUID id) {
+        var observer = boundaryObserver;
+        if (observer != null && id != null) observer.accept(stage, id);
+    }
 
     private CompletableFuture<Void> record(Record record) {
         return file.append(record).whenComplete((result, error) -> {

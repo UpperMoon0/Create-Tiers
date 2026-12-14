@@ -302,3 +302,26 @@ tasks.register('forgeAcceptanceArtifacts') {
     // Preserve the exact candidate produced by the earlier core gate.
     dependsOn 'verifyForgeAcceptanceObserver'
 }
+
+// Dedicated persisted-world acceptance fixture. Only explicitly opted-in dev
+// server runs load these classes; ordinary builds and release JARs do not.
+if (providers.gradleProperty('ctWorldAcceptanceDir').isPresent()) {
+    def acceptanceDir = file(providers.gradleProperty('ctWorldAcceptanceDir').get())
+    def fixture = sourceSets.create('worldAcceptance')
+    fixture.java.srcDirs '../common/src/worldAcceptance/java', 'src/worldAcceptance/java'
+    fixture.compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+    fixture.runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+    tasks.named(fixture.compileJavaTaskName, JavaCompile).configure {
+        dependsOn tasks.named('classes')
+        options.compilerArgs += ['-proc:none']
+    }
+
+    minecraft.runs.server {
+        workingDirectory acceptanceDir
+        property 'ct.worldAcceptanceDir', acceptanceDir.absolutePath
+        mods {
+            createtiers { source fixture }
+        }
+    }
+    tasks.named('runServer').configure { dependsOn tasks.named(fixture.classesTaskName) }
+}

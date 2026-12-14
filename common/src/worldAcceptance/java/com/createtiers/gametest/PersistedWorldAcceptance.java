@@ -1,0 +1,383 @@
+package com.createtiers.gametest;
+
+import com.createtiers.api.IAttachedTierBlockEntity;
+import com.createtiers.api.IUnresolvedTierIdentity;
+import com.createtiers.api.Tier;
+import com.createtiers.api.TierRegistry;
+import com.createtiers.api.TierNetworkPersistenceAccess;
+import com.createtiers.foundation.item.TierUpgradeItemData;
+import com.createtiers.foundation.utility.TierNetworkLookup;
+import com.createtiers.foundation.utility.TierSchematicBelts;
+import com.createtiers.foundation.utility.TierSchematicJournal;
+import com.createtiers.foundation.utility.WorldAcceptanceFaults;
+import com.simibubi.create.AllBlocks;
+import com.simibubi.create.AllItems;
+import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
+import com.simibubi.create.content.kinetics.belt.BeltBlockEntity;
+import com.simibubi.create.content.kinetics.belt.item.BeltConnectorItem;
+import com.simibubi.create.content.kinetics.motor.CreativeMotorBlock;
+import com.simibubi.create.content.kinetics.simpleRelays.ShaftBlock;
+import com.simibubi.create.content.schematics.cannon.LaunchedItem;
+import com.simibubi.create.content.schematics.cannon.SchematicannonBlockEntity;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.Vec3i;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.ChestBlockEntity;
+import net.minecraft.world.level.storage.LevelResource;
+import net.minecraft.world.phys.AABB;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.channels.FileChannel;
+import java.nio.file.StandardOpenOption;
+import java.util.Properties;
+import java.util.TreeMap;
+import java.util.UUID;
+
+/** Dedicated-world fixtures, absent from production artifacts. */
+public final class PersistedWorldAcceptance {
+    private static final BlockPos CANNON = new BlockPos(2047, 80, 2048);
+    private static final BlockPos CHEST = CANNON.east();
+    private static final BlockPos SOURCE = new BlockPos(2051, 80, 2054);
+    private static final BlockPos TARGET = new BlockPos(2051, 80, 2061);
+    private static final BlockPos MIGRATION = new BlockPos(2055, 80, 2049);
+    private static final BlockPos MOTOR = new BlockPos(3073, 80, 2048);
+    private static final BlockPos RECEIVER = MOTOR.east(96);
+    private static final ResourceLocation TIER = ResourceLocation.tryParse("createtiers:gametest_native");
+    private static final ResourceLocation LOW = ResourceLocation.tryParse("createtiers:acceptance_low");
+
+    private final MinecraftServer server;
+    private final ServerLevel level;
+    private final Path run;
+    private final Properties control = new Properties();
+    private final String phase;
+    private int ticks, step, stepTick;
+    private boolean finished;
+    private String before;
+    private SchematicannonBlockEntity cannon;
+
+    public PersistedWorldAcceptance(MinecraftServer server) throws IOException {
+        this.server = server;
+        level = server.overworld();
+        run = Path.of(System.getProperty("ct.worldAcceptanceDir")).toRealPath();
+        Path world = server.getWorldPath(LevelResource.ROOT).toRealPath();
+        require(world.equals(run.resolve("world").toRealPath()) &&
+                Files.isRegularFile(run.resolve(".ct-acceptance")), "Not a disposable acceptance world");
+        try (var in = Files.newInputStream(run.resolve("control.properties"))) { control.load(in); }
+        require(Files.readString(run.resolve(".ct-acceptance")).strip().equals(control.getProperty("nonce")),
+                "Acceptance directory nonce mismatch");
+        phase = control.getProperty("phase");
+        require(phase != null, "Missing acceptance phase");
+        if (phase.startsWith("fault-")) level.noSave = true;
+        System.out.println("CT_WORLD_ACCEPTANCE_STARTED:" + phase);
+    }
+
+    private void durableResult(String status, String detail, UUID transaction) {
+        Properties result = new Properties();
+        result.setProperty("nonce", control.getProperty("nonce"));
+        result.setProperty("phase", phase);
+        result.setProperty("status", status);
+        result.setProperty("detail", detail);
+        result.setProperty("ticks", Integer.toString(ticks));
+        if (transaction != null) result.setProperty("transaction", transaction.toString());
+        Path file = run.resolve("result.properties"), tmp = run.resolve("result.tmp");
+        try {
+            try (var out = Files.newOutputStream(tmp)) { result.store(out, "Create Tiers persisted world acceptance"); }
+            try (var channel = FileChannel.open(tmp, StandardOpenOption.WRITE)) { channel.force(true); }
+            Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException e) { throw new IllegalStateException("Could not persist acceptance result", e); }
+    }
+
+    private static void require(boolean ok, String message) {
+        if (!ok) throw new AssertionError(message);
+    }
+
+    private void next() { step++; stepTick = ticks; }
+    private boolean elapsed(int n) { return ticks - stepTick >= n; }
+
+    private void pass(String detail) {
+        durableResult("pass", detail, null);
+        finished = true;
+        System.out.println("CT_WORLD_ACCEPTANCE_PASS:" + phase);
+        server.halt(false);
+    }
+
+    public void tick() {
+        if (finished) return;
+        ticks++;
+        try {
+            require(ticks <= 2400, "Timed out at step " + step + " for " + phase
+                    + (cannon == null ? "" : " cannon=" + cannon.state + "/" + cannon.statusMsg));
+            if (phase.startsWith("fault-")) runFault(phase.substring(6));
+            else if (phase.startsWith("recover-")) runRecovery();
+            else if (phase.startsWith("migration-")) runMigration();
+            else if (phase.startsWith("network-")) runNetwork();
+            else if (phase.equals("clean-seed")) runCleanSeed();
+            else if (phase.equals("clean-recover")) runCleanRecovery();
+            else throw new AssertionError("Unknown phase " + phase);
+        } catch (Throwable failure) {
+            failure.printStackTrace();
+            durableResult("fail", failure.toString(), null);
+            finished = true;
+            level.noSave = false;
+            server.halt(false);
+        }
+    }
+
+    private void force(BlockPos pos, boolean value) {
+        ChunkPos chunk = new ChunkPos(pos);
+        level.setChunkForced(chunk.x, chunk.z, value);
+        if (value) level.getChunk(chunk.x, chunk.z);
+    }
+
+    private void forceFixture() {
+        for (BlockPos pos : new BlockPos[] {CANNON, CHEST, SOURCE, SOURCE.east(4), TARGET, TARGET.east(4), MIGRATION})
+            force(pos, true);
+    }
+
+    private Tier tier(ResourceLocation id) {
+        Tier tier = TierRegistry.get(id);
+        require(tier != null, "Missing startup tier " + id);
+        return tier;
+    }
+
+    private void placeShaft(BlockPos pos, Tier attached, Direction.Axis axis) {
+        level.setBlock(pos, AllBlocks.SHAFT.getDefaultState().setValue(ShaftBlock.AXIS, axis), 3);
+        if (attached != null)
+            ((IAttachedTierBlockEntity) level.getBlockEntity(pos)).setAttachedTier(attached);
+    }
+
+    private ItemStack upgraded(int count) {
+        ItemStack item = TierUpgradeItemData.upgradedCopy(AllBlocks.SHAFT.asStack(), tier(TIER));
+        item.setCount(count);
+        return item;
+    }
+
+    private ChestBlockEntity chest() {
+        var be = level.getBlockEntity(CHEST);
+        require(be instanceof ChestBlockEntity, "Missing saved inventory");
+        return (ChestBlockEntity) be;
+    }
+
+    private void createFactory() {
+        forceFixture();
+        for (int x = 2045; x <= 2058; x++)
+            for (int z = 2046; z <= 2064; z++)
+                level.setBlock(new BlockPos(x, 79, z), Blocks.STONE.defaultBlockState(), 3);
+        level.setBlock(CANNON, AllBlocks.SCHEMATICANNON.getDefaultState(), 3);
+        level.setBlock(CHEST, Blocks.CHEST.defaultBlockState(), 3);
+        cannon = (SchematicannonBlockEntity) level.getBlockEntity(CANNON);
+        chest().setItem(0, upgraded(2));
+        chest().setItem(1, AllItems.BELT_CONNECTOR.asStack());
+        cannon.inventory.setStackInSlot(4, new ItemStack(Items.GUNPOWDER, 16));
+        cannon.replaceMode = 2;
+        cannon.skipMissing = false;
+        cannon.findInventories();
+        require(!cannon.hasCreativeCrate && cannon.attachedInventories.size() == 1, "Not a real survival inventory");
+        placeShaft(SOURCE, tier(TIER), Direction.Axis.Z);
+        placeShaft(SOURCE.east(4), tier(TIER), Direction.Axis.Z);
+        BeltConnectorItem.createBelts(level, SOURCE, SOURCE.east(4));
+    }
+
+    private void runFault(String wanted) {
+        switch (step) {
+            case 0 -> { createFactory(); next(); }
+            case 1 -> {
+                if (!elapsed(8)) return;
+                require(level.getBlockEntity(SOURCE) instanceof BeltBlockEntity b && b.beltLength == 5,
+                        "Source blueprint is not a native five-segment belt");
+                var blueprint = SchematicCannonPlatform.blueprint(level, SOURCE, new Vec3i(5, 1, 1), TARGET);
+                cannon.inventory.setStackInSlot(0, blueprint.stack());
+                cannon.state = SchematicannonBlockEntity.State.RUNNING;
+                next();
+            }
+            case 2 -> {
+                if (!cannon.printer.isLoaded() || cannon.state != SchematicannonBlockEntity.State.PAUSED
+                        || !"ready".equals(cannon.statusMsg)) return;
+                server.saveAllChunks(true, true, true);
+                WorldAcceptanceFaults.install(level, (stage, transaction) -> {
+                    if (wanted.equals(stage)) crashAt(stage, transaction);
+                });
+                cannon.state = SchematicannonBlockEntity.State.RUNNING;
+                next();
+            }
+            case 3 -> {
+                var flight = cannon.flyingBlocks.stream().filter(f -> f instanceof LaunchedItem.ForBelt belt
+                        && TierSchematicBelts.hasPayload(belt)).findFirst().orElse(null);
+                if (flight == null) return;
+                if (wanted.equals("escrow-publication")) {
+                    level.setBlock(CANNON, Blocks.STONE.defaultBlockState(), 3);
+                    throw new AssertionError("Detached escrow did not reach requested crash boundary");
+                }
+                if (wanted.equals("refund-spawn") || wanted.equals("receipt-retirement"))
+                    level.setBlock(TARGET.east(2), Blocks.BEDROCK.defaultBlockState(), 3);
+                next();
+            }
+            default -> { }
+        }
+    }
+
+    private void crashAt(String stage, UUID transaction) {
+        require(TierSchematicJournal.get(level).isAdmitted(transaction), "Mutation escaped durable admission");
+        String ordering = control.getProperty("save", "all");
+        switch (ordering) {
+            case "all" -> server.saveAllChunks(true, true, true);
+            case "chunks" -> level.getChunkSource().save(true);
+            case "data" -> level.getDataStorage().save();
+            case "none" -> { }
+            default -> throw new AssertionError("Unknown save ordering " + ordering);
+        }
+        durableResult("crash", stage + " save=" + ordering + " " + snapshot(), transaction);
+        System.out.println("CT_WORLD_ACCEPTANCE_CRASH:" + stage + ":" + transaction);
+        System.out.flush();
+        // This abrupt termination exists solely in the separately compiled
+        // acceptance fixture, after its private world path and nonce checks.
+        Runtime.getRuntime().halt(17);
+    }
+
+    private String snapshot() {
+        StringBuilder value = new StringBuilder();
+        var inventory = chest();
+        for (int i = 0; i < inventory.getContainerSize(); i++) {
+            ItemStack stack = inventory.getItem(i);
+            value.append(stack.getItem()).append('/').append(stack.getCount())
+                    .append('/').append(TierUpgradeItemData.getTier(stack)).append(';');
+        }
+        for (int i = 0; i < 5; i++) value.append(level.getBlockState(TARGET.east(i))).append(';');
+        TreeMap<String, Integer> drops = new TreeMap<>();
+        for (ItemEntity entity : level.getEntitiesOfClass(ItemEntity.class, new AABB(CANNON).inflate(20))) {
+            ItemStack stack = entity.getItem();
+            drops.merge(stack.getItem() + "/" + TierUpgradeItemData.getTier(stack), stack.getCount(), Integer::sum);
+        }
+        return value.append(drops).toString();
+    }
+
+    private UUID transaction() { return UUID.fromString(control.getProperty("transaction")); }
+
+    private void runRecovery() {
+        var journal = TierSchematicJournal.get(level);
+        switch (step) {
+            case 0 -> {
+                forceFixture();
+                require(journal.isAmbiguous(transaction()) && journal.blockedAt(level, CANNON),
+                        "Unclean paid transaction was not quarantined after native restart");
+                require(journal.inspect(transaction()) != null, "Lost journal ownership evidence");
+                before = snapshot();
+                next();
+            }
+            case 1 -> {
+                if (!elapsed(30)) return;
+                require(before.equals(snapshot()), "Quarantined recovery mutated inventory, placement or refund entities");
+                var record = journal.inspect(transaction());
+                require(!journal.acknowledge(transaction(), "incorrect", "acceptance"), "Wrong dry-run fingerprint accepted");
+                var be = level.getBlockEntity(CANNON);
+                if (be instanceof SchematicannonBlockEntity c) c.state = SchematicannonBlockEntity.State.STOPPED;
+                String fingerprint = TierSchematicJournal.confirmation(record);
+                require(journal.acknowledge(transaction(), fingerprint, "acceptance")
+                        && journal.acknowledge(transaction(), fingerprint, "acceptance"), "Acknowledgment is not idempotent");
+                require(journal.isDiscarded(transaction()) && !journal.isAmbiguous(transaction()), "Acknowledgment lost tombstone");
+                next();
+            }
+            case 2 -> {
+                if (!elapsed(20)) return;
+                require(before.equals(snapshot()), "Acknowledgment speculatively changed paid resources");
+                pass("persisted quarantine and idempotent non-refunding operator acknowledgment");
+            }
+            default -> throw new AssertionError("Invalid recovery step");
+        }
+    }
+
+    private void runMigration() {
+        forceFixture();
+        if (phase.equals("migration-seed")) {
+            placeShaft(MIGRATION, tier(TIER), Direction.Axis.X);
+            level.setBlock(CHEST, Blocks.CHEST.defaultBlockState(), 3);
+            chest().setItem(0, upgraded(1));
+            pass("saved paid attached shaft and upgraded item");
+            return;
+        }
+        var entity = level.getBlockEntity(MIGRATION);
+        require(entity instanceof IAttachedTierBlockEntity, "Persisted shaft missing");
+        var attached = (IAttachedTierBlockEntity) entity;
+        if (phase.equals("migration-missing")) {
+            require(attached.getAttachedTier() == null, "Removed authorization remained active");
+            require(((IUnresolvedTierIdentity) entity).createtiers$getUnresolvedIdentity() != null,
+                    "Missing authorization erased original block identity");
+            require(TierUpgradeItemData.hasUnresolvedIdentity(chest().getItem(0)), "Missing authorization erased item identity");
+            pass("inactive identities preserved across actual world load/save");
+        } else {
+            require(tier(TIER).equals(attached.getAttachedTier()), "Restored authorization did not recover persisted block tier");
+            require(tier(TIER).equals(TierUpgradeItemData.getTier(chest().getItem(0))), "Restored item lost its paid tier");
+            pass("original authorization restored persisted block and item identity");
+        }
+    }
+
+    private void runCleanSeed() {
+        forceFixture();
+        level.setBlock(CHEST, Blocks.CHEST.defaultBlockState(), 3);
+        TierSchematicJournal.get(level).admit(level, transaction(), CANNON, TARGET,
+                "clean-probe", "no mutation").durable().join();
+        pass("clean server shutdown after durable intent");
+    }
+
+    private void runCleanRecovery() {
+        var journal = TierSchematicJournal.get(level);
+        require(!journal.isAmbiguous(transaction()) && !journal.blockedAt(level, CANNON),
+                "Clean checkpoint was treated as a crash");
+        pass("clean checkpoint distinguished from abrupt process exit");
+    }
+
+    private void runNetwork() {
+        if (phase.equals("network-seed")) {
+            if (step == 0) {
+                for (int x = 0; x <= 96; x += 16) force(MOTOR.east(x), true);
+                level.setBlock(MOTOR, AllBlocks.CREATIVE_MOTOR.getDefaultState()
+                        .setValue(CreativeMotorBlock.FACING, Direction.EAST), 3);
+                for (int x = 1; x <= 96; x++)
+                    placeShaft(MOTOR.east(x), x == 1 ? tier(LOW) : x == 96 ? tier(TIER) : null, Direction.Axis.X);
+                next();
+            } else if (step == 1 && elapsed(40)) {
+                assertNetwork(true);
+                for (int x = 0; x < 96; x += 16) force(MOTOR.east(x), false);
+                next();
+            } else if (step == 2 && !level.isLoaded(MOTOR)) {
+                assertNetwork(false);
+                pass("real generator chunk unloaded; offline limiting tier and raw capacity retained");
+            }
+        } else {
+            if (step == 0) {
+                force(RECEIVER, true);
+                require(!level.isLoaded(MOTOR), "Partial restart unexpectedly loaded distant generator");
+                next();
+            } else if (step == 1 && elapsed(30)) {
+                assertNetwork(false);
+                for (int x = 0; x <= 96; x += 16) force(MOTOR.east(x), true);
+                next();
+            } else if (step == 2 && elapsed(40)) {
+                assertNetwork(true);
+                pass("partial world restart and actual distant chunk reload preserved capacity");
+            }
+        }
+    }
+
+    private void assertNetwork(boolean fullyLoaded) {
+        var be = level.getBlockEntity(RECEIVER);
+        require(be instanceof KineticBlockEntity, "Missing far receiver");
+        var network = TierNetworkLookup.find((KineticBlockEntity) be);
+        require(network != null, "Far receiver lost native network");
+        var stored = ((TierNetworkPersistenceAccess) network).createtiers$snapshotFor((KineticBlockEntity) be);
+        require(stored != null && stored.snapshot().rawCapacity() > tier(LOW).getMaxSU(),
+                "Lost raw generator capacity (loaded=" + fullyLoaded + ")");
+        float cap = network.calculateCapacity();
+        require(cap == tier(LOW).getMaxSU(), "Lost effective unloaded tier cap: " + cap);
+    }
+}
