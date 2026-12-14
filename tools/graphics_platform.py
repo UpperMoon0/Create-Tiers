@@ -130,7 +130,7 @@ def digest(path: Path) -> str:
 
 def png_frame(path: Path) -> dict:
     """Independently decode the standard 8-bit RGB(A) Minecraft PNG.
-    
+
     Report two distinct pixels as a lower bound, not an exhaustive color count.
     No Pillow/display/driver dependency is needed for protected Linux readback.
     """
@@ -248,4 +248,3 @@ def verify_case(directory: Path, row: dict) -> None:
             raise ValueError("Graphical result lacks exact native hardware frame evidence")
     elif screen is not None:
         raise ValueError("Historical crash case unexpectedly produced a successful frame")
-

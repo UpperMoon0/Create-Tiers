@@ -65,7 +65,7 @@ class NativeGraphics(unittest.TestCase):
             png(frame,invalid_crc=True)
             with self.assertRaisesRegex(ValueError,"CRC"):
                 gp.png_frame(frame)
-    
+
     def test_hardware_launch_does_not_force_software(self):
         with patch.dict(os.environ, {"LIBGL_ALWAYS_SOFTWARE":"1"}):
             args,env,flags,nonce=gp.launch_options(GPU)
@@ -121,4 +121,3 @@ class NativeGraphics(unittest.TestCase):
 
 if __name__=="__main__":
     unittest.main()
-
