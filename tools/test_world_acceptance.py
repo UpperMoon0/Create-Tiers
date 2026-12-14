@@ -8,8 +8,8 @@ import world_acceptance as acceptance
 class WorldAcceptanceTest(unittest.TestCase):
     def test_full_matrix_has_all_six_boundaries_and_four_save_orders(self):
         cases = acceptance.plan(list(acceptance.BOUNDARIES), list(acceptance.ORDERS),
-                                ["migration", "network", "clean", "crash"])
-        self.assertEqual(27, len(cases))
+                                ["migration", "network", "clean", "benchmark", "crash"])
+        self.assertEqual(28, len(cases))
         self.assertEqual(24, sum(c["family"] == "crash" for c in cases))
         self.assertEqual(len(cases), len({c["name"] for c in cases}))
 

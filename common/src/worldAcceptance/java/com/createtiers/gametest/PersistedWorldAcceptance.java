@@ -126,6 +126,7 @@ public final class PersistedWorldAcceptance {
             else if (phase.equals("clean-seed")) runCleanSeed();
             else if (phase.equals("clean-recover")) runCleanRecovery();
             else if (phase.equals("handshake")) runHandshake();
+            else if (phase.equals("benchmark")) runBenchmark();
             else throw new AssertionError("Unknown phase " + phase);
         } catch (Throwable failure) {
             failure.printStackTrace();
@@ -347,6 +348,67 @@ public final class PersistedWorldAcceptance {
         pass("clean checkpoint distinguished from abrupt process exit");
     }
 
+    private void runBenchmark() {
+        // The benchmark modifies registries only in this disposable process.
+        // It measures frozen index lookups against real registered Create items,
+        // not startup time or every possible addon implementation.
+        var small = benchmarkLookups();
+        var tiers = new java.util.LinkedHashMap<ResourceLocation, Tier>();
+        var upgrades = new java.util.ArrayList<com.createtiers.api.TierUpgradeRegistry.Registration>();
+        for (int i = 0; i < 512; i++) {
+            String name = "acceptance_bench_" + i;
+            ResourceLocation id = ResourceLocation.tryParse("createtiers:" + name);
+            tiers.put(id, new Tier(name, 1024, 4096));
+            for (String target : new String[]{"shaft", "cogwheel", "large_cogwheel", "gearbox",
+                    "clutch", "gearshift", "creative_motor", "rotation_speed_controller"})
+                upgrades.add(new com.createtiers.api.TierUpgradeRegistry.Registration(
+                        ResourceLocation.tryParse("create:" + target), id, false));
+        }
+        TierRegistry.unfreeze();
+        TierRegistry.registerAll(tiers);
+        TierRegistry.freeze();
+        com.createtiers.api.TierUpgradeRegistry.unfreeze();
+        com.createtiers.api.TierUpgradeRegistry.registerAll(upgrades);
+        com.createtiers.api.TierUpgradeRegistry.validateTargets();
+        com.createtiers.api.TierUpgradeRegistry.freeze();
+        var large = benchmarkLookups();
+        require(small[0] > 0 && large[0] > 0, "No measured lookup work");
+        System.out.println("CT_WORLD_BENCHMARK:small_ns=" + small[0] + " large_ns=" + large[0]
+                + " small_alias_ns=" + small[1] + " large_alias_ns=" + large[1]
+                + " tiers=" + TierRegistry.size() + " registrations=" + com.createtiers.api.TierUpgradeRegistry.size());
+        pass("frozen-index median ns per lookup pair: small=" + small[0] + "/" + small[1]
+                + ", large=" + large[0] + "/" + large[1]);
+    }
+
+    private long[] benchmarkLookups() {
+        var tiers = java.util.List.copyOf(TierRegistry.getAllTiers());
+        var registered = TierRegistry.get(TIER);
+        require(registered != null && !tiers.isEmpty(), "Empty benchmark registry");
+        var shaft = AllBlocks.SHAFT.get();
+        long[] reverse = new long[7], alias = new long[7];
+        int iterations = 200_000;
+        for (int run = -2; run < reverse.length; run++) {
+            long start = System.nanoTime();
+            int hits = 0;
+            for (int i = 0; i < iterations; i++)
+                if (TierRegistry.getId(tiers.get(i % tiers.size())) != null) hits++;
+            long elapsed = System.nanoTime() - start;
+            require(hits == iterations, "Frozen reverse lookup lost registered tiers");
+            if (run >= 0) reverse[run] = elapsed / iterations;
+            start = System.nanoTime();
+            hits = 0;
+            for (int i = 0; i < iterations; i++)
+                if (com.createtiers.foundation.utility.AttachedTierAuthorization.isRegisteredForBlock(
+                        shaft, registered)) hits++;
+            elapsed = System.nanoTime() - start;
+            require(hits == iterations, "Frozen block alias lookup lost authorization");
+            if (run >= 0) alias[run] = elapsed / iterations;
+        }
+        java.util.Arrays.sort(reverse);
+        java.util.Arrays.sort(alias);
+        return new long[]{reverse[3], alias[3]};
+    }
+
     private void runHandshake() {
         boolean present = !server.getPlayerList().getPlayers().isEmpty();
         if (present && !clientPresent) {
@@ -373,6 +435,12 @@ public final class PersistedWorldAcceptance {
                 next();
             } else if (step == 1 && elapsed(40)) {
                 assertNetwork(true);
+                var network = TierNetworkLookup.find((KineticBlockEntity) level.getBlockEntity(RECEIVER));
+                for (int i = 0; i < 100; i++) network.calculateCapacity();
+                long start = System.nanoTime();
+                for (int i = 0; i < 1000; i++) network.calculateCapacity();
+                System.out.println("CT_WORLD_NETWORK_BENCHMARK:members=" + network.getSize()
+                        + " mean_ns=" + (System.nanoTime() - start) / 1000);
                 for (int x = 0; x < 96; x += 16) force(MOTOR.east(x), false);
                 next();
             } else if (step == 2 && !level.isLoaded(MOTOR)) {

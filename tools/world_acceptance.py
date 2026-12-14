@@ -157,6 +157,8 @@ def plan(boundaries: list[str], orders: list[str], families: list[str]) -> list[
         cases.append({"name": "network", "family": "network", "phases": ["network-seed", "network-reload"]})
     if "clean" in families:
         cases.append({"name": "clean", "family": "clean", "phases": ["clean-seed", "clean-recover"]})
+    if "benchmark" in families:
+        cases.append({"name": "benchmark", "family": "benchmark", "phases": ["benchmark"]})
     if "crash" in families:
         for boundary in boundaries:
             for order in orders:
@@ -171,7 +173,7 @@ def execute(args) -> int:
     commands = [args.gradle] if args.gradle else (["gradlew.bat"] if os.name == "nt" else ["bash", "./gradlew"])
     commands.extend(args.gradle_arg)
     cases = plan(args.boundary or list(BOUNDARIES), args.save or list(ORDERS),
-                 args.family or ["migration", "network", "clean", "crash"])
+                 args.family or ["migration", "network", "clean", "benchmark", "crash"])
     report = {"schema": 1, "target": args.target, "revision": subprocess.check_output(
         ["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip(), "cases": [], "pass": False}
     if subprocess.check_output(["git", "status", "--porcelain"], cwd=repo, text=True).strip():
@@ -204,7 +206,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target", choices=TARGETS, required=True)
     parser.add_argument("--output", type=Path, required=True, help="New directory; existing paths are refused")
-    parser.add_argument("--family", choices=("migration", "network", "clean", "crash"), action="append")
+    parser.add_argument("--family", choices=("migration", "network", "clean", "benchmark", "crash"), action="append")
     parser.add_argument("--boundary", choices=BOUNDARIES, action="append")
     parser.add_argument("--save", choices=ORDERS, action="append")
     parser.add_argument("--timeout", type=int, default=600)
@@ -215,7 +217,7 @@ def main() -> int:
     args = parser.parse_args()
     if args.matrix:
         print(json.dumps(plan(args.boundary or list(BOUNDARIES), args.save or list(ORDERS),
-                              args.family or ["migration", "network", "clean", "crash"]), indent=2))
+                              args.family or ["migration", "network", "clean", "benchmark", "crash"]), indent=2))
         return 0
     if not args.accept_eula:
         parser.error("--accept-eula is required for dedicated Minecraft server tests")
