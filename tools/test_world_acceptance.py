@@ -1,10 +1,73 @@
+import copy
 import json
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
 import uuid
 
 import world_acceptance as acceptance
+
+def write_matrix(root: Path, sha: str):
+    paths = []
+    for target in acceptance.TARGETS:
+        cases = acceptance.full_plan()
+        for index in range(4):
+            shard = root / f"{target}-{index}"
+            shard.mkdir()
+            report = {"schema": 1, "revision": sha, "target": target, "pass": True, "cases": []}
+            for spec in acceptance.shard_plan(cases, index, 4):
+                case = shard / spec["name"]
+                evidence = case / "evidence"
+                evidence.mkdir(parents=True)
+                nonce = uuid.uuid4().hex
+                (case / ".ct-acceptance").write_text(nonce, encoding="ascii")
+                tx = str(uuid.uuid4())
+                receipts = []
+                for phase in spec["phases"]:
+                    crash = phase.startswith("fault-")
+                    log = evidence / f"{phase}.log"
+                    log.write_text(f"CT_WORLD_ACCEPTANCE_CRASH:{phase.removeprefix('fault-')}:{tx}\nCT_WORLD_ACCEPTANCE_PROCESS_EXIT:17\n"
+                                   if crash else f"CT_WORLD_ACCEPTANCE_PASS:{phase}\n")
+                    marker = {"clean-recover": "CT_WORLD_LOOT_PASS:attached-default-authored-empty-decay",
+                              "network-reload": "CT_WORLD_NETWORK_TOPOLOGY_PASS:split-merge"}.get(phase)
+                    if marker:
+                        with log.open("a") as output:
+                            output.write(marker + "\n")
+                    profile = evidence / f"{phase}.startup.js"
+                    profile.write_text(acceptance.STARTUP + ("" if phase == "migration-missing" else acceptance.AUTHORIZATION))
+                    receipt = {"phase": phase, "nonce": nonce, "status": "crash" if crash else "pass",
+                               "exit_code": 17 if crash else 0, "launch": "prepared",
+                               "log_sha256": acceptance.digest(log), "profile_sha256": acceptance.digest(profile)}
+                    if crash:
+                        # Match the actual Java Properties.store result: this
+                        # detail is emitted after the native save has completed.
+                        receipt["detail"] = spec["boundary"] + " save\\=" + spec["order"] + " native snapshot"
+                    if crash or phase.startswith("recover-"):
+                        receipt["transaction"] = tx
+                    (evidence / f"{phase}.json").write_text(json.dumps(receipt))
+                    receipts.append(receipt)
+                report["cases"].append({"spec": spec, "pass": True, "receipts": receipts})
+            path = shard / "result.json"
+            path.write_text(json.dumps(report))
+            paths.append(path)
+    return paths
+
+
+def index_matrix(paths):
+    reports = {path: json.loads(path.read_text()) for path in paths}
+    cases = {(report["target"], item["spec"]["name"]): (path, item)
+             for path, report in reports.items() for item in report["cases"]}
+    return reports, cases
+
+
+def rewrite_case(path, report, item):
+    for receipt in item["receipts"]:
+        (path.parent / item["spec"]["name"] / "evidence" / (receipt["phase"] + ".json")).write_text(
+            json.dumps(receipt))
+    path.write_text(json.dumps(report))
+
+
 
 class WorldAcceptanceTest(unittest.TestCase):
     def test_full_matrix_has_all_six_boundaries_and_four_save_orders(self):
@@ -33,19 +96,25 @@ class WorldAcceptanceTest(unittest.TestCase):
             receipt = {"nonce": (case/".ct-acceptance").read_text().strip(), "phase": phase,
                        "status": "crash", "transaction": tx}
             acceptance.write_properties(case/"result.properties", receipt)
+            with (case/"result.properties").open("a") as output:
+                output.write("detail=extraction save\\=all native snapshot\n")
             log = case/"evidence/test.log"
             log.write_text(f"CT_WORLD_ACCEPTANCE_CRASH:extraction:{tx}\nnon-zero exit value 17\n")
-            self.assertEqual(tx, acceptance.validate_result(case, phase, "crash", 1, log)["transaction"])
+            self.assertEqual(tx, acceptance.validate_result(case, phase, "crash", 1, log, ordering="all")["transaction"])
+            with self.assertRaisesRegex(ValueError, "save order mismatch"):
+                acceptance.validate_result(case, phase, "crash", 1, log, ordering="none")
+            with self.assertRaisesRegex(ValueError, "save order mismatch"):
+                acceptance.validate_result(case, phase, "crash", 1, log)
             for code in (0,):
                 with self.assertRaises(RuntimeError):
-                    acceptance.validate_result(case, phase, "crash", code, log)
+                    acceptance.validate_result(case, phase, "crash", code, log, ordering="all")
             log.write_text(f"CT_WORLD_ACCEPTANCE_CRASH:extraction:{tx}\nexit value 1\n")
             with self.assertRaises(RuntimeError):
-                acceptance.validate_result(case, phase, "crash", 1, log)
+                acceptance.validate_result(case, phase, "crash", 1, log, ordering="all")
             receipt["nonce"] = "wrong"
             acceptance.write_properties(case/"result.properties", receipt)
             with self.assertRaises(RuntimeError):
-                acceptance.validate_result(case, phase, "crash", 1, log)
+                acceptance.validate_result(case, phase, "crash", 1, log, ordering="all")
 
     def test_shards_cover_whole_cases_with_balanced_phase_counts(self):
         cases = acceptance.full_plan()
@@ -60,51 +129,91 @@ class WorldAcceptanceTest(unittest.TestCase):
                 acceptance.shard_plan(cases, index, count)
 
     def test_portable_receipt_merge_rejects_missing_duplicate_stale_and_tampered_evidence(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
             sha = "a" * 40
-            paths = []
-            for target in acceptance.TARGETS:
-                for index in range(4):
-                    shard = root / f"{target}-{index}"
-                    shard.mkdir()
-                    report = {"schema": 1, "revision": sha, "target": target, "pass": True, "cases": []}
-                    for spec in acceptance.shard_plan(acceptance.full_plan(), index, 4):
-                        case = acceptance.create_case(shard, spec["name"], eula=True)
-                        nonce = (case / ".ct-acceptance").read_text().strip()
-                        tx = str(uuid.uuid4())
-                        receipts = []
-                        for phase in spec["phases"]:
-                            crash = phase.startswith("fault-")
-                            log = case / "evidence" / f"{phase}.log"
-                            log.write_text(
-                                f"CT_WORLD_ACCEPTANCE_CRASH:{phase.removeprefix('fault-')}:{tx}\nexit value 17\n"
-                                if crash else f"CT_WORLD_ACCEPTANCE_PASS:{phase}\n")
-                            marker = {"clean-recover": "CT_WORLD_LOOT_PASS:attached-default-authored-empty-decay",
-                                      "network-reload": "CT_WORLD_NETWORK_TOPOLOGY_PASS:split-merge"}.get(phase)
-                            if marker:
-                                with log.open("a") as output:
-                                    output.write(marker + "\n")
-                            profile = case / "evidence" / f"{phase}.startup.js"
-                            profile.write_bytes(acceptance.startup(case, phase != "migration-missing").read_bytes())
-                            receipt = {"phase": phase, "nonce": nonce, "status": "crash" if crash else "pass",
-                                       "exit_code": 1 if crash else 0, "log_sha256": acceptance.digest(log),
-                                       "profile_sha256": acceptance.digest(profile)}
-                            if crash or phase.startswith("recover-"):
-                                receipt["transaction"] = tx
-                            (case / "evidence" / f"{phase}.json").write_text(json.dumps(receipt))
-                            receipts.append(receipt)
-                        report["cases"].append({"spec": spec, "pass": True, "receipts": receipts})
-                    path = shard / "result.json"
-                    path.write_text(json.dumps(report))
-                    paths.append(path)
+            paths = write_matrix(root, sha)
             self.assertEqual(56, acceptance.merge_results(paths, sha)["case_count"])
-            for supplied, revision in [(paths[:-1], sha), (paths + paths[:1], sha), (paths, "b" * 40)]:
+            for supplied, revision in [(paths[:-1], sha), (paths + paths[:1], sha), (paths, "b"*40)]:
                 with self.assertRaises(ValueError):
                     acceptance.merge_results(supplied, revision)
-            log = next(root.glob("*/*/evidence/*.log"))
-            log.write_text("tampered")
+            next(root.glob("*/*/evidence/*.log")).write_text("altered")
             with self.assertRaises(ValueError):
+                acceptance.merge_results(paths, sha)
+
+    def test_copied_all_save_pairs_cannot_credit_three_other_orders(self):
+        # Reproduce the review: only 12 distinct crash executions are copied
+        # into all 48 crash slots, retaining the claimed original case specs.
+        with tempfile.TemporaryDirectory() as temp:
+            sha = "a" * 40
+            paths = write_matrix(Path(temp), sha)
+            reports, cases = index_matrix(paths)
+            for target in acceptance.TARGETS:
+                for boundary in acceptance.BOUNDARIES:
+                    source_path, source = cases[target, boundary + "-all"]
+                    for order in ("none", "chunks", "data"):
+                        path, victim = cases[target, boundary + "-" + order]
+                        destination = path.parent / victim["spec"]["name"]
+                        shutil.rmtree(destination)
+                        shutil.copytree(source_path.parent / source["spec"]["name"], destination)
+                        victim["receipts"] = copy.deepcopy(source["receipts"])
+            for path, report in reports.items():
+                path.write_text(json.dumps(report))
+            with self.assertRaisesRegex(ValueError, "save order mismatch|nonce reused"):
+                acceptance.merge_results(paths, sha)
+
+    def test_observed_save_order_is_checked_independently_of_unique_identities(self):
+        for detail in (None, "extraction save\\=all native snapshot",
+                       "commit save\\=none native snapshot",
+                       "extraction save\\=unknown native snapshot",
+                       "extraction save\\=none"):
+            with self.subTest(detail=detail), tempfile.TemporaryDirectory() as temp:
+                sha = "a" * 40
+                paths = write_matrix(Path(temp), sha)
+                reports, cases = index_matrix(paths)
+                path, item = cases[acceptance.TARGETS[0], "extraction-none"]
+                fault = item["receipts"][0]
+                if detail is None:
+                    fault.pop("detail")
+                else:
+                    fault["detail"] = detail
+                rewrite_case(path, reports[path], item)
+                with self.assertRaisesRegex(ValueError, "save order"):
+                    acceptance.merge_results(paths, sha)
+
+    def test_native_case_nonce_must_be_unique_across_loaders(self):
+        with tempfile.TemporaryDirectory() as temp:
+            sha = "a" * 40
+            paths = write_matrix(Path(temp), sha)
+            reports, cases = index_matrix(paths)
+            _, source = cases[acceptance.TARGETS[0], "extraction-none"]
+            path, victim = cases[acceptance.TARGETS[1], "extraction-none"]
+            nonce = source["receipts"][0]["nonce"]
+            (path.parent / victim["spec"]["name"] / ".ct-acceptance").write_text(nonce)
+            for receipt in victim["receipts"]:
+                receipt["nonce"] = nonce
+            rewrite_case(path, reports[path], victim)
+            with self.assertRaisesRegex(ValueError, "Native case nonce reused"):
+                acceptance.merge_results(paths, sha)
+
+    def test_crash_transaction_must_be_unique_even_with_distinct_nonces_and_orders(self):
+        with tempfile.TemporaryDirectory() as temp:
+            sha = "a" * 40
+            paths = write_matrix(Path(temp), sha)
+            reports, cases = index_matrix(paths)
+            _, source = cases[acceptance.TARGETS[0], "extraction-none"]
+            path, victim = cases[acceptance.TARGETS[1], "extraction-chunks"]
+            old = victim["receipts"][0]["transaction"]
+            reused = source["receipts"][0]["transaction"]
+            # Keep the different observed save order and nonce valid, and
+            # make the raw log and both receipts agree about the reused UUID.
+            log = path.parent / victim["spec"]["name"] / "evidence/fault-extraction.log"
+            log.write_text(log.read_text().replace(old, reused))
+            victim["receipts"][0]["log_sha256"] = acceptance.digest(log)
+            for receipt in victim["receipts"]:
+                receipt["transaction"] = reused
+            rewrite_case(path, reports[path], victim)
+            with self.assertRaisesRegex(ValueError, "Crash transaction reused"):
                 acceptance.merge_results(paths, sha)
 
     def test_prepared_launch_relocates_only_the_case_and_keeps_loader_arguments(self):

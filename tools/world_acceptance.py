@@ -32,7 +32,7 @@ def digest(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 def properties(path: Path) -> dict[str, str]:
-    # The fixture writes simple ASCII status, nonce, phase and UUID fields.
+    # Preserve Java Properties escapes in the fixture-produced native detail.
     result = {}
     for line in path.read_text(encoding="iso-8859-1").splitlines():
         if line.startswith(("#", "!")) or "=" not in line:
@@ -90,7 +90,8 @@ def startup(case: Path, authorized: bool = True) -> Path:
     path.write_text(STARTUP + (AUTHORIZATION if authorized else ""), encoding="utf-8")
     return path
 
-def validate_result(case: Path, phase: str, expected: str, code: int, log: Path, *, direct: bool = False) -> dict:
+def validate_result(case: Path, phase: str, expected: str, code: int, log: Path, *,
+                    direct: bool = False, ordering: str | None = None) -> dict:
     result_path = case / "result.properties"
     if not result_path.is_file():
         raise RuntimeError(f"{phase}: no fixture result; inspect {log}")
@@ -105,6 +106,7 @@ def validate_result(case: Path, phase: str, expected: str, code: int, log: Path,
     if expected == "crash":
         tx = str(uuid.UUID(data["transaction"]))
         stage = phase.removeprefix("fault-")
+        validate_crash_save_order(data, stage, ordering)
         if code == 0 or f"CT_WORLD_ACCEPTANCE_CRASH:{stage}:{tx}" not in text:
             raise RuntimeError(f"{phase}: missing abrupt process exit marker")
         if not abrupt_exit_verified(code, text, direct):
@@ -213,7 +215,7 @@ def phase_run(repo: Path, case: Path, target: str, phase: str, *,
         code = wait_process(spawn(command, cwd, output, env=environment), timeout)
         if direct:
             output.write(f"\nCT_WORLD_ACCEPTANCE_PROCESS_EXIT:{code}\n")
-    result = validate_result(case, phase, expected, code, log, direct=direct)
+    result = validate_result(case, phase, expected, code, log, direct=direct, ordering=ordering)
     if prepared is not None and not prepared.is_file():
         raise RuntimeError("Gradle did not export the prepared world-server launch")
     receipt = {**result, "exit_code": code, "seconds": round(time.monotonic()-began, 2),
@@ -307,6 +309,23 @@ def execute(args) -> int:
     finally:
         (root / "result.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
 
+def validate_crash_save_order(receipt: dict, boundary: str, expected: str | None) -> None:
+    """Use the native post-save result, never the requested case label.
+
+    PersistedWorldAcceptance.crashAt writes "<boundary> save=<ordering> <snapshot>"
+    only after the selected save operation returns. Java Properties.store
+    escapes the equals sign; retain support for that native representation.
+    """
+    detail = receipt.get("detail")
+    match = (re.fullmatch(re.escape(boundary) + r" save(?:\\)?=([a-z]+) .+", detail)
+             if isinstance(detail, str) else None)
+    observed = match.group(1) if match else None
+    if observed not in ORDERS:
+        raise ValueError(f"Missing or invalid fixture-observed save order for {boundary}")
+    if expected not in ORDERS or observed != expected:
+        raise ValueError(f"Crash save order mismatch for {boundary}: expected {expected}, observed {observed}")
+
+
 def merge_results(paths: list[Path], revision: str) -> dict:
     """Require the full canonical matrix on both loaders, once per case.
 
@@ -317,6 +336,11 @@ def merge_results(paths: list[Path], revision: str) -> dict:
         raise ValueError("Expected a full candidate SHA")
     expected = {spec["name"]: spec for spec in full_plan()}
     seen = {}
+    # One identity namespace for the entire campaign, including both loaders
+    # and every independent shard. Recovery may reuse its own fault identity,
+    # but another case must not receive credit for the same native execution.
+    seen_nonces = {}
+    seen_transactions = {}
     reports = {}
     for path in paths:
         root = path.resolve().parent
@@ -336,6 +360,11 @@ def merge_results(paths: list[Path], revision: str) -> dict:
                 raise ValueError(f"Missing or reordered phases: {key}")
             nonce_path = root / name / ".ct-acceptance"
             nonce = nonce_path.read_text(encoding="ascii").strip()
+            if not re.fullmatch(r"[0-9a-f]{32}", nonce):
+                raise ValueError(f"Invalid native case nonce: {key}")
+            if nonce in seen_nonces:
+                raise ValueError(f"Native case nonce reused: {seen_nonces[nonce]} and {key}")
+            seen_nonces[nonce] = key
             transaction = None
             for receipt in receipts:
                 phase = receipt["phase"]
@@ -359,7 +388,13 @@ def merge_results(paths: list[Path], revision: str) -> dict:
                     raise ValueError(f"Missing native regression evidence: {key}/{phase}")
                 if crash:
                     transaction = str(uuid.UUID(receipt["transaction"]))
+                    if receipt["transaction"] != transaction:
+                        raise ValueError(f"Noncanonical crash transaction: {key}")
+                    if transaction in seen_transactions:
+                        raise ValueError(f"Crash transaction reused: {seen_transactions[transaction]} and {key}")
+                    seen_transactions[transaction] = key
                     stage = phase.removeprefix("fault-")
+                    validate_crash_save_order(receipt, stage, spec["order"])
                     if (receipt.get("exit_code") == 0
                             or f"CT_WORLD_ACCEPTANCE_CRASH:{stage}:{transaction}" not in log_text
                             or not abrupt_exit_verified(receipt["exit_code"], log_text, receipt.get("launch") == "prepared")):
