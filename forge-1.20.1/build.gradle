@@ -250,9 +250,9 @@ tasks.named(forgeAcceptance.compileJavaTaskName, JavaCompile).configure {
 
 tasks.register('forgeAcceptanceJar', Jar) {
     group = 'verification'
-    description = 'Build the test-only production Forge client observer.'
-    archiveFileName = 'ct-forge-production-observer.jar'
-    destinationDirectory = layout.buildDirectory.dir('forge-acceptance')
+    description = 'Build the intermediate test-only Forge client observer.'
+    archiveFileName = 'ct-forge-production-observer-intermediate.jar'
+    destinationDirectory = layout.buildDirectory.dir('intermediates/forge-acceptance')
     from(forgeAcceptance.output)
 }
 
@@ -260,8 +260,42 @@ reobf {
     forgeAcceptanceJar {}
 }
 
+// MixinGradle contributes the production refmap and MixinConfigs manifest
+// attribute to every reobf archive, even this unrelated observer. Never put
+// that intermediate on the game classpath: it would supply the missing map
+// to the historical broken JAR and invalidate the negative control.
+// Copy only the already-reobfuscated observer classes and its own metadata
+// into a new, non-reobf JAR with a fresh manifest.
+def observerIntermediate = tasks.named('forgeAcceptanceJar', Jar).flatMap { it.archiveFile }
+def isolatedObserver = tasks.register('isolatedForgeAcceptanceJar', Jar) {
+    group = 'verification'
+    description = 'Package isolated reobfuscated Forge probe without product mixin resources.'
+    dependsOn 'reobfForgeAcceptanceJar'
+    archiveFileName = 'ct-forge-production-observer.jar'
+    destinationDirectory = layout.buildDirectory.dir('forge-acceptance')
+    duplicatesStrategy = DuplicatesStrategy.FAIL
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+    from({ zipTree(observerIntermediate.get().asFile) }) {
+        include 'ctacceptance/**/*.class', 'META-INF/mods.toml', 'pack.mcmeta'
+    }
+}
+def observerArchive = isolatedObserver.flatMap { it.archiveFile }
+tasks.register('verifyForgeAcceptanceObserver', Exec) {
+    group = 'verification'
+    dependsOn isolatedObserver
+    inputs.file(observerIntermediate)
+    inputs.file(observerArchive)
+    inputs.file(rootProject.file('tools/verify_forge_observer.py'))
+    doFirst {
+        commandLine(*(pythonCommand + [rootProject.file('tools/verify_forge_observer.py').absolutePath,
+                                       observerArchive.get().asFile.absolutePath,
+                                       observerIntermediate.get().asFile.absolutePath]))
+    }
+}
+
 tasks.register('forgeAcceptanceArtifacts') {
     group = 'verification'
     // Preserve the exact candidate produced by the earlier core gate.
-    dependsOn 'reobfForgeAcceptanceJar'
+    dependsOn 'verifyForgeAcceptanceObserver'
 }

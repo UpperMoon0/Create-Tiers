@@ -57,6 +57,7 @@ public final class ForgeProductionObserver {
             "simple-production-drop", "survival-tool-break", "single-preserved-drop", "dropped-item-replaced");
     private static Object seededTier;
     private static boolean requestedWorld;
+    private static String lastScreen;
     private static boolean finished;
     private static CompletableFuture<Map<String, Object>> checks;
 
@@ -89,6 +90,14 @@ public final class ForgeProductionObserver {
             return;
         }
         if (mc.getOverlay() != null) return;
+        // Preserve actual screen transitions in CI diagnostics. In particular,
+        // a Forge warning screen must not be mistaken for a hung title screen.
+        // Do not dismiss any warning/error screen or bypass normal loading.
+        String screen = mc.screen == null ? "<none>" : mc.screen.getClass().getName();
+        if (!screen.equals(lastScreen)) {
+            lastScreen = screen;
+            System.out.println("CT_FORGE_PRODUCTION_SCREEN " + screen);
+        }
         try {
             if (!requestedWorld && mc.screen instanceof TitleScreen) {
                 requestedWorld = true;

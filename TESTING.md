@@ -288,7 +288,16 @@ inventory, verifies the complete item data, and places the recovered stack.
 Placement must consume it with no shaft left in the inventory or as a world drop.
 A nonblank world screenshot, all seven raw assertions, exact input hashes and a
 clean candidate exit are required.
-The observer itself is reobfuscated, has no dependency on compiled product classes,
+The observer itself is reobfuscated and repackaged from the intermediate into
+an isolated, non-reobf archive. Its allowlisted contents are independently
+checked by `tools/verify_forge_observer.py` against the reobfuscated class and
+resource bytes. This prevents MixinGradle's global refmap and MixinConfigs
+contribution from supplying the candidate's mappings to the published control.
+The observer has its own valid Forge 1.20.1 resource-pack metadata so Forge does
+not pause at a missing-metadata loading warning. The observer logs real screen
+transitions and does not dismiss loader warning or error screens.
+
+The observer has no dependency on compiled product classes,
 and is written under `build/forge-acceptance`; it is never a release JAR.
 
 Build the candidate and probe in one invocation for a manual run:
