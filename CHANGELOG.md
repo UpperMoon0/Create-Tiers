@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.3.1
+
 ### Fixed
 
 - Share Create's native encased-cogwheel shaft properties to prevent connected-texture crashes during client resource reloads on both loaders.
