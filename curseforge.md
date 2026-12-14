@@ -10,15 +10,23 @@ Create Tiers was inspired by the tiered kinetic progression found in [Greate](ht
 
 * **Dynamic Tier Registration** — Register custom tiers during startup with unique names, limits and colors.
 * **Custom RPM and Stress Limits** — Give every tier its own Max RPM and Max SU. Max RPM limits the speed a tiered component may receive; the lowest participating tier's Max SU caps the connected kinetic network.
-* **Custom Colors** — Configure shaft and cogwheel colors independently for each tier.
-* **Generated Create Components** — Each tier automatically receives its own shafts, small and large cogwheels, gearboxes (including vertical gearboxes), clutches, gearshifts, encased chain drives, adjustable chain gearshifts, Rotation Speed Controllers, and supported encased variants, including metal-girder encased shafts.
+* **Custom Visuals** — Configure shaft and cogwheel colors independently, or use semantic per-tier texture and model overrides with optional tint controls.
+* **Generated Create Components** — By default each tier receives its own shafts, small and large cogwheels, gearboxes (including vertical gearboxes), clutches, gearshifts, encased chain drives, adjustable chain gearshifts, Rotation Speed Controllers, and supported encased variants, including metal-girder encased shafts. Select individual native families, or define an attached-upgrade-only tier.
+* **Independent Specializations** — Opt in to crossed RPM/SU capabilities without changing ordinary progression rules.
 * **Tier Existing Create Machines** — Pack authors can authorize tiered variants of eligible existing Create kinetic blocks with `registerTierUpgrade`, without replacing their normal Create implementation.
 * **Create Compatibility** — Tiered shafts retain their tier and source identity through supported belt, Steam Engine shaft and encasing transformations, including belt editing and recovery.
 * **Survival and Schematics** — Supported placement and drops retain the tier. Schematicannon material requirements distinguish ordinary, attached-tier and intrinsic components; tiered belts require complete material payment before launch.
-* **Rendering and Controls** — Tier colors preserve Create's casing materials and diagnostic feedback. Tiered Rotation Speed Controllers offer signed numeric RPM input.
+* **Rendering and Controls** — Tier colors preserve Create's casing materials and diagnostic feedback. Tiered Rotation Speed Controllers and upgraded creative motors offer signed numeric RPM input.
 * **Automatic Resource Generation** — Models, blockstates, translations, mining tags, loot, and other required resources are generated at runtime. Authored resource packs and datapacks can override generated defaults.
+* **Addon Integration API** — Java addons can declare exact supported kinetic components, legal transformation sources and visual policies. Generic attachment does not establish compatibility with every addon.
 * **Optional Jade Integration** — When Jade is installed, tiered components can show their tier, Max RPM, and Max SU directly in the tooltip.
 * **Dependencies** — Create is required. KubeJS is the supported scripting route for pack configuration; other mods can register tiers through the Java API. Jade is optional.
+
+## World and pack configuration
+
+Ordinary tiers and existing registry IDs remain unchanged by default. For advanced pack configuration, the optional startup fields `specialized`, `components`, and `visuals` provide independent RPM/SU choices, native component-family selection, and tier-scoped textures/models. Refer to the [pack-author API](https://github.com/UpperMoon0/Create-Tiers/blob/main/README.md) for semantic roles and examples.
+
+Back up existing worlds before changing tier names or generated component families. The registry manifest protects against missing intrinsic IDs. Schematic payment recovery quarantines ambiguous transactions after an unclean shutdown instead of risking duplicate refunds; use the documented operator inspection and reconciliation commands.
 
 ## Supported Versions
 

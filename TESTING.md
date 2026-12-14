@@ -3,8 +3,7 @@
 Create Tiers uses layered verification. Cheap contract checks fail first; Minecraft
 boots are reserved for behavior that cannot be certified by source or JVM tests.
 A pull request is mergeable only when the complete verification contract has
-passed for its exact final head. Actions and central Jenkins expose different
-status names; see [CI status](#ci-status).
+passed for its exact final head through central Jenkins; see [CI status](#ci-status).
 
 ## Layers
 
@@ -55,7 +54,7 @@ The Gradle Forge verifier also compares refmap members against the generated nam
 
 ## Native NeoForge client acceptance (#4)
 
-The required runtime workflow builds the exact candidate and two isolated test mods using `:neoforge-1.21.1:clientAcceptanceArtifacts`. The fixture seeds one tier through the public API and optionally throws `CT_SENTINEL_CONSTRUCTOR_FAILURE`. An independently packaged observer records the actual NeoForge error row after the frame reaches the display, without relying on fixture events. The harness captures a nonblank X11 screenshot while the client is alive; logs alone cannot satisfy the assertion.
+The required native NeoForge stage builds the exact candidate and two isolated test mods using `:neoforge-1.21.1:clientAcceptanceArtifacts`. The fixture seeds one tier through the public API and optionally throws `CT_SENTINEL_CONSTRUCTOR_FAILURE`. An independently packaged observer records the actual NeoForge error row after the frame reaches the display, without relying on fixture events. The harness captures a nonblank X11 screenshot while the client is alive; logs alone cannot satisfy the assertion.
 
 All runs use a disposable NeoForge 21.1.228 installation, published Create 6.0.10, and distinct game directories:
 
@@ -211,14 +210,11 @@ also runs `Exact verified release bundle` once its central packaging dependency
 is deployed. A green stage, an old commit's success, or a skipped native stage
 does not satisfy the combined contract for the current candidate.
 
-During migration, the existing Actions workflows remain visible.
-`pr-tests.yml` exposes `Required core verification`;
-`runtime-tests.yml` exposes `Required runtime verification`.
-Those are the two required contexts on the Actions path, not the names of
-additional Jenkins contexts. Classify an Actions service/billing failure
-separately from a product test failure and use the explicitly accepted central
-verification result during cutover. The workflows are retired only in the
-single-publisher sequence below.
+Central Jenkins is the only configured build and acceptance route. The
+legacy GitHub Actions workflows have been removed; their historical check
+results are not acceptance for a new revision. Repository Actions must remain
+disabled. Publisher activation is a separate protected operation and requires
+an independently verified, unchanged-version cleaned main baseline.
 
 ### Create-native transformation tier preservation
 
@@ -339,7 +335,9 @@ does not mark the original fork revision as tested.
 
 The canonical-main migration, incorporated from PR #10 into product PR #5, depends on the bundle/publisher support
 in [NsTut-CICD PR #1470](https://github.com/UpperMoon0/NsTut-CICD/pull/1470), plus
-the production Forge/identity acceptance in [PR #1482](https://github.com/UpperMoon0/NsTut-CICD/pull/1482).
+the production Forge/identity acceptance in [PR #1482](https://github.com/UpperMoon0/NsTut-CICD/pull/1482)
+and the inherited Forge remap validation and exact historical control in
+[PR #1490](https://github.com/UpperMoon0/NsTut-CICD/pull/1490).
 That support must be reviewed and deployed before the main Jenkinsfile calls
 `packageRelease()` and `finishVerification(true)`. These instructions describe
 the intended complete contract, not proof that rollout or publisher activation
@@ -446,8 +444,9 @@ or call provider upload APIs themselves.
    receipts. CI cutover, publisher activation and a real release are separate
    outcomes; a successful dry run does not claim live publication.
 
-No version change, workflow removal, provider upload or issue closure is implied
-by this documentation change.
+Workflow retirement does not itself authorize a version change, provider
+upload or issue closure. Only the verified single-publisher policy may
+publish the exact tested canonical-main bundle for a subsequent version increase.
 
 ### CurseForge project description and license
 

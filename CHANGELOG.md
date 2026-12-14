@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+## 0.3.2
+
+### Added
+
+- Opt-in independent RPM and SU specialization; ordinary monotonic tier progression remains the default (#17).
+- Selectable shaft, cogwheel, gearbox and control component families, including attached-upgrade-only tiers (#17).
+- Per-tier semantic texture, generated model and partial overrides, with per-model material choices and independent shaft/cogwheel tint controls (#16).
+- Validated Java addon adapters for explicit kinetic components, placement, replacement provenance, authored loot and visual policies (#18).
+- Dedicated-world crash/restart, migration, physical network chunk eviction, client handshake, modpack smoke and benchmark fixtures; independent acceptance sharding and revision-bound evidence (#19).
+
+### Fixed
+
+- Persist uncapped kinetic generation, individual member contributions and unloaded limiting tiers across chunk eviction, save/reload and restart (#11).
+- Preserve inactive tier/source identity and prevent unintentional removal of generated registry IDs from existing worlds (#12).
+- Index finalized tier and block alias lookups, reject unknown KubeJS fields atomically, and avoid generated recipe/translation key collisions (#13–15, #28).
+- Preserve authorized attached item identity in state-level and contraption loot, honor authored powered-shaft loot, and normalize powered shafts during capture (#20–23).
+- Bound schematic inventory discovery, allocation, compensation and fuel lookups; add durable payment intent, unclean-shutdown quarantine and audited operator acknowledgement (#24–26).
+- Use a compact signed RPM editor for tier-upgraded creative motors as well as controllers (#27).
+
+### Compatibility notes
+
+- Preserve existing tier and generated registry IDs during migration. The world manifest detects removed native component families; back up and explicitly migrate a world before changing those IDs.
+- Optional visual declarations fall back to generated assets when resources are missing. Addon adapters require exact declared compatibility; generic attached upgrades do not guarantee addon-specific transformations.
+- Ambiguous schematic crash transactions are quarantined for operator reconciliation, never speculatively refunded.
+
+## 0.3.1
+
 ### Fixed
 
 - Share Create's native encased-cogwheel shaft properties to prevent connected-texture crashes during client resource reloads on both loaders.
