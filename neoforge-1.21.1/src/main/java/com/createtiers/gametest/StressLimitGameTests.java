@@ -1,6 +1,9 @@
 package com.createtiers.gametest;
 
 import com.createtiers.CreateTiers;
+import com.createtiers.api.TierNetworkPersistenceAccess;
+import com.simibubi.create.AllBlocks;
+import com.simibubi.create.content.kinetics.motor.CreativeMotorBlockEntity;
 import com.simibubi.create.content.kinetics.KineticNetwork;
 import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
 import net.minecraft.core.BlockPos;
@@ -39,4 +42,74 @@ public final class StressLimitGameTests {
                 "Tier overspeed did not zero the connected network capacity");
         helper.succeed();
     }
+
+    @GameTest(template = GameTestSupport.TEMPLATE, timeoutTicks = 20)
+    public static void partialNetworkRestorationPreservesRawCapacity(GameTestHelper helper) {
+        // Real Create generators and real world-owned BEs, with explicit suspension
+        // and addSilently calls to control the native accounting order. This is
+        // not a physical chunk-ticket unload/restart test.
+        CreativeMotorBlockEntity first = GameTestSupport.placeBlockEntity(helper, new BlockPos(1, 1, 1),
+                AllBlocks.CREATIVE_MOTOR.get().defaultBlockState(), CreativeMotorBlockEntity.class);
+        CreativeMotorBlockEntity second = GameTestSupport.placeBlockEntity(helper, new BlockPos(1, 1, 3),
+                AllBlocks.CREATIVE_MOTOR.get().defaultBlockState(), CreativeMotorBlockEntity.class);
+        KineticBlockEntity low = GameTestSupport.placeTieredKinetic(helper, new BlockPos(3, 1, 1), GameTestSupport.LOW_TIER);
+        KineticBlockEntity high = GameTestSupport.placeTieredKinetic(helper, new BlockPos(3, 1, 3), GameTestSupport.HIGH_TIER);
+        KineticNetwork network = new KineticNetwork();
+        network.id = Long.MIN_VALUE | helper.absolutePos(new BlockPos(1, 2, 1)).asLong();
+        network.initFromTE(0f, 0f, 0);
+        for (KineticBlockEntity member : new KineticBlockEntity[] {first, second, low, high}) network.add(member);
+        TierNetworkPersistenceAccess persistence = (TierNetworkPersistenceAccess) network;
+        float firstCapacity = network.getActualCapacityOf(first);
+        float secondCapacity = network.getActualCapacityOf(second);
+        float raw = firstCapacity + secondCapacity;
+        float limit = GameTestSupport.LOW_TIER.getMaxSU();
+        if (firstCapacity <= 0 || secondCapacity <= 0 || raw <= limit)
+            helper.fail("Native motor fixture must produce positive raw capacity exceeding the low tier cap");
+        GameTestSupport.assertFloat(helper, limit, network.calculateCapacity(), "Initial effective capacity");
+
+        persistence.createtiers$suspend(low);
+        persistence.createtiers$suspend(first);
+        assertAccounting(helper, network, persistence, high, limit, raw, 4);
+        restore(network, persistence, first);
+        assertAccounting(helper, network, persistence, high, limit, raw, 4);
+        restore(network, persistence, low);
+        assertAccounting(helper, network, persistence, high, limit, raw, 4);
+
+        // Reverse the order: the tier returns before the source.
+        persistence.createtiers$suspend(first);
+        persistence.createtiers$suspend(low);
+        restore(network, persistence, low);
+        assertAccounting(helper, network, persistence, high, limit, raw, 4);
+        restore(network, persistence, first);
+        assertAccounting(helper, network, persistence, high, limit, raw, 4);
+
+        // A real topology removal must invalidate the old unloaded generator
+        // and limiter credit instead of letting it survive on a split network.
+        persistence.createtiers$suspend(first);
+        persistence.createtiers$suspend(low);
+        network.remove(high);
+        GameTestSupport.assertFloat(helper, secondCapacity, network.calculateCapacity(), "Stale offline credit survived topology removal");
+        if (network.getSize() != 1) helper.fail("Removed network retained stale unloaded members");
+        restore(network, persistence, first);
+        restore(network, persistence, low);
+        assertAccounting(helper, network, persistence, low, limit, raw, 3);
+        helper.succeed();
+    }
+
+    private static void restore(KineticNetwork network, TierNetworkPersistenceAccess persistence,
+            KineticBlockEntity member) {
+        persistence.createtiers$restoreMember(member, () -> network.addSilently(member,
+                member.calculateAddedStressCapacity(), member.calculateStressApplied()));
+    }
+
+    private static void assertAccounting(GameTestHelper helper, KineticNetwork network,
+            TierNetworkPersistenceAccess persistence, KineticBlockEntity live, float effective, float raw, int size) {
+        GameTestSupport.assertFloat(helper, effective, network.calculateCapacity(), "Effective capacity changed during restoration");
+        var stored = persistence.createtiers$snapshotFor(live);
+        if (stored == null) helper.fail("Live tiered network lost its raw persistence snapshot");
+        GameTestSupport.assertFloat(helper, raw, stored.snapshot().rawCapacity(), "Raw capacity changed during restoration");
+        if (stored.snapshot().size() != size || network.getSize() != size)
+            helper.fail("Live/unloaded membership count changed unexpectedly during restoration");
+    }
+
 }
