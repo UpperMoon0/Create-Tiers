@@ -275,22 +275,65 @@ def run_case(case: Case, root: Path, install: Path, version: str,
     return result
 
 
-def install_client(installation: Path, java: str, timeout: int) -> str:
+def install_with_local_java(installation: Path, java: str, timeout: int, *,
+                            loader_id: str, minecraft: str, loader_version: str,
+                            java_major: int, java_component: str) -> str:
+    """Install the real game/loader, using the same verified JDK for install and launch.
+
+    minecraft-launcher-lib 8.0 passes its java argument to loader processors
+    but unconditionally installs Mojang's separate runtime in do_version_install.
+    A dedicated client with executablePath set never uses that runtime. Limit
+    the compatibility adapter to the pinned dependency, exact component and
+    disposable installation; leave all other downloads and failures untouched.
+    """
+    from importlib.metadata import version
+    from unittest.mock import patch
+    from minecraft_launcher_lib import install as launcher_install, runtime
     from minecraft_launcher_lib.mod_loader import get_mod_loader
 
+    if version("minecraft-launcher-lib") != "8.0":
+        raise ValueError("Unreviewed launcher library version")
+    if launcher_install.install_jvm_runtime is not runtime.install_jvm_runtime:
+        raise ValueError("Unexpected launcher runtime installation entrypoint")
+    executable = shutil.which(java)
+    if executable is None:
+        raise ValueError("Missing explicit Java executable")
+    executable = str(Path(executable).resolve(strict=True))
+    details = subprocess.run([executable, "-XshowSettings:properties", "-version"],
+                             capture_output=True, text=True, check=True, timeout=15)
+    majors = re.findall(r"(?m)^\s*java\.specification\.version\s*=\s*(\d+)\s*$",
+                        details.stdout + "\n" + details.stderr)
+    if majors != [str(java_major)]:
+        raise ValueError(f"Expected Java {java_major} for {minecraft}, got {majors}")
+    if (minecraft, java_major, java_component) not in {
+            ("1.20.1", 17, "java-runtime-gamma"), ("1.21.1", 21, "java-runtime-delta")}:
+        raise ValueError("Unreviewed Minecraft runtime requirement")
+    installation = installation.resolve()
+
+    def use_local_runtime(component, path, callback=None, max_workers=None):
+        if component != java_component or Path(path).resolve() != installation:
+            raise ValueError("Unexpected launcher runtime component or destination")
+        print(f"Using verified Java {java_major} instead of downloading {component}", flush=True)
+
     def expire(_signum, _frame):
-        raise TimeoutError("NeoForge client installation exceeded its deadline")
+        raise TimeoutError(f"{loader_id} client installation exceeded its deadline")
 
     previous = signal.signal(signal.SIGALRM, expire)
     signal.setitimer(signal.ITIMER_REAL, timeout)
     try:
-        loader = get_mod_loader("neoforge")
-        return loader.install(MC, installation, loader_version=NEOFORGE, java=java,
-                              callback={"setStatus": lambda status: print(status, flush=True)})
+        with patch.object(launcher_install, "install_jvm_runtime", use_local_runtime):
+            return get_mod_loader(loader_id).install(
+                minecraft, installation, loader_version=loader_version, java=executable,
+                callback={"setStatus": lambda status: print(status, flush=True)})
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)
         signal.signal(signal.SIGALRM, previous)
 
+
+def install_client(installation: Path, java: str, timeout: int) -> str:
+    return install_with_local_java(installation, java, timeout, loader_id="neoforge",
+                                   minecraft=MC, loader_version=NEOFORGE,
+                                   java_major=21, java_component="java-runtime-delta")
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)

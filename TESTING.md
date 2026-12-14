@@ -513,3 +513,5 @@ declaration, and rejects a missing or incorrect member. Targeted annotation
 processing is not a substitute for actual production client acceptance. The
 published control's first observed failure is a different selector from issue
 #9; do not claim the original issue's exact log was reproduced.
+
+The pinned launcher library installs only the required game and loader files during acceptance; Forge uses the qualified Java 17 executable and NeoForge uses Java 21. The scoped compatibility adapter validates the exact runtime component before reusing that JDK instead of downloading an unused Mojang runtime. Other installation failures remain failures. The Gradle wrapper distribution is SHA-256 pinned.

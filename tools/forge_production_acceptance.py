@@ -12,13 +12,13 @@ import os
 from pathlib import Path
 import re
 import shutil
-import signal
 import subprocess
 import sys
 import time
 import zipfile
 
-from client_acceptance import digest, download, logs, screenshot, stop_client, text_file, write_json
+from client_acceptance import (digest, download, install_with_local_java, logs, screenshot,
+                               stop_client, text_file, write_json)
 
 MC = "1.20.1"
 FORGE = "47.4.29"  # The exact loader reported in #9; compilation keeps its configured pin.
@@ -123,22 +123,9 @@ def read_observation(path: Path) -> dict:
 
 
 def install_client(installation: Path, java: str, timeout: int) -> str:
-    from minecraft_launcher_lib.mod_loader import get_mod_loader
-
-    def expire(_signum, _frame):
-        raise TimeoutError("Forge production installation exceeded its deadline")
-
-    previous = signal.signal(signal.SIGALRM, expire)
-    signal.setitimer(signal.ITIMER_REAL, timeout)
-    try:
-        return get_mod_loader("forge").install(
-            MC, installation, loader_version=FORGE, java=java,
-            callback={"setStatus": lambda status: print(status, flush=True)},
-        )
-    finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
-        signal.signal(signal.SIGALRM, previous)
-
+    return install_with_local_java(installation, java, timeout, loader_id="forge",
+                                   minecraft=MC, loader_version=FORGE,
+                                   java_major=17, java_component="java-runtime-gamma")
 
 def run_case(case: str, root: Path, installation: Path, installed_version: str,
              jars: dict[str, Path], observer: Path, java: str, head: str, timeout: int) -> dict:
