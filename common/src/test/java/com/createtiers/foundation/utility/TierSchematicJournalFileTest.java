@@ -24,10 +24,15 @@ final class TierSchematicJournalFileTest {
         Path path = directory.resolve("crash.bin");
         String java = Path.of(System.getProperty("java.home"), "bin",
                 System.getProperty("os.name").startsWith("Windows") ? "java.exe" : "java").toString();
-        // Use exact class locations, not Gradle's worker bootstrap classpath.
-        String classes = Path.of(TierSchematicJournalFile.class.getProtectionDomain().getCodeSource()
-                .getLocation().toURI()) + System.getProperty("path.separator")
-                + Path.of(CrashProbe.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+        // Gradle supplies the physical output directories: NeoForge's transformed
+        // CodeSource can identify a union filesystem rather than a Java classpath.
+        String classes = System.getProperty("createtiers.crashProbeClasspath");
+        if (classes == null) {
+            // Keep the isolated plain-JVM JUnit suite usable without Gradle.
+            classes = Path.of(TierSchematicJournalFile.class.getProtectionDomain().getCodeSource()
+                    .getLocation().toURI()) + System.getProperty("path.separator")
+                    + Path.of(CrashProbe.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+        }
         Process process = new ProcessBuilder(java, "-cp", classes, CrashProbe.class.getName(), path.toString())
                 .redirectErrorStream(true).start();
         try {

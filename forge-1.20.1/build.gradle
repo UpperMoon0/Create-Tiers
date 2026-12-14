@@ -224,6 +224,9 @@ tasks.named('processResources', ProcessResources).configure {
 
 tasks.withType(Test).configureEach {
     useJUnitPlatform()
+    // The abrupt-exit probe runs in a plain JVM, outside ModLauncher.
+    systemProperty 'createtiers.crashProbeClasspath', files(
+            sourceSets.main.output.classesDirs, sourceSets.test.output.classesDirs).asPath
     testLogging {
         events "passed", "skipped", "failed"
     }
