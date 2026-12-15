@@ -23,6 +23,9 @@ import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
 import com.simibubi.create.content.kinetics.belt.BeltBlockEntity;
 import com.simibubi.create.content.kinetics.belt.item.BeltConnectorItem;
 import com.simibubi.create.content.kinetics.motor.CreativeMotorBlock;
+import com.simibubi.create.content.kinetics.motor.CreativeMotorBlockEntity;
+import com.simibubi.create.content.kinetics.millstone.MillstoneBlockEntity;
+import com.createtiers.api.TierUpgradeRegistry;
 import com.simibubi.create.content.kinetics.simpleRelays.ShaftBlock;
 import com.simibubi.create.content.schematics.cannon.LaunchedItem;
 import com.simibubi.create.content.schematics.cannon.SchematicannonBlockEntity;
@@ -789,9 +792,76 @@ public final class PersistedWorldAcceptance {
                 require(receiver.getTheoreticalSpeed() != 0 && TierNetworkLookup.find(receiver) == TierNetworkLookup.find(motor),
                         "Reconnected network failed to merge/recover speed");
                 System.out.println("CT_WORLD_NETWORK_TOPOLOGY_PASS:split-merge");
-                pass("partial restart, actual chunk reload and physical split/merge preserved capacity");
+                // Invert the first boot's ticket order. Keep the source and limiting
+                // shaft resident and evict the far receiver before removing the source.
+                for (int x = 16; x <= NETWORK_SPAN; x += 16) force(MOTOR.east(x), false);
+                next();
+            } else if (step == 5 && !level.isLoaded(RECEIVER)) {
+                var motor = (KineticBlockEntity) level.getBlockEntity(MOTOR);
+                require(motor != null && TierNetworkLookup.find(motor).calculateCapacity() == tier(LOW).getMaxSU(),
+                        "Losing the receiver changed the live source cap");
+                require(!level.isLoaded(RECEIVER), "Source query reacquired receiver chunk");
+                for (int x = 16; x <= NETWORK_SPAN; x += 16) force(MOTOR.east(x), true);
+                next();
+            } else if (step == 6 && elapsed(40)) {
+                assertNetwork(true);
+                require(level.destroyBlock(MOTOR, false), "Could not remove the actual generator");
+                next();
+            } else if (step == 7 && elapsed(40)) {
+                var receiver = (KineticBlockEntity) level.getBlockEntity(RECEIVER);
+                require(receiver != null && receiver.getTheoreticalSpeed() == 0, "Receiver still driven after source removal");
+                var detached = TierNetworkLookup.find(receiver);
+                require(detached == null || detached.calculateCapacity() == 0, "Removed generator still credited");
+                System.out.println("CT_WORLD_NETWORK_SOURCE_PASS:receiver-eviction-source-removal");
+                startFactory();
+                next();
+            } else if (step == 8 && elapsed(80)) {
+                verifyMill(MOTOR.south(4), 64);
+                verifyMill(MOTOR.south(8), 512);
+                System.out.println("CT_WORLD_FACTORY_PASS:millstone-64-512");
+                pass("partial restart, physical split/merge, reverse eviction, generator removal and milling");
             }
         }
+    }
+
+    private void startFactory() {
+        // This world is disposable. Keep the startup profile identical across
+        // recovery boots and authorize only the two components under test.
+        TierUpgradeRegistry.unfreeze();
+        try {
+            for (String id : new String[]{"creative_motor", "millstone"})
+                TierUpgradeRegistry.register(ResourceLocation.tryParse("create:" + id), TIER, false);
+            TierUpgradeRegistry.validateTargets();
+        } finally {
+            TierUpgradeRegistry.freeze();
+        }
+        startMill(MOTOR.south(4), false);
+        startMill(MOTOR.south(8), true);
+    }
+
+    private void startMill(BlockPos pos, boolean upgraded) {
+        level.setBlock(pos, AllBlocks.CREATIVE_MOTOR.getDefaultState().setValue(CreativeMotorBlock.FACING, Direction.UP), 3);
+        level.setBlock(pos.above(), AllBlocks.MILLSTONE.getDefaultState(), 3);
+        var motor = (CreativeMotorBlockEntity) level.getBlockEntity(pos);
+        var mill = (MillstoneBlockEntity) level.getBlockEntity(pos.above());
+        if (upgraded) {
+            ((IAttachedTierBlockEntity) motor).setAttachedTier(tier(TIER));
+            ((IAttachedTierBlockEntity) mill).setAttachedTier(tier(TIER));
+        }
+        motor.generatedSpeed.setValue(upgraded ? 512 : 64);
+        mill.inputInv.setStackInSlot(0, new ItemStack(Items.WHEAT));
+    }
+
+    private void verifyMill(BlockPos pos, int rpm) {
+        var mill = (MillstoneBlockEntity) level.getBlockEntity(pos.above());
+        require(mill != null && Math.abs(mill.getSpeed()) == rpm, "Millstone failed to receive " + rpm + " RPM");
+        require(mill.inputInv.getStackInSlot(0).isEmpty(), "Millstone did not process wheat");
+        int flour = 0;
+        for (int i = 0; i < mill.outputInv.getSlots(); i++) {
+            var output = mill.outputInv.getStackInSlot(i);
+            if (output.is(AllItems.WHEAT_FLOUR.get())) flour += output.getCount();
+        }
+        require(flour > 0, "Native milling recipe produced no flour at " + rpm + " RPM");
     }
 
     private void assertNetwork(boolean fullyLoaded) {
