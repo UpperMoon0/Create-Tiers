@@ -236,7 +236,7 @@ def plan(boundaries: list[str], orders: list[str], families: list[str]) -> list[
     if "migration" in families:
         cases.append({"name": "migration", "family": "migration", "phases": ["migration-seed", "migration-missing", "migration-restored"]})
     if "network" in families:
-        cases.append({"name": "network", "family": "network", "phases": ["network-seed", "network-reload"]})
+        cases.append({"name": "network", "family": "network", "phases": ["network-seed", "network-reload", "network-disconnected"]})
     if "clean" in families:
         cases.append({"name": "clean", "family": "clean", "phases": ["clean-seed", "clean-recover"]})
     if "benchmark" in families:
@@ -405,6 +405,7 @@ def merge_results(paths: list[Path], revision: str) -> dict:
                     raise ValueError(f"Invalid phase evidence: {key}/{phase}")
                 log_text = log.read_text(encoding="utf-8", errors="replace")
                 marker = {"clean-recover": "CT_WORLD_LOOT_PASS:attached-default-authored-empty-decay",
+                          "network-disconnected": "CT_WORLD_NETWORK_SOURCE_PASS:consumer-first-restart",
                           "network-reload": "CT_WORLD_NETWORK_TOPOLOGY_PASS:split-merge"}.get(phase)
                 if marker is not None and marker not in log_text:
                     raise ValueError(f"Missing native regression evidence: {key}/{phase}")

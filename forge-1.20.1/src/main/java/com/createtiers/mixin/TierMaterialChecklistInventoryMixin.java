@@ -32,6 +32,7 @@ public abstract class TierMaterialChecklistInventoryMixin implements TierSchemat
     @Shadow public MaterialChecklist checklist;
     @Shadow public LinkedHashSet<LazyOptional<IItemHandler>> attachedInventories;
 
+    @Unique private boolean createtiers$retryJournal;
     @Shadow public ItemStack missingItem;
     @Shadow public SchematicannonBlockEntity.State state;
     @Shadow public String statusMsg;
@@ -76,6 +77,10 @@ public abstract class TierMaterialChecklistInventoryMixin implements TierSchemat
 
     @Inject(method = "tickPrinter", at = @At("RETURN"))
     private void createtiers$reportUnsupportedAllocation(CallbackInfo ci) {
+        if (blockSkipped || state == SchematicannonBlockEntity.State.STOPPED || hasCreativeCrate) {
+            createtiers$retryJournal = false;
+            createtiers$payment.abandonPrepared((SchematicannonBlockEntity) (Object) this);
+        }
         if (!createtiers$payment.unsupported()) return;
         // Upstream skipMissing must not silently skip a shot whose allocation
         // could not be decided within the shared work budget.
@@ -96,6 +101,7 @@ public abstract class TierMaterialChecklistInventoryMixin implements TierSchemat
     private void createtiers$writeRecovery(CompoundTag tag, boolean clientPacket, CallbackInfo ci) {
         if (clientPacket) return;
         tag.putBoolean("CreateTiersWaitingForChunks", positionNotLoaded);
+        tag.putBoolean("CreateTiersRetryJournal", createtiers$retryJournal);
         tag.put("CreateTiersRollbackEscrow", createtiers$payment.writeRecovery(s -> s.save(new CompoundTag())));
     }
 
@@ -103,12 +109,29 @@ public abstract class TierMaterialChecklistInventoryMixin implements TierSchemat
     private void createtiers$readRecovery(CompoundTag tag, boolean clientPacket, CallbackInfo ci) {
         if (clientPacket) return;
         positionNotLoaded = tag.getBoolean("CreateTiersWaitingForChunks");
+        createtiers$retryJournal = tag.getBoolean("CreateTiersRetryJournal");
+        if ("createtiersJournalPending".equals(statusMsg) && missingItem != null) {
+            // Migrate the previous missing-item sentinel.
+            missingItem = null;
+            createtiers$retryJournal = true;
+            state = SchematicannonBlockEntity.State.RUNNING;
+        }
         createtiers$payment.readRecovery(tag.getList("CreateTiersRollbackEscrow", Tag.TAG_COMPOUND), ItemStack::of);
     }
 
     @Inject(method = "tickPrinter", at = @At("HEAD"))
     private void createtiers$beginPayment(CallbackInfo ci) {
         createtiers$payment.begin();
+    }
+
+    // Retry the current target once, after native fuel and cooldown checks.
+    // A skipped target must allow the very next iteration to advance.
+    @Redirect(method = "tickPrinter", at = @At(value = "INVOKE",
+            target = "Lcom/simibubi/create/content/schematics/SchematicPrinter;advanceCurrentPos()Z"))
+    private boolean createtiers$advanceUnlessRetrying(SchematicPrinter printer) {
+        if (!createtiers$retryJournal) return printer.advanceCurrentPos();
+        createtiers$retryJournal = false;
+        return true;
     }
 
     @Override
@@ -153,9 +176,15 @@ public abstract class TierMaterialChecklistInventoryMixin implements TierSchemat
             target = "Lcom/simibubi/create/content/schematics/SchematicPrinter;handleCurrentTarget(Lcom/simibubi/create/content/schematics/SchematicPrinter$BlockTargetHandler;Lcom/simibubi/create/content/schematics/SchematicPrinter$EntityTargetHandler;)V"),
             cancellable = true)
     private void createtiers$preventUnpaidShot(CallbackInfo ci) {
-        if (!createtiers$payment.failed()) return;
-        missingItem = createtiers$payment.missing();
-        state = SchematicannonBlockEntity.State.PAUSED;
+        if (!createtiers$payment.failed()) {
+            // A changed target may now be free or supplied by a creative crate.
+            createtiers$payment.abandonPrepared((SchematicannonBlockEntity) (Object) this);
+            return;
+        }
+        createtiers$retryJournal = createtiers$payment.awaitingJournal();
+        missingItem = createtiers$retryJournal ? null : createtiers$payment.missing();
+        state = createtiers$retryJournal ? SchematicannonBlockEntity.State.RUNNING
+                : SchematicannonBlockEntity.State.PAUSED;
         statusMsg = createtiers$payment.awaitingJournal() ? "createtiersJournalPending" : "missingBlock";
         if (createtiers$payment.journalConflict()) {
             state = SchematicannonBlockEntity.State.STOPPED;

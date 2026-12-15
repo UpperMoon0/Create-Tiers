@@ -61,7 +61,7 @@ final class SchematicCannonGameTestSupport {
     private final ChestBlockEntity other;
 
     static void run(GameTestHelper helper, Tier firstTier, ItemStack intrinsic) {
-        new SchematicCannonGameTestSupport(helper, firstTier, intrinsic).startAddonPayment();
+        new SchematicCannonGameTestSupport(helper, firstTier, intrinsic).startExternalCompletion();
     }
 
     private SchematicCannonGameTestSupport(GameTestHelper helper, Tier firstTier, ItemStack intrinsic) {
@@ -197,6 +197,32 @@ final class SchematicCannonGameTestSupport {
         rows = materials.rows();
         require(rows.size() == 2 && rows.stream().allMatch(row -> row.required() == 100),
                 "Strict predicates merged different NBT/component variants");
+    }
+
+    private void startExternalCompletion() {
+        BlockPos source = at(1, 1, 3), target = at(2, 1, 3);
+        helper.getLevel().setBlock(source, Blocks.STONE.defaultBlockState(), 3);
+        chest.setItem(0, new ItemStack(Items.STONE));
+        int tickets = EscrowRecoveryGameTest.livePayments(helper.getLevel());
+        deploy(source, new Vec3i(1, 1, 1), target, () -> {
+            cannon.state = SchematicannonBlockEntity.State.RUNNING;
+            await(() -> "createtiersJournalPending".equals(cannon.statusMsg), 100, "journal admission", () -> {
+                require(cannon.missingItem == null, "Journal wait advertised a missing item");
+                require(EscrowRecoveryGameTest.livePayments(helper.getLevel()) == tickets + 1,
+                        "Expected one outstanding journal payment");
+                helper.getLevel().setBlock(target, Blocks.STONE.defaultBlockState(), 3);
+                await(this::finished, 60, "advance past externally completed target", () -> {
+                    require(chest.getItem(0).is(Items.STONE) && chest.getItem(0).getCount() == 1,
+                            "Skipped target consumed payment");
+                    require(EscrowRecoveryGameTest.livePayments(helper.getLevel()) == tickets,
+                            "Skipped target leaked its prepared payment");
+                    chest.clearContent();
+                    helper.getLevel().setBlock(source, Blocks.AIR.defaultBlockState(), 3);
+                    helper.getLevel().setBlock(target, Blocks.AIR.defaultBlockState(), 3);
+                    startAddonPayment();
+                });
+            });
+        });
     }
 
     private void startAddonPayment() {

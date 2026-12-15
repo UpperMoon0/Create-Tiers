@@ -550,9 +550,10 @@ and saved tier identities, including 64 ordinary controls. Compare the two
 `CT_WORLD_BULK_BENCHMARK` records alongside the median lookup times. The two
 placement samples include JVM warmup effects and have no timing threshold.
 
-The `network` case also unloads the receiver while keeping the generator
-resident, reloads the receiver, removes the generator and checks for remaining
-capacity. Two native millstones then process wheat into flour at 64 and 512 RPM.
+The `network` case moves the limiting tier to the receiver and unloads it.
+Adding and removing an ordinary shaft must preserve the cap on the live source.
+The fixture removes the generator while the receiver remains unloaded. A third
+boot loads the receiver first and checks for zero capacity before loading the source chunk. Two native millstones then process wheat into flour at 64 and 512 RPM.
 The `clean` recovery boot uses a spawned bearing contraption, sets its final
 position and angle, and disassembles it through the bearing. It checks rotated
 powered shaft recovery, exactly one paid shaft at an obstruction and zero

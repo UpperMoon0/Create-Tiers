@@ -83,13 +83,18 @@ public final class StressLimitGameTests {
         restore(network, persistence, first);
         assertAccounting(helper, network, persistence, high, limit, raw, 4);
 
-        // A real topology removal must invalidate the old unloaded generator
-        // and limiter credit instead of letting it survive on a split network.
+        // Neither removal nor addition proves the remote limiter disconnected.
+        // Inspect raw power separately so the cap cannot mask stale generation.
         persistence.createtiers$suspend(first);
         persistence.createtiers$suspend(low);
         network.remove(high);
-        GameTestSupport.assertFloat(helper, secondCapacity, network.calculateCapacity(), "Stale offline credit survived topology removal");
-        if (network.getSize() != 1) helper.fail("Removed network retained stale unloaded members");
+        assertAccounting(helper, network, persistence, second, limit, secondCapacity, 3);
+        KineticBlockEntity shaft = GameTestSupport.placeBlockEntity(helper, new BlockPos(2, 2, 2),
+                AllBlocks.SHAFT.getDefaultState(), KineticBlockEntity.class);
+        network.add(shaft);
+        assertAccounting(helper, network, persistence, second, limit, secondCapacity, 4);
+        network.remove(shaft);
+        assertAccounting(helper, network, persistence, second, limit, secondCapacity, 3);
         restore(network, persistence, first);
         restore(network, persistence, low);
         assertAccounting(helper, network, persistence, low, limit, raw, 3);

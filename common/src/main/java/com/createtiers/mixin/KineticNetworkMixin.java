@@ -8,6 +8,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import com.createtiers.api.TierNetworkPersistenceAccess;
+import com.createtiers.foundation.utility.TierNetworkData;
 import com.createtiers.foundation.utility.TierNetworkLookup;
 import com.createtiers.foundation.utility.TierNetworkSnapshot;
 import com.simibubi.create.content.kinetics.KineticNetwork;
@@ -73,6 +74,13 @@ public abstract class KineticNetworkMixin implements TierNetworkPersistenceAcces
         createtiers$snapshotDirty = false;
         createtiers$snapshot = limits.isEmpty() ? null : new TierNetworkSnapshot(createtiers$generation,
                 TierNetworkSnapshot.nonNegative(raw), getSize(), limits);
+        if ((previous != null || createtiers$snapshot != null)
+                && id != null && !members.isEmpty()
+                && members.keySet().iterator().next().getLevel() instanceof ServerLevel level) {
+            TierNetworkData data = TierNetworkData.get(level);
+            if (createtiers$snapshot != null) data.record(id, createtiers$generation);
+            else if (previous != null) data.invalidate(id);
+        }
         // No comparator notification or chunk request from this metadata-only
         // update. Serialization itself must not dirty other chunks.
         if (notifyPersistence && !java.util.Objects.equals(previous, createtiers$snapshot)) {
@@ -102,12 +110,12 @@ public abstract class KineticNetworkMixin implements TierNetworkPersistenceAcces
     }
 
     @Unique
-    private void createtiers$invalidateOfflineMembership() {
+    private void createtiers$revokeOfflinePower(KineticBlockEntity be) {
+        if (id != null && be.getLevel() instanceof ServerLevel level)
+            TierNetworkData.get(level).invalidate(id);
+        // A topology edit revokes power, but proves no remote load or cap
+        // disappeared. Retain those debits and in-memory position receipts.
         unloadedCapacity = 0;
-        unloadedStress = 0;
-        unloadedMembers = 0;
-        createtiers$unloadedLimits.clear();
-        createtiers$suspended.clear();
         createtiers$generation = UUID.randomUUID();
         createtiers$snapshotDirty = true;
     }
@@ -122,14 +130,14 @@ public abstract class KineticNetworkMixin implements TierNetworkPersistenceAcces
         if (members.containsKey(be)) return;
         // A true topology edit invalidates an old unloaded-membership seed.
         // Never credit a disconnected generator from an unverified old topology.
-        if (createtiers$isManaged()) createtiers$invalidateOfflineMembership();
+        if (createtiers$isManaged()) createtiers$revokeOfflinePower(be);
         createtiers$snapshotDirty = true;
     }
 
     @Inject(method = "remove", at = @At("HEAD"))
     private void createtiers$topologyRemoval(KineticBlockEntity be, CallbackInfo ci) {
         if (!members.containsKey(be)) return;
-        if (createtiers$isManaged()) createtiers$invalidateOfflineMembership();
+        if (createtiers$isManaged()) createtiers$revokeOfflinePower(be);
         createtiers$snapshotDirty = true;
     }
 
@@ -146,6 +154,7 @@ public abstract class KineticNetworkMixin implements TierNetworkPersistenceAcces
         }
         int before = unloadedMembers;
         float rawBefore = unloadedCapacity;
+        float stressBefore = unloadedStress;
         boolean managed = createtiers$isManaged();
         TierNetworkSnapshot.Member old = createtiers$suspended.remove(be.getBlockPos());
         if (old == null && be instanceof TierNetworkMemberAccess persisted) {
@@ -156,13 +165,19 @@ public abstract class KineticNetworkMixin implements TierNetworkPersistenceAcces
         nativeRestore.run();
         if (managed && before > 0) {
             if (old == null) {
-                // A missing/stale receipt cannot establish membership. Drop
-                // unverifiable offline credit and rebuild from returning members.
-                createtiers$invalidateOfflineMembership();
+                // Undo native deductions that would release unknown debits.
+                unloadedMembers = before;
+                unloadedStress = stressBefore;
+                createtiers$revokeOfflinePower(be);
             } else {
                 unloadedCapacity = Math.max(0f, rawBefore - old.rawCapacity());
                 TierNetworkSnapshot.removeLimit(createtiers$unloadedLimits, old.limit());
-                if (unloadedMembers == 0) createtiers$invalidateOfflineMembership();
+                if (unloadedMembers == 0) {
+                    unloadedCapacity = 0;
+                    unloadedStress = 0;
+                    createtiers$unloadedLimits.clear();
+                    createtiers$suspended.clear();
+                }
             }
         }
         createtiers$snapshotDirty = true;

@@ -863,7 +863,9 @@ public final class PersistedWorldAcceptance {
     }
 
     private void runNetwork() {
-        if (phase.equals("network-seed")) {
+        if (phase.equals("network-disconnected")) {
+            runDisconnectedRestart();
+        } else if (phase.equals("network-seed")) {
             if (step == 0) {
                 for (int x = 0; x <= NETWORK_SPAN; x += 16) force(MOTOR.east(x), true);
                 level.setBlock(MOTOR, AllBlocks.CREATIVE_MOTOR.getDefaultState()
@@ -928,35 +930,60 @@ public final class PersistedWorldAcceptance {
                 require(receiver.getTheoreticalSpeed() != 0 && TierNetworkLookup.find(receiver) == TierNetworkLookup.find(motor),
                         "Reconnected network failed to merge/recover speed");
                 System.out.println("CT_WORLD_NETWORK_TOPOLOGY_PASS:split-merge");
-                // Invert the first boot's ticket order. Keep the source and limiting
-                // shaft resident and evict the far receiver before removing the source.
+                // Move the only limiting tier to the remote end before eviction.
+                ((IAttachedTierBlockEntity) receiver).setAttachedTier(tier(LOW));
+                ((IAttachedTierBlockEntity) level.getBlockEntity(MOTOR.east())).clearAttachedTier();
+                next();
+            } else if (step == 5 && elapsed(40)) {
+                assertNetwork(true);
                 for (int x = 16; x <= NETWORK_SPAN; x += 16) force(MOTOR.east(x), false);
                 next();
-            } else if (step == 5 && !level.isLoaded(RECEIVER)) {
+            } else if (step == 6 && !level.isLoaded(RECEIVER)) {
                 var motor = (KineticBlockEntity) level.getBlockEntity(MOTOR);
                 require(motor != null && TierNetworkLookup.find(motor).calculateCapacity() == tier(LOW).getMaxSU(),
                         "Losing the receiver changed the live source cap");
                 require(!level.isLoaded(RECEIVER), "Source query reacquired receiver chunk");
-                for (int x = 16; x <= NETWORK_SPAN; x += 16) force(MOTOR.east(x), true);
-                next();
-            } else if (step == 6 && elapsed(40)) {
-                assertNetwork(true);
+                // Exercise native add/remove directly so the remote shaft stays unloaded.
+                var network = TierNetworkLookup.find(motor);
+                placeShaft(MOTOR.south(2), null, Direction.Axis.X);
+                var extra = (KineticBlockEntity) level.getBlockEntity(MOTOR.south(2));
+                network.add(extra);
+                require(network.calculateCapacity() == tier(LOW).getMaxSU(), "Addition bypassed offline tier");
+                network.remove(extra);
+                require(network.calculateCapacity() == tier(LOW).getMaxSU(), "Removal bypassed offline tier");
+                require(!level.isLoaded(RECEIVER), "Membership edit loaded the receiver");
                 require(level.destroyBlock(MOTOR, false), "Could not remove the actual generator");
+                force(MOTOR, false);
                 next();
             } else if (step == 7 && elapsed(40)) {
-                var receiver = (KineticBlockEntity) level.getBlockEntity(RECEIVER);
-                require(receiver != null && receiver.getTheoreticalSpeed() == 0, "Receiver still driven after source removal");
-                var detached = TierNetworkLookup.find(receiver);
-                require(detached == null || detached.calculateCapacity() == 0, "Removed generator still credited");
-                System.out.println("CT_WORLD_NETWORK_SOURCE_PASS:receiver-eviction-source-removal");
-                startFactory();
-                next();
-            } else if (step == 8 && elapsed(80)) {
-                verifyMill(MOTOR.south(4), 64);
-                verifyMill(MOTOR.south(8), 512);
-                System.out.println("CT_WORLD_FACTORY_PASS:millstone-64-512");
-                pass("partial restart, physical split/merge, reverse eviction, generator removal and milling");
+                require(!level.isLoaded(RECEIVER), "Receiver loaded before save");
+                pass("offline cap survived edits, removed generator with receiver unloaded");
             }
+        }
+    }
+
+    private void runDisconnectedRestart() {
+        if (step == 0) {
+            force(RECEIVER, true);
+            next();
+        } else if (step == 1 && elapsed(30)) {
+            require(!level.isLoaded(MOTOR), "Source chunk loaded before disconnected check");
+            var receiver = (KineticBlockEntity) level.getBlockEntity(RECEIVER);
+            require(receiver != null, "Missing receiver after restart");
+            var detached = TierNetworkLookup.find(receiver);
+            require(detached == null || detached.calculateCapacity() == 0, "Removed generator still credited");
+            System.out.println("CT_WORLD_NETWORK_SOURCE_PASS:consumer-first-restart");
+            for (int x = 0; x <= NETWORK_SPAN; x += 16) force(MOTOR.east(x), true);
+            next();
+        } else if (step == 2 && elapsed(40)) {
+            require(level.isEmptyBlock(MOTOR), "Generator removal did not persist");
+            startFactory();
+            next();
+        } else if (step == 3 && elapsed(80)) {
+            verifyMill(MOTOR.south(4), 64);
+            verifyMill(MOTOR.south(8), 512);
+            System.out.println("CT_WORLD_FACTORY_PASS:millstone-64-512");
+            pass("consumer-first restart after generator removal and milling");
         }
     }
 

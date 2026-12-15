@@ -15,6 +15,10 @@ import java.util.UUID;
 public final class EscrowRecoveryGameTest {
     private EscrowRecoveryGameTest() {}
 
+    public static int livePayments(ServerLevel level) {
+        return TierSchematicJournal.get(level).liveTickets();
+    }
+
     private static CompoundTag flight(ServerLevel level, UUID id, int count) {
         var flight = new CompoundTag();
         flight.putUUID("CreateTiersTransaction", id);

@@ -30,6 +30,7 @@ def write_matrix(root: Path, sha: str):
                     log.write_text(f"CT_WORLD_ACCEPTANCE_CRASH:{phase.removeprefix('fault-')}:{tx}\nCT_WORLD_ACCEPTANCE_PROCESS_EXIT:17\n"
                                    if crash else f"CT_WORLD_ACCEPTANCE_PASS:{phase}\n")
                     marker = {"clean-recover": "CT_WORLD_LOOT_PASS:attached-default-authored-empty-decay",
+                              "network-disconnected": "CT_WORLD_NETWORK_SOURCE_PASS:consumer-first-restart",
                               "network-reload": "CT_WORLD_NETWORK_TOPOLOGY_PASS:split-merge"}.get(phase)
                     if marker:
                         with log.open("a") as output:

@@ -78,6 +78,12 @@ public final class TierSchematicPayment {
             var ticket = journal.admit(server, java.util.UUID.randomUUID(), origin, target,
                     "extract", evidence.toString());
             prepared = new Prepared(target.immutable(), List.copyOf(extractions), ticket);
+            // Always revalidate the target on the next printer tick, even if
+            // the journal writer completed during this call.
+            if (!ticket.failed()) {
+                awaitingJournal = true;
+                return false;
+            }
         }
         if (!prepared.ticket().ready()) {
             journalConflict = prepared.ticket().failed();
@@ -118,11 +124,15 @@ public final class TierSchematicPayment {
 
     public void detachRecovery(SchematicannonBlockEntity cannon) {
         detached = true;
+        abandonPrepared(cannon);
+        flushRecovery(cannon);
+    }
+
+    public void abandonPrepared(SchematicannonBlockEntity cannon) {
         if (prepared != null && cannon.getLevel() instanceof ServerLevel server) {
             TierSchematicJournal.get(server).abandonPayment(prepared.ticket().id());
             prepared = null;
         }
-        flushRecovery(cannon);
     }
 
     // Backwards-compatible migration of previously saved block-entity escrow.

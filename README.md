@@ -406,20 +406,24 @@ as a substitute for migration. Ordinary capability changes with unchanged IDs ar
 ## Kinetic network persistence
 
 Tiered networks save raw generator capacity separately from Create's effective,
-tier-clamped capacity. On reload, native unloaded-generator accounting is seeded
-with the raw capacity, while tier limits (including overspeed) remain accounted
-for until their saved members return. Live chunk unloading suspends a member
-without force-loading its chunk. A real topology addition/removal, or inconsistent
-saved membership, invalidates unverified offline credit; connected loaded members
-rebuild the network without speculative capacity. Networks without tier constraints
-continue to use ordinary Create behavior. Legacy saves cannot reconstruct raw
-capacity already lost by an earlier version; returning generators rebuild it.
+tier-clamped capacity. The dimension's `createtiers_networks` saved data records
+the current generation UUID for each managed network. A returning member can
+restore offline power only when its network ID and generation match that record.
+A missing or outdated record means the network relies on loaded generators.
+
+Chunk unloading suspends a member without forcing its chunk to load. Adding or
+removing a member revokes unverified offline power. Unloaded stress and tier
+limits still apply until matching members return. If their identity cannot be
+verified, the network can remain conservatively capped. Ordinary networks
+without tier constraints retain Create's native behavior.
 
 ## Schematic transaction recovery
 
 Paid schematicannon placement and detached refund delivery use a world-local,
 checksummed transaction journal. Extraction starts only after its intent has
-been durably admitted. Placement and refunds retain transaction identities;
+been durably admitted. The printer checks the target again before extraction.
+If another builder has finished it, the cannon abandons the prepared payment
+and advances without consuming stock. Placement and refunds retain transaction identities;
 refund receipts also have individual identities. Journal writes are batched
 off the server tick thread. A failed admission does not authorize extraction.
 
