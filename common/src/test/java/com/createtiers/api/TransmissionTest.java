@@ -23,6 +23,16 @@ class TransmissionTest {
 
     @AfterEach void clear() { TierRegistry.clear(); }
 
+    @Test void destinationLimitIsIndependentOfGeneratorSupply() {
+        config.put("efficiency", 0.8);
+        Transmission.register(config);
+        var profile = Transmission.all().iterator().next();
+        var offer = profile.plan(false, 128, 1024, 0, 0, 0);
+        assertEquals(new Transmission.Flow(32, 256, 0, true), profile.settle(offer, 128, 256, 512));
+        assertEquals(new Transmission.Flow(32, 512, 640, false), profile.settle(offer, 128, 512, 512));
+        assertEquals(new Transmission.Flow(32, 512, 160, false), profile.settle(offer, 128, 2048, 128));
+    }
+
     @Test void fourTiersCoverEveryDirectionWithSixItems() {
         TierRegistry.register(ResourceLocation.tryParse("pack:third"), new Tier("third", 512, 2048));
         TierRegistry.register(ResourceLocation.tryParse("pack:fourth"), new Tier("fourth", 1024, 4096));

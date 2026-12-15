@@ -88,13 +88,23 @@ final class TransmissionChecks {
             if (controller.status() != TransmissionDrive.State.TRIPPED || load.getSpeed() != 0
                     || !controller.resetTrip()) h.fail("Manual overload latch failed");
         });
-        h.runAfterDelay(61, () -> {
+        h.runAfterDelay(58, () -> {
             if (Math.abs(load.getSpeed()) != 64) h.fail("Manual reset failed");
+            load.getOrCreateNetwork().updateStressFor(load, 4);
+        });
+        h.runAfterDelay(61, () -> {
+            var controller = (TransmissionDrive) h.getBlockEntity(input);
+            if (controller.status() != TransmissionDrive.State.TRIPPED) h.fail("Expected another trip");
+            h.setBlock(output, Blocks.AIR.defaultBlockState());
+            h.setBlock(output, cartridge.getBlockState());
+        });
+        h.runAfterDelay(66, () -> {
+            if (Math.abs(load.getSpeed()) != 32) h.fail("Replacement inherited a manual trip");
             h.setBlock(motor, Blocks.AIR.defaultBlockState());
             h.setBlock(output, Blocks.AIR.defaultBlockState());
             h.setBlock(shaft, Blocks.AIR.defaultBlockState());
         });
-        h.runAfterDelay(66, () -> {
+        h.runAfterDelay(70, () -> {
             h.setBlock(output, cartridge.getBlockState());
             h.setBlock(motor, AllBlocks.SHAFT.getDefaultState().setValue(BlockStateProperties.AXIS, Direction.Axis.X));
             h.setBlock(shaft, AllBlocks.CREATIVE_MOTOR.getDefaultState().setValue(BlockStateProperties.FACING, Direction.WEST));
@@ -106,6 +116,10 @@ final class TransmissionChecks {
             var controller = (TransmissionDrive) h.getBlockEntity(input);
             if (!controller.reversed() || Math.abs(controller.getSpeed()) != 64)
                 h.fail("Inverse drive failed " + controller.status() + " at " + controller.getSpeed());
+            var goggles = new java.util.ArrayList<net.minecraft.network.chat.Component>();
+            controller.addToGoggleTooltip(goggles, false);
+            if (!goggles.get(goggles.size() - 1).getString().contains("×2.000"))
+                h.fail("Reverse goggles displayed the forward ratio");
             h.setBlock(shaft, Blocks.AIR.defaultBlockState());
             h.setBlock(output, Blocks.AIR.defaultBlockState());
             // Swap from reverse drive to a matching-speed input motor in the same tick.
@@ -129,7 +143,26 @@ final class TransmissionChecks {
             var mounted = (TransmissionDrive) h.getBlockEntity(output);
             if (Math.abs(mounted.getSpeed()) != 128 || !mounted.getTier().getName().equals("gametest_native"))
                 h.fail("Remounted cartridge failed " + mounted.status() + "/" + mounted.getSpeed());
-            GameTestSupport.succeed(h, "mechanical-transmission");
+            h.setBlock(shaft, AllBlocks.SHAFT.getDefaultState().setValue(BlockStateProperties.AXIS, Direction.Axis.X));
+            h.setBlock(shaft.east(), BuiltInRegistries.BLOCK.get(CreateTiers.asResource("shaft_test_bottleneck"))
+                    .defaultBlockState().setValue(BlockStateProperties.AXIS, Direction.Axis.X));
+        });
+        h.runAfterDelay(114, () -> {
+            var consumer = (KineticBlockEntity) h.getBlockEntity(shaft);
+            consumer.getOrCreateNetwork().updateStressFor(consumer, 4); // 512 SU, below cartridge but above shaft
+        });
+        h.runAfterDelay(120, () -> {
+            var controller = (TransmissionDrive) h.getBlockEntity(input);
+            if (controller.status() != TransmissionDrive.State.OVERLOADED || controller.drawSU() != 0
+                    || !((KineticBlockEntity) h.getBlockEntity(shaft)).isOverStressed())
+                h.fail("Downstream limit did not isolate input billing");
+            h.setBlock(shaft.east(), Blocks.AIR.defaultBlockState());
+        });
+        h.runAfterDelay(127, () -> {
+            var controller = (TransmissionDrive) h.getBlockEntity(input);
+            if (controller.status() != TransmissionDrive.State.RUNNING || controller.drawSU() != 512)
+                h.fail("Removing downstream limit did not restore transfer");
+            TransmissionBoundaryChecks.schedule(h, input, output, shaft);
         });
     }
 }

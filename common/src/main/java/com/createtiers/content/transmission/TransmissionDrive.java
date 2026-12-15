@@ -9,9 +9,15 @@ import com.simibubi.create.content.kinetics.base.GeneratingKineticBlockEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.FullChunkStatus;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.state.BlockState;
 
+import java.lang.ref.WeakReference;
 import java.util.HashSet;
+import java.util.Map;
+import java.util.WeakHashMap;
 import java.util.List;
 
 import static com.simibubi.create.content.kinetics.base.HorizontalKineticBlock.HORIZONTAL_FACING;
@@ -19,9 +25,14 @@ import static com.simibubi.create.content.kinetics.base.HorizontalKineticBlock.H
 /** Two independent Create nodes. Only the clutch coordinates a loaded pair. */
 public abstract class TransmissionDrive extends GeneratingKineticBlockEntity implements ITieredBlockEntity {
     public enum State { UNPAIRED, IDLE, RUNNING, DISCONNECTED, OVERLOADED, TRIPPED, CONFLICT }
+    // Level tick callbacks run on the server thread. Neither index retains a dimension or chunk.
+    private static final Map<ServerLevel, Map<TransmissionDrive, WeakReference<TransmissionDrive>>> ACTIVE =
+            new WeakHashMap<>();
+    private int lastTick;
     private State state = State.UNPAIRED;
     private float generated, supplied, billed;
     private int retry;
+    private String trippedCartridge = "";
     private float shownRPM, shownSU, shownCapacity;
     private boolean reverse;
     private float slide, previousSlide;
@@ -55,6 +66,45 @@ public abstract class TransmissionDrive extends GeneratingKineticBlockEntity imp
         return other;
     }
 
+    // A FULL neighbor can be visible outside simulation distance. Match both the level
+    // ticker and LevelChunk block entity gates without acquiring a ticket.
+    private static boolean ticking(ServerLevel server, BlockPos pos) {
+        var chunk = TierNetworkLookup.loadedChunk(server, pos);
+        return chunk != null && chunk.getFullStatus().isOrAfter(FullChunkStatus.BLOCK_TICKING)
+                && server.shouldTickBlocksAt(ChunkPos.asLong(pos)) && server.areEntitiesLoaded(ChunkPos.asLong(pos))
+                && server.getWorldBorder().isWithinBounds(pos);
+    }
+
+    // Both halves can be visible but outside simulation while a downstream machine
+    // still ticks. Expire unrenewed transfers without walking the world or propagating
+    // a rotation change through unloaded neighbors. A live pair can offer power again.
+    public static void endLevelTick(ServerLevel server) {
+        var active = ACTIVE.get(server);
+        if (active == null) return;
+        int tick = server.getServer().getTickCount();
+        active.entrySet().removeIf(entry -> {
+            var drive = entry.getKey();
+            var mate = entry.getValue().get();
+            if (drive.isRemoved() || (drive.state != State.RUNNING && drive.state != State.OVERLOADED))
+                return true;
+            if (drive.lastTick == tick && mate != null && !mate.isRemoved() && mate.lastTick == tick)
+                return false;
+            drive.suspendTransfer();
+            drive.display(State.IDLE, false, 0, 0, 0);
+            return true;
+        });
+    }
+
+    private void track(ServerLevel server, TransmissionDrive cartridge) {
+        var active = ACTIVE.computeIfAbsent(server, ignored -> new WeakHashMap<>());
+        // Track both directions so an unloaded clutch cannot orphan a sleeping generator.
+        var previous = active.get(this);
+        if (previous == null || previous.get() != cartridge) {
+            active.put(this, new WeakReference<>(cartridge));
+            active.put(cartridge, new WeakReference<>(this));
+        }
+    }
+
     @Override
     public void tick() {
         super.tick();
@@ -64,6 +114,7 @@ public abstract class TransmissionDrive extends GeneratingKineticBlockEntity imp
             slide = Math.max(0, Math.min(1, slide + (state == State.RUNNING ? -.125f : .125f)));
             return;
         }
+        if (level instanceof ServerLevel server) lastTick = server.getServer().getTickCount();
         var mate = partner();
         if (mate == null) {
             if (retry != 0 && level.hasChunkAt(worldPosition.relative(getBlockState().getValue(HORIZONTAL_FACING)))) {
@@ -71,6 +122,11 @@ public abstract class TransmissionDrive extends GeneratingKineticBlockEntity imp
                 setChanged();
             }
             stop(State.UNPAIRED);
+            return;
+        }
+        // Either half may be the only one ticking, and either may be the generator.
+        if (level instanceof ServerLevel server && !ticking(server, mate.worldPosition)) {
+            halt(mate, State.IDLE);
             return;
         }
         if (!part().input()) return;
@@ -81,6 +137,11 @@ public abstract class TransmissionDrive extends GeneratingKineticBlockEntity imp
             level.setBlockAndUpdate(mate.worldPosition, mate.getBlockState().cycle(TransmissionBlock.SWAPPED));
             mate.networkDirty = true;
             return;
+        }
+        // An immediate swap need never pass through an unpaired tick.
+        if (retry != 0 && !trippedCartridge.isEmpty() && !trippedCartridge.equals(profile.cartridgeId())) {
+            retry = 0;
+            setChanged();
         }
         if (retry != 0) {
             if (retry > 0) retry--;
@@ -111,22 +172,31 @@ public abstract class TransmissionDrive extends GeneratingKineticBlockEntity imp
         }
         float rpm = from.getTheoreticalSpeed();
         float previous = from.billed * Math.abs(rpm);
-        var flow = profile.plan(backwards, rpm, from.capacity, from.stress, previous,
-                to.hasNetwork() ? to.stress : 0);
+        var offer = profile.plan(backwards, rpm, from.capacity, from.stress, previous, 0);
+        // Offer raw supply first. Create synchronizes effective capacity after applying
+        // live and unloaded tier limits. Never feed last tick's capped supply back into
+        // the generator, or the output cannot recover when the bottleneck disappears.
+        boolean hasSupply = offer.available() > 0;
+        if (offer.rpm() != 0 && hasSupply)
+            to.drive(offer.rpm(), offer.available() / Math.abs(offer.rpm()));
+        // updateGeneratedRotation may synchronously change demand. Settle only after
+        // propagation so a speed reduction cannot trip on the old, faster load.
+        var flow = profile.settle(offer, rpm, to.capacity, to.hasNetwork() ? to.stress : 0);
         if (flow.rpm() == 0 || (flow.overload() && profile.trip())) {
             level.playSound(null, worldPosition, net.minecraft.sounds.SoundEvents.IRON_TRAPDOOR_CLOSE,
                     net.minecraft.sounds.SoundSource.BLOCKS, .6f, .85f);
+            trippedCartridge = profile.cartridgeId();
             retry = profile.autoRestart() ? 40 : -1;
             setChanged();
             halt(mate, State.TRIPPED);
             return;
         }
-        if (from.stress - previous > from.capacity || flow.available() <= 0) {
+        if (from.stress - previous > from.capacity || !hasSupply) {
             halt(mate, State.OVERLOADED);
             return;
         }
+        if (level instanceof ServerLevel server) track(server, mate);
         from.bill(flow.draw() / Math.abs(rpm));
-        to.drive(flow.rpm(), flow.available() / Math.abs(flow.rpm()));
         var next = flow.overload() ? State.OVERLOADED : State.RUNNING;
         from.display(next, backwards, flow.rpm(), flow.draw(), flow.available());
         to.display(next, backwards, flow.rpm(), flow.draw(), flow.available());
@@ -242,6 +312,7 @@ public abstract class TransmissionDrive extends GeneratingKineticBlockEntity imp
 
     protected void writeDrive(CompoundTag tag, boolean packet) {
         tag.putInt("TripDelay", retry);
+        if (retry != 0) tag.putString("TripCartridge", trippedCartridge);
         tag.putFloat("DriveRPM", generated);
         tag.putFloat("DriveCapacity", supplied);
         tag.putFloat("DriveLoad", billed);
@@ -255,6 +326,7 @@ public abstract class TransmissionDrive extends GeneratingKineticBlockEntity imp
 
     protected void readDrive(CompoundTag tag, boolean packet) {
         retry = tag.getInt("TripDelay");
+        trippedCartridge = tag.getString("TripCartridge");
         generated = tag.getFloat("DriveRPM");
         supplied = packet ? tag.getFloat("DriveCapacity") : 0;
         billed = packet ? tag.getFloat("DriveLoad") : 0;

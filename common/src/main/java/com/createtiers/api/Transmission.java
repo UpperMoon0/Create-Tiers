@@ -184,6 +184,16 @@ public record Transmission(String name, Tier input, Tier output, double ratio, i
 
     public record Flow(float rpm, float available, float draw, boolean overload) {}
 
+    /** Price the demand at the resulting speed, including the destination network's tier cap. */
+    public Flow settle(Flow offer, float inputRPM, float destinationCapacity, float demand) {
+        float available = Math.min(offer.available(), destinationCapacity);
+        if (offer.rpm() == 0 || !Float.isFinite(available) || !Float.isFinite(demand) || demand < 0
+                || (demand <= available && !Float.isFinite((float) (demand / efficiency / Math.abs(inputRPM)))))
+            return new Flow(0, 0, 0, true);
+        boolean overload = demand > available;
+        return new Flow(offer.rpm(), available, overload ? 0 : (float) (demand / efficiency), overload);
+    }
+
     /** Absolute SU at the output, billed once at the input. Never add the previous bill twice. */
     public Flow plan(boolean reverse, float rpm, float capacity, float stress, float previousBill, float demand) {
         Tier source = reverse ? output : input;
@@ -195,10 +205,9 @@ public record Transmission(String name, Tier input, Tier output, double ratio, i
                 Math.abs(rpm) * (reverse ? 1 / ratio : ratio)), rpm);
         double spare = Math.max(0, Math.min(capacity, source.getMaxSU()) - Math.max(0, stress - previousBill));
         float available = (float) Math.min(maxTransferSU, spare * efficiency);
-        if (speed == 0 || !Float.isFinite(available / Math.abs(speed))
-                || (demand <= available && !Float.isFinite((float) (demand / efficiency / Math.abs(rpm)))))
+        if (speed == 0 || !Float.isFinite(available / Math.abs(speed)))
             return new Flow(0, 0, 0, true);
-        boolean overload = demand > available;
-        return new Flow(speed, available, overload ? 0 : (float) (demand / efficiency), overload);
+        var offer = new Flow(speed, available, 0, false);
+        return demand == 0 ? offer : settle(offer, rpm, available, demand);
     }
 }

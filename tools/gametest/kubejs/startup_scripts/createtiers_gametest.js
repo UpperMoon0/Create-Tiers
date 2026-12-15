@@ -43,6 +43,7 @@ CreateTiers.registerTransformer({
 })
 
 CreateTiers.registerTiers([
+    {name: 'test_bottleneck', maxRPM: 256, maxSU: 256, specialized: true, components: ['shafts']},
     {name: 'auto_low', maxRPM: 512, maxSU: 2048, components: ['shafts']}
 ])
 CreateTiers.configureTransformers({excludePairs: [['auto_low', 'gametest_shaft_only']]})
