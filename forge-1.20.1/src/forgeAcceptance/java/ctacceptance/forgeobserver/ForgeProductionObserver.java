@@ -49,6 +49,7 @@ import java.util.concurrent.CompletableFuture;
 @Mod(ForgeProductionObserver.MOD_ID)
 @Mod.EventBusSubscriber(modid = ForgeProductionObserver.MOD_ID, value = Dist.CLIENT)
 public final class ForgeProductionObserver {
+    private static final ctacceptance.observer.RpmInteractionChecks RPM = new ctacceptance.observer.RpmInteractionChecks();
     public static final String MOD_ID = "ct_forge_production_observer";
     private static final ResourceLocation TIER_ID = new ResourceLocation("createtiers", "production_acceptance");
     private static final ResourceLocation SHAFT_ID = new ResourceLocation("create", "shaft");
@@ -60,7 +61,7 @@ public final class ForgeProductionObserver {
             "simple-production-drop", "survival-tool-break", "single-preserved-drop", "dropped-item-replaced");
     private static Object seededTier;
     private static boolean requestedWorld;
-    private static boolean customVisuals;
+    private static boolean customVisuals, rpmVerified;
     private static int visualReloads;
     private static CompletableFuture<Void> visualReload;
     private static String lastScreen;
@@ -116,6 +117,12 @@ public final class ForgeProductionObserver {
                                 .getHolderOrThrow(WorldPresets.FLAT).value().createWorldDimensions());
                 return;
             }
+            if (customVisuals && !rpmVerified && checks != null && checks.isDone() && mc.level != null && mc.player != null) {
+                checks.join();
+                rpmVerified = RPM.advance(mc);
+                if (rpmVerified)
+                    publish("signed-rpm.txt", "motor and controller, stock and upgraded, 16 signed server confirmations");
+            }
             if (checks != null || mc.level == null || mc.player == null || mc.getSingleplayerServer() == null) return;
             var server = mc.getSingleplayerServer();
             var playerId = mc.player.getUUID();
@@ -136,7 +143,7 @@ public final class ForgeProductionObserver {
 
     @SubscribeEvent
     public static void afterWorldHud(RenderGuiEvent.Post event) {
-        if (finished || checks == null || !checks.isDone()) return;
+        if (finished || (customVisuals && !rpmVerified) || checks == null || !checks.isDone()) return;
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null || mc.screen != null || mc.getOverlay() != null) return;
         try {

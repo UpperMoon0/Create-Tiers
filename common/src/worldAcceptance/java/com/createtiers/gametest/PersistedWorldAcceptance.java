@@ -598,11 +598,60 @@ public final class PersistedWorldAcceptance {
         return result;
     }
 
+    private static final int BULK_CHUNKS = 4, PER_CHUNK = 64;
+    private final StringBuilder measurements = new StringBuilder();
+    private long placementNanos;
+    private long[] small;
+
+    // Use disjoint, flat regions so no prior chunk tickets can keep a sample resident.
+    private BlockPos samplePos(int i) {
+        return new BlockPos(4096 + (step / 2) * 1024 + (i / PER_CHUNK) * 16 + 2 * (i % 8),
+                80, 4096 + 2 * (i / 8 % 8));
+    }
+
     private void runBenchmark() {
+        int count = BULK_CHUNKS * PER_CHUNK;
+        if (step == 0 || step == 2) {
+            if (step == 0) small = benchmarkLookups();
+            else expandRegistry();
+            for (int i = 0; i < count; i += PER_CHUNK) force(samplePos(i), true);
+            long start = System.nanoTime();
+            for (int i = 0; i < count; i++)
+                placeShaft(samplePos(i), i % 4 == 0 ? null : tier(TIER), Direction.Axis.Y);
+            placementNanos = System.nanoTime() - start;
+            for (int i = 0; i < count; i += PER_CHUNK) force(samplePos(i), false);
+            next();
+            return;
+        }
+        for (int i = 0; i < count; i += PER_CHUNK)
+            if (level.isLoaded(samplePos(i))) return;
+
+        long start = System.nanoTime();
+        for (int i = 0; i < count; i += PER_CHUNK) force(samplePos(i), true);
+        for (int i = 0; i < count; i++) {
+            var pos = samplePos(i);
+            require(level.getBlockState(pos).is(AllBlocks.SHAFT.get())
+                    && level.getBlockEntity(pos) instanceof IAttachedTierBlockEntity shaft
+                    && java.util.Objects.equals(shaft.getAttachedTierId(), i % 4 == 0 ? null : TIER)
+                    && java.util.Objects.equals(shaft.getAttachedTier(), i % 4 == 0 ? null : tier(TIER)),
+                    "Lost or fabricated tier on bulk reload at " + pos);
+        }
+        long loadNanos = System.nanoTime() - start;
+        String sample = " registrations=" + com.createtiers.api.TierUpgradeRegistry.size()
+                + " chunks=" + BULK_CHUNKS + " shafts=" + count
+                + " placement_ns=" + placementNanos + " reload_and_verify_ns=" + loadNanos;
+        System.out.println("CT_WORLD_BULK_BENCHMARK:" + sample);
+        measurements.append(sample);
+        for (int i = 0; i < count; i += PER_CHUNK) force(samplePos(i), false);
+        if (step == 1) next();
+        else pass(measurements.toString());
+    }
+
+    private void expandRegistry() {
         // The benchmark modifies registries only in this disposable process.
         // It measures frozen index lookups against real registered Create items,
         // not startup time or every possible addon implementation.
-        var small = benchmarkLookups();
+
         var tiers = new java.util.LinkedHashMap<ResourceLocation, Tier>();
         var upgrades = new java.util.ArrayList<com.createtiers.api.TierUpgradeRegistry.Registration>();
         for (int i = 0; i < 512; i++) {
@@ -626,7 +675,7 @@ public final class PersistedWorldAcceptance {
         System.out.println("CT_WORLD_BENCHMARK:small_ns=" + small[0] + " large_ns=" + large[0]
                 + " small_alias_ns=" + small[1] + " large_alias_ns=" + large[1]
                 + " tiers=" + TierRegistry.size() + " registrations=" + com.createtiers.api.TierUpgradeRegistry.size());
-        pass("frozen-index median ns per lookup pair: small=" + small[0] + "/" + small[1]
+        measurements.append(" frozen-index median ns per lookup pair: small=" + small[0] + "/" + small[1]
                 + ", large=" + large[0] + "/" + large[1]);
     }
 

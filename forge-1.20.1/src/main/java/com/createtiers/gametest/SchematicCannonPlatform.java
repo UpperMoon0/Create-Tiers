@@ -212,6 +212,36 @@ final class SchematicCannonPlatform {
                 || !payment.paid().isEmpty())
             helper.fail("Oversized inventory was not rejected without payment");
 
+        // Charge empty slots and denied simulations while keeping the backing storage constant.
+        final int size = 131072;
+        var sparse = new ItemStackHandler(1) {
+            int reads, simulations;
+            final ItemStack iron = new ItemStack(Items.IRON_INGOT);
+            @Override public int getSlots() { return size; }
+            @Override public ItemStack getStackInSlot(int slot) {
+                reads++;
+                return slot == size - 1 || slot % 1024 == 0 ? iron : ItemStack.EMPTY;
+            }
+            @Override public ItemStack extractItem(int slot, int amount, boolean simulate) {
+                if (!simulate) throw new AssertionError("Discovery consumed stock");
+                simulations++;
+                return slot == size - 1 ? iron.copy() : ItemStack.EMPTY;
+            }
+        };
+        payment.begin();
+        payment.requirements(new ItemRequirement(java.util.List.of(demand)));
+        var runtime = Runtime.getRuntime();
+        long heap = runtime.totalMemory() - runtime.freeMemory();
+        long start = System.nanoTime();
+        boolean found = payment.reserve(demand, java.util.List.of(sparse, sparse));
+        long nanos = System.nanoTime() - start;
+        long heapDelta = runtime.totalMemory() - runtime.freeMemory() - heap;
+        if (!found || payment.unsupported() || sparse.reads != size || sparse.simulations != size / 1024 + 1
+                || !payment.paid().isEmpty() || sparse.iron.getCount() != 1)
+            helper.fail("Sparse discovery skipped stock, repeated work or consumed payment");
+        System.out.println("CT_SPARSE_DISCOVERY:slots=" + sparse.reads + " simulations=" + sparse.simulations
+                + " elapsed_ns=" + nanos + " heap_delta_bytes=" + heapDelta);
+
         var ordinary = new ItemStackHandler(2);
         ordinary.setStackInSlot(1, new ItemStack(Items.IRON_INGOT));
         var two = new ItemRequirement.StackRequirement(new ItemStack(Items.IRON_INGOT, 2),
