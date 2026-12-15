@@ -438,8 +438,9 @@ The fourth network boot repeats the chunk loads in reverse order. Check
 512 SU cap while the limiter is unloaded. After full restoration the test
 removes the limiter, verifies the fan contributes exactly once and checks that
 a replacement motor at the removed generator's position can supply power.
-Both loaders must emit `CT_WORLD_NETWORK_REPEAT_PASS:reverse-order`. Other boundary and save-order names are shown by
-`--help`.
+Both loaders must emit `CT_WORLD_NETWORK_REPEAT_PASS:reverse-order`.
+
+Use `--help` to list the other boundaries and save orders.
 
 For distributed execution, give each isolated executor a unique output directory
 and the same exact checkout, using zero-based shard indexes:

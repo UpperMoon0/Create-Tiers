@@ -1229,8 +1229,11 @@ public final class PersistedWorldAcceptance {
             } else {
                 for (int x = 0; x <= 2 * NETWORK_SPAN; x += 16) force(LATE_SOURCE.east(x), true);
                 require(level.isEmptyBlock(REVOKED_SOURCE), "Removed motor still present");
+                // The eastern shaft still carries its real 512 SU restriction.
+                // Reuse the position with a fresh, ordinary load on the west.
+                placeShaft(REVOKED_SOURCE.west(), null, Direction.Axis.X);
                 level.setBlock(REVOKED_SOURCE, AllBlocks.CREATIVE_MOTOR.getDefaultState()
-                        .setValue(CreativeMotorBlock.FACING, Direction.EAST), 3);
+                        .setValue(CreativeMotorBlock.FACING, Direction.WEST), 3);
             }
             next();
         } else if (elapsed(60)) {
@@ -1241,9 +1244,10 @@ public final class PersistedWorldAcceptance {
             ((IAttachedTierBlockEntity) level.getBlockEntity(UNTIERED_SOURCE.east(NETWORK_SPAN))).clearAttachedTier();
             require(network.calculateCapacity() > tier(LOW).getMaxSU(), "Phantom limiter after full return");
             var replacement = networkAt(REVOKED_SOURCE);
-            require(replacement.id == REVOKED_SOURCE.asLong() && !TierNetworkData.get(level).revoked(replacement.id)
-                    && replacement.calculateCapacity() > tier(LOW).getMaxSU(),
-                    "New untiered motor inherited old revocation or limit");
+            require(replacement.id == REVOKED_SOURCE.asLong() && replacement == networkAt(REVOKED_SOURCE.west()),
+                    "Replacement motor did not reuse the network ID");
+            require(!TierNetworkData.get(level).revoked(replacement.id), "Replacement source still revoked");
+            require(replacement.calculateCapacity() > tier(LOW).getMaxSU(), "Unrelated limit followed the reused ID");
             System.out.println("CT_WORLD_NETWORK_REPEAT_PASS:reverse-order");
             pass("reverse reload, exact counts and limiter retirement");
         }
