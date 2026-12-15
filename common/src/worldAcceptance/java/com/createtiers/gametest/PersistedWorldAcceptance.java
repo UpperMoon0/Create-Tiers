@@ -879,6 +879,7 @@ public final class PersistedWorldAcceptance {
     private static final BlockPos REVOKED_RECEIVER = STALE_RECEIVER.south(12);
     private static final int LONG_SPAN = 4 * NETWORK_SPAN;
     private static final BlockPos FAR_FAN = UNTIERED_SOURCE.east(LONG_SPAN + 1);
+    private final java.util.List<KineticBlockEntity> evicting = new java.util.ArrayList<>();
     private KineticNetwork doomed;
     private float revokedCapacity;
     private UUID removalGeneration, capacityGeneration;
@@ -1046,6 +1047,11 @@ public final class PersistedWorldAcceptance {
                 assertDemand(false);
                 require(networkAt(REVOKED_RECEIVER).calculateCapacity() > 0
                         && networkAt(FAR_FAN) == untiered && untiered.calculateStress() > 0, "Invalid pre-tier load");
+                // A demoted chunk may still be awaiting its actual unload callback.
+                for (var pos : new BlockPos[]{RECEIVER, REMOVED_SOURCE.east(NETWORK_SPAN),
+                        REDUCED_SOURCE.east(NETWORK_SPAN), REVOKED_RECEIVER, STALE_RECEIVER,
+                        UNTIERED_RECEIVER, MORE_DEMAND, LESS_DEMAND, FAR_FAN})
+                    evicting.add((KineticBlockEntity) level.getBlockEntity(pos));
                 for (int x = NETWORK_SPAN + 16; x <= LONG_SPAN; x += 16) force(LATE_SOURCE.east(x), false);
                 removalGeneration = authorizedGeneration(REMOVED_SOURCE);
                 capacityGeneration = authorizedGeneration(REDUCED_SOURCE);
@@ -1054,7 +1060,8 @@ public final class PersistedWorldAcceptance {
                     force(REMOVED_SOURCE.east(x), false);
                 }
                 next();
-            } else if (step == 6 && !level.isLoaded(FAR_FAN) && !level.isLoaded(STALE_RECEIVER) && !level.isLoaded(RECEIVER) && !level.isLoaded(REMOVED_SOURCE.east(NETWORK_SPAN))) {
+            } else if (step == 6 && elapsed(80) && evicting.stream().allMatch(be ->
+                    be.isRemoved() && !level.isLoaded(be.getBlockPos()))) {
                 var motor = (KineticBlockEntity) level.getBlockEntity(MOTOR);
                 require(networkAt(MOTOR).calculateCapacity() == tier(LOW).getMaxSU(), "Lost remote cap");
                 var data = TierNetworkData.get(level);
@@ -1127,6 +1134,8 @@ public final class PersistedWorldAcceptance {
             next();
         } else if (step == 1 && elapsed(30)) {
             require(!level.isLoaded(REMOVED_SOURCE) && !level.isLoaded(RECEIVER), "Unexpected endpoint loaded");
+            revokedCapacity = networkAt(REVOKED_RECEIVER).calculateCapacity();
+            System.out.println("CT_WORLD_REVOKED:capacity=" + revokedCapacity);
             for (var source : new BlockPos[]{REMOVED_SOURCE, REDUCED_SOURCE}) {
                 var remote = networkAt(source.east(NETWORK_SPAN));
                 require(remote.calculateCapacity() == 0, "Stale generator credited for " + source);
@@ -1134,8 +1143,6 @@ public final class PersistedWorldAcceptance {
             require(!level.isLoaded(LATE_SOURCE) && !level.isLoaded(LATE_LIMITER)
                     && networkAt(STALE_RECEIVER).calculateCapacity() == 0, "Stale consumer credited offline power");
             require(networkAt(UNTIERED_RECEIVER).calculateCapacity() == 0, "Native-only consumer credited power");
-            revokedCapacity = networkAt(REVOKED_RECEIVER).calculateCapacity();
-            System.out.println("CT_WORLD_REVOKED:capacity=" + revokedCapacity);
             assertDemand(true);
             System.out.println("CT_WORLD_NETWORK_DEMAND_PASS:added-and-removed-fans");
             force(LATE_SOURCE, true);
