@@ -1,6 +1,6 @@
 # Java addon adapters
 
-[All guides](README.md) Â· [Project home](../README.md)
+[All guides](README.md) · [Project home](../README.md)
 
 Native Create blocks keep their existing exact transformation rules. Addons may register a
 `TierComponentAdapters.Adapter` during their mod constructor, before common setup, to opt
@@ -37,10 +37,6 @@ Lazy Shafts or another untested addon is already supported.
 ## Capacity values
 
 The legacy Java `Tier.getMaxCapacity()` helper saturates at `Integer.MAX_VALUE` instead of overflowing. It remains a derived compatibility helper; `getMaxSU()` is the actual network cap and keeps the full supported positive integer range.
-
----
-
-[Next guide Â· Playing with tiers](gameplay.md)
 
 ## Migrating renderer mixins for 0.3.2
 
@@ -83,3 +79,7 @@ describe existing partials. For a bespoke renderer, call
 `PartRendering.find(kineticBlockEntity, ramPartial.modelLocation())` in client
 code and use the returned partial when non-null. Keep your native transforms
 and lighting, and avoid a second color multiply on a precolored model.
+
+---
+
+[Next guide · Playing with tiers](gameplay.md)

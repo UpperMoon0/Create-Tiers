@@ -1,6 +1,6 @@
 # Textures and models
 
-[All guides](README.md) Â· [Project home](../README.md)
+[All guides](README.md) · [Project home](../README.md)
 
 ## Change one part
 
@@ -186,4 +186,4 @@ Standard Create encasings are discovered from Create's own encasing registry rat
 
 ---
 
-[Next guide Â· Java addon adapters](addons.md)
+[Next guide · Java addon adapters](addons.md)

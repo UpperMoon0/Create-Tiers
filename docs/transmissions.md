@@ -121,8 +121,9 @@ Use a single drive direction at a time. A missing or mismatched half reads
 `UNPAIRED`. A stopped input reads `IDLE`. If you see `CONFLICT`, check for a
 loop, another source on the output or a drive at the wrong end. Keep the upstream
 generator loaded and **both halves within block-ticking range**. A chunk can
-remain loaded outside simulation distance. If only one half ticks, the pair
-stops transferring power. Borrowed capacity is excluded from offline saves.
+remain loaded outside simulation distance. If either or both halves stop
+ticking, the pair stops transferring power. Borrowed capacity is excluded
+from offline saves.
 
 ## Customize the assembly
 

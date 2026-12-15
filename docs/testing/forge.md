@@ -1,6 +1,6 @@
 # Forge production checks
 
-[Build and test](../../TESTING.md) Â· [All guides](../README.md)
+[Build and test](../../TESTING.md) · [All guides](../README.md)
 
 Run commands from the repository root.
 

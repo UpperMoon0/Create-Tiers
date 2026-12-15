@@ -50,9 +50,19 @@ items with block drops disabled. The pose is deterministic within one tick.
 The `mechanical-transmission` GameTest in [runtime verification](runtime.md)
 checks a loaded pair, including efficiency, a downstream SU bottleneck and
 recovery, redstone, manual trips, immediate cartridge replacement, reverse
-drive and zero borrowed capacity in offline snapshots. The [client probe](forge.md#machine-part-checks)
+drive and zero borrowed capacity in offline snapshots.
+
+[TransmissionBoundaryChecks](../../common/src/main/java/com/createtiers/gametest/TransmissionBoundaryChecks.java)
+then pauses only the clutch ticker or both block entity tickers for two ticks.
+The level and receiving shaft keep ticking. The test requires zero input draw,
+zero output capacity and stopped rotation, then checks that restoring the tickers
+and demand brings back 128 RPM and 512 SU. It also pauses both halves with a
+spinning shaft at zero demand. The shaft must stop and resume without drawing SU.
+This deterministic check leaves the chunks loaded and their tickets unchanged.
+
+The [client probe](forge.md#machine-part-checks)
 prints `CT_TRANSMISSION_PONDER_PASS` after checking automatic cartridge scenes
-and the flipped mount. Neither check demonstrates a real simulation boundary.
+and the flipped mount. Test the actual simulation boundary separately below.
 
 ### Manual simulation-distance and restart check
 
@@ -72,7 +82,11 @@ and use one player so another ticket cannot keep the assembly ticking.
 3. Place both halves together just outside the load’s chunk. Move until both
    halves are loaded outside block-ticking range while the adjacent load
    still ticks. Confirm the load stops and no borrowed SU remains available.
-4. Return to ticking range after each case. Verify the original speed and
+4. Repeat both boundary cases with just a shaft on the output, drawing 0 SU.
+   Confirm it spins at 32 RPM in forward drive before crossing the boundary,
+   then stops at **0 RPM** while the shaft still ticks. A zero SU reading
+   alone cannot establish that rotation stopped.
+5. Return to ticking range after each case. Verify the original speed and
    draw resume once, without duplicate billing. Repeat after saving and
    restarting with only the load in ticking range. It must stay stopped
    until the pair and its source are active again.
