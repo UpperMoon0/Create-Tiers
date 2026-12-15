@@ -996,8 +996,6 @@ public final class PersistedWorldAcceptance {
                 require(networkAt(MOTOR).calculateCapacity() == tier(LOW).getMaxSU(), "Lost remote cap");
                 var data = TierNetworkData.get(level);
                 ((IAttachedTierBlockEntity) level.getBlockEntity(LATE_LIMITER)).setAttachedTier(tier(LOW));
-                require(networkAt(LATE_SOURCE).calculateCapacity() == tier(LOW).getMaxSU(), "Late limiter not applied");
-                for (int x = 0; x <= NETWORK_SPAN; x += 16) force(LATE_SOURCE.east(x), false);
                 long removalId = networkAt(REMOVED_SOURCE).id;
                 require(data.matches(removalId, removalGeneration), "Removal precondition already invalidated");
                 require(level.destroyBlock(REMOVED_SOURCE, false), "Could not remove the isolated generator");
@@ -1023,6 +1021,12 @@ public final class PersistedWorldAcceptance {
                 force(MOTOR, false);
                 next();
             } else if (step == 7 && elapsed(40)) {
+                // Attaching the tier detaches the shaft until Create rebuilds it on tick.
+                require(networkAt(LATE_SOURCE).calculateCapacity() == tier(LOW).getMaxSU(), "Late limiter not applied");
+                for (int x = 0; x <= NETWORK_SPAN; x += 16) force(LATE_SOURCE.east(x), false);
+                next();
+            } else if (step == 8 && elapsed(40)) {
+                require(!level.isLoaded(STALE_RECEIVER), "Late tier change loaded the stale receiver");
                 require(!level.isLoaded(RECEIVER) && !level.isLoaded(REMOVED_SOURCE.east(NETWORK_SPAN)),
                         "Receiver loaded before save");
                 pass("separate topology edit, generator removal and capacity reduction with receivers unloaded");
