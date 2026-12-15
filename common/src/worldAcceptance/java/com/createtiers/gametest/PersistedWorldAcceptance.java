@@ -879,6 +879,7 @@ public final class PersistedWorldAcceptance {
     private static final BlockPos REVOKED_RECEIVER = STALE_RECEIVER.south(12);
     private static final int LONG_SPAN = 4 * NETWORK_SPAN;
     private static final BlockPos FAR_FAN = UNTIERED_SOURCE.east(LONG_SPAN + 1);
+    private KineticNetwork doomed;
     private float revokedCapacity;
     private UUID removalGeneration, capacityGeneration;
 
@@ -1093,18 +1094,11 @@ public final class PersistedWorldAcceptance {
                 require(networkAt(UNTIERED_SOURCE).calculateCapacity() == tier(LOW).getMaxSU(), "First tier not applied");
                 require(networkAt(fanAt(MORE_DEMAND)).calculateStress() > 0
                         && networkAt(fanAt(LESS_DEMAND).east()).calculateStress() == 0, "Remote fan edit failed");
-                var doomed = networkAt(REVOKED_SOURCE);
+                doomed = networkAt(REVOKED_SOURCE);
                 require(doomed.calculateCapacity() == tier(LOW).getMaxSU(), "Missing tier before source removal");
                 require(level.destroyBlock(REVOKED_SOURCE, false), "Could not remove motor");
-                // Native propagation can leave a live suffix until the next tick.
-                // Remove the remaining resident shafts before any can save again.
-                for (var member : java.util.List.copyOf(doomed.members.keySet())) {
-                    if (!member.isRemoved() && level.isLoaded(member.getBlockPos()))
-                        level.destroyBlock(member.getBlockPos(), false);
-                }
-                doomed.calculateStress();
-                require(doomed.members.isEmpty(),
-                        "Expected no live members after generator removal, got " + doomed.members.size());
+                System.out.println("CT_WORLD_REMOVAL:remaining=" + doomed.members.size() + " resident="
+                        + doomed.members.keySet().stream().filter(be -> level.isLoaded(be.getBlockPos())).count());
                 var partial = networkAt(UNTIERED_SOURCE);
                 System.out.println("CT_WORLD_PRETIER_SAVE:size=" + partial.getSize() + " live=" + partial.members.size()
                         + " stress=" + partial.calculateStress() + " expectedSize=" + (LONG_SPAN + 2));
@@ -1112,6 +1106,12 @@ public final class PersistedWorldAcceptance {
                 next();
             } else if (step == 8 && elapsed(40)) {
                 require(!level.isLoaded(STALE_RECEIVER), "Late tier change loaded the stale receiver");
+                doomed.calculateStress();
+                long live = doomed.members.keySet().stream().filter(be -> !be.isRemoved()
+                        && level.isLoaded(be.getBlockPos())).count();
+                System.out.println("CT_WORLD_REMOVAL:settled=" + doomed.members.size() + " resident=" + live
+                        + " seed=" + TierNetworkData.get(level).seed(doomed.id, null));
+                require(live == 0, "Remaining live members " + live);
                 require(!level.isLoaded(RECEIVER) && !level.isLoaded(REMOVED_SOURCE.east(NETWORK_SPAN)),
                         "Receiver loaded before save");
                 pass("separate topology edit, generator removal and capacity reduction with receivers unloaded");
