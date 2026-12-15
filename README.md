@@ -450,7 +450,11 @@ can be inspected or acknowledged. For example, copy the UUID printed after
 dry-run fingerprint in `/createtiers recovery acknowledge_escrow <entry> <fingerprint>`
 after manually reconciling that entry. A mismatch or insufficient permission
 leaves the evidence untouched. Acknowledging the parent transaction is a
-different, broader operation.
+different, broader operation. Entry acknowledgements match the dimension,
+entry UUID and exact evidence fingerprint across restarts. Changed evidence
+or a legacy entry acknowledgement without a valid fingerprint requires fresh
+inspection. If ownership changes during a refund, check the dispute snapshot
+against the remaining receipts and delivered items before reconciling.
 
 Acknowledgement records an explicit operator decision and never creates an
 item refund. Back up the world, inspect the transaction and its evidence,

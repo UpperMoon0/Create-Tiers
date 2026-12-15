@@ -9,6 +9,7 @@ import com.createtiers.foundation.item.TierUpgradeItemData;
 import com.createtiers.foundation.utility.TierNetworkLookup;
 import com.createtiers.foundation.utility.TierSchematicBelts;
 import com.createtiers.foundation.utility.TierSchematicJournal;
+import com.createtiers.foundation.utility.TierSchematicIdentity;
 import com.createtiers.foundation.utility.TierSchematicEscrowData;
 import com.createtiers.api.TierSchematicFlightAccess;
 import net.minecraft.nbt.CompoundTag;
@@ -477,7 +478,7 @@ public final class PersistedWorldAcceptance {
             require(TierSchematicEscrowData.get(level).inspectConflict(first) == null
                     && TierSchematicEscrowData.get(level).inspectConflict(sibling) != null,
                     "Acknowledgement erased a sibling receipt");
-            require(TierSchematicJournal.get(level).isEntryDiscarded(first)
+            require(TierSchematicJournal.get(level).acknowledgedEntry(level, first, fingerprint)
                     && !TierSchematicJournal.get(level).isDiscarded(parent),
                     "Entry acknowledgement incorrectly discarded its parent");
             System.out.println("CT_WORLD_ESCROW_COMMAND_PASS:canonical-id-permissions-fingerprint-sibling");
@@ -511,7 +512,37 @@ public final class PersistedWorldAcceptance {
         }
     }
 
+    private UUID replayEntry(boolean changed) {
+        return TierSchematicIdentity.scoped("clean-entry", transaction().toString(), Boolean.toString(changed));
+    }
+
+    private void seedAcknowledgements() {
+        var saved = new CompoundTag();
+        var conflicts = new ListTag();
+        saved.put("Conflicts", conflicts);
+        for (boolean changed : new boolean[]{false, true}) {
+            UUID id = replayEntry(changed);
+            var entry = new CompoundTag();
+            entry.putUUID("CreateTiersEscrowEntry", id);
+            entry.putUUID("CreateTiersTransaction", id);
+            entry.putLong("Origin", CANNON.asLong());
+            entry.putString("CreateTiersRecoveryReason", "Original disputed claim");
+            conflicts.add(entry);
+        }
+        SchematicCannonPlatform.installRecoveryFixture(level, saved);
+        var queue = TierSchematicEscrowData.get(level);
+        for (boolean changed : new boolean[]{false, true}) {
+            UUID id = replayEntry(changed);
+            var fingerprint = TierSchematicIdentity.fingerprint(queue.inspectConflict(id));
+            require(queue.acknowledgeConflict(level, id, fingerprint, "acceptance"), "Could not seed entry ACK");
+        }
+        // Save an old copy and a changed claim alongside their durable ACKs.
+        conflicts.getCompound(1).putString("CreateTiersRecoveryReason", "Changed disputed claim");
+        SchematicCannonPlatform.installRecoveryFixture(level, saved);
+    }
+
     private void runCleanSeed() {
+        seedAcknowledgements();
         forceFixture();
         level.setBlock(CHEST, Blocks.CHEST.defaultBlockState(), 3);
         TierSchematicJournal.get(level).admit(level, transaction(), CANNON, TARGET,
@@ -524,6 +555,17 @@ public final class PersistedWorldAcceptance {
         require(!journal.isAmbiguous(transaction()) && !journal.blockedAt(level, CANNON),
                 "Clean checkpoint was treated as a crash");
         if (step == 0) {
+            TierSchematicEscrowData.tick(level);
+            var queue = TierSchematicEscrowData.get(level);
+            var changed = queue.inspectConflict(replayEntry(true));
+            require(changed != null, "Changed claim lost across restart");
+            var original = changed.copy();
+            original.putString("CreateTiersRecoveryReason", "Original disputed claim");
+            require(journal.acknowledgedEntry(level, replayEntry(true), TierSchematicIdentity.fingerprint(original))
+                    && queue.inspectConflict(replayEntry(false)) == null
+                    && "Changed disputed claim".equals(changed.getString("CreateTiersRecoveryReason")),
+                    "Restart did not distinguish exact and changed acknowledged claims");
+            System.out.println("CT_ESCROW_ACK_RESTART_PASS:exact-pruned-changed-retained");
             // Newly forced chunks are not immediately entity-ticking. Wait
             // before exploding so spawned loot is observable in the real
             // entity section rather than only pending chunk-load insertion.

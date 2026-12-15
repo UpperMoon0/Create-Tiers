@@ -29,12 +29,19 @@ final class TierSchematicJournalFileTest {
             journal.append(new TierSchematicJournalFile.Record(NOTE, SESSION, UUID.randomUUID(),
                     "minecraft:overworld", 1, 1, "obsolete", "reclaim this frame")).join();
             journal.append(new TierSchematicJournalFile.Record(ACK, SESSION, ID, "minecraft:overworld",
-                    17, 17, "operator-acknowledged-escrow", "operator")).join();
+                    17, 17, "operator-acknowledged-escrow", "operator\nFingerprint: " + "a".repeat(64))).join();
+            journal.append(new TierSchematicJournalFile.Record(ACK, SESSION, ID, "minecraft:the_nether",
+                    17, 17, "operator-acknowledged-escrow", "legacy without fingerprint")).join();
         }
         for (int boot = 0; boot < 2; boot++) {
             if (boot == 1) assertTrue(TierSchematicJournalFile.compact(path));
             try (var journal = new TierSchematicJournalFile(path)) {
-                assertTrue(journal.recovery().discardedEntries().contains(ID));
+                var acks = journal.recovery().discardedEntries();
+                assertEquals(2, acks.size());
+                assertTrue(acks.contains(new TierSchematicJournalFile.EntryAck(ID, "minecraft:overworld", "a".repeat(64))));
+                assertTrue(acks.contains(new TierSchematicJournalFile.EntryAck(ID, "minecraft:the_nether", "")));
+                assertFalse(acks.contains(new TierSchematicJournalFile.EntryAck(ID, "minecraft:the_nether", "a".repeat(64))));
+                assertFalse(acks.contains(new TierSchematicJournalFile.EntryAck(ID, "minecraft:overworld", "b".repeat(64))));
                 assertFalse(journal.recovery().discarded().contains(ID));
                 assertTrue(journal.recovery().ambiguous().containsKey(ID));
             }

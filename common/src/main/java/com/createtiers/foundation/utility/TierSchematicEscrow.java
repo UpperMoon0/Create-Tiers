@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 
 /** Dimension-owned recovery queue. No cannon or force-loaded chunk is required. */
 final class TierSchematicEscrow {
@@ -66,7 +67,12 @@ final class TierSchematicEscrow {
             boolean identical = prior.equals(entry);
             if (identical && !quarantine) return;
             if (entries.remove(prior)) conflicts.add(prior);
-            if (prior == active) prior.putString(CONFLICT_REASON, "Disputed active escrow entry");
+            if (prior == active && !prior.contains(CONFLICT_REASON)) {
+                // The spawn callback can save immediately, before delivery
+                // retires the receipt whose item has already entered the world.
+                prior.put("CreateTiersDisputedSnapshot", prior.copy());
+                prior.putString(CONFLICT_REASON, "Disputed active escrow entry");
+            }
             if (identical) return;
             entry.putUUID("CreateTiersOriginalEntry", id);
             entry.putUUID(ENTRY, TierSchematicIdentity.scoped("disputed-entry", id.toString(),
@@ -230,19 +236,29 @@ final class TierSchematicEscrow {
     void tick(ServerLevel level, Runnable dirty) {
         // Rotate pending entries fairly: an unloaded destination or canceled
         // entity spawn must not block recovery at unrelated positions.
-        if (active != null) return;
+        if (active != null || entries.isEmpty() && conflicts.isEmpty()) return;
         pruneAcknowledged(level, dirty);
-        int attempts = Math.min(entries.size(), RECORDS_PER_TICK);
-        for (int i = 0; i < attempts; i++) {
-            CompoundTag entry = entries.removeFirst();
+        // Callbacks can quarantine another queued entry or append new work.
+        // Only process the original bounded prefix, once per object.
+        for (CompoundTag entry : entries.stream().limit(RECORDS_PER_TICK).toList()) {
+            if (entries.peekFirst() != entry) continue;
+            entries.removeFirst();
             active = entry;
             BlockPos origin = BlockPos.of(entry.getLong("Origin"));
             boolean complete = false;
+            boolean acknowledged = false;
             try {
                 UUID id = transaction(entry);
                 var journal = TierSchematicJournal.get(level);
-                if (journal.isDiscarded(id) || journal.isEntryDiscarded(entryId(entry))
-                        || journal.escrowCompleted(entryId(entry))) {
+                if (journal.hasEntryAcknowledgement(entryId(entry))) {
+                    acknowledged = journal.acknowledgedEntry(level, entryId(entry), TierSchematicIdentity.fingerprint(entry));
+                    if (!acknowledged && !entry.contains(CONFLICT_REASON))
+                        entry.putString(CONFLICT_REASON, "Entry acknowledgement does not match this evidence or dimension");
+                    complete = true;
+                    continue;
+                }
+                if (entry.contains(CONFLICT_REASON)) continue;
+                if (journal.isDiscarded(id) || journal.escrowCompleted(entryId(entry))) {
                     complete = true;
                     continue;
                 }
@@ -254,10 +270,13 @@ final class TierSchematicEscrow {
                     continue;
                 if (entry.contains("Flight", Tag.TAG_COMPOUND))
                     entry.getCompound("Flight").putUUID("CreateTiersTransaction", id);
+                BooleanSupplier owned = () -> !entry.contains(CONFLICT_REASON)
+                        && !journal.isAmbiguous(id) && !journal.isDiscarded(id)
+                        && !journal.blockedAt(level, origin);
                 complete = entry.contains("Flight", Tag.TAG_COMPOUND)
-                        ? TierSchematicBelts.recoverDetached(level, origin, entry.getCompound("Flight"), dirty)
+                        ? TierSchematicBelts.recoverDetached(level, origin, entry.getCompound("Flight"), dirty, owned)
                         : entry.contains("Items", Tag.TAG_LIST)
-                            && deliver(level, origin, entry.getList("Items", Tag.TAG_COMPOUND), id, dirty);
+                            && deliver(level, origin, entry.getList("Items", Tag.TAG_COMPOUND), id, dirty, owned);
             } catch (RuntimeException failure) {
                 entry.putString(CONFLICT_REASON, "Native recovery threw: " + failure);
                 TierSchematicJournal.get(level).conflict(level, transaction(entry), origin, origin,
@@ -266,8 +285,8 @@ final class TierSchematicEscrow {
             } finally {
                 if (complete || entry.contains(CONFLICT_REASON)) {
                     CompoundTag flight = entry.getCompound("Flight");
-                    if (flight.contains(TierSchematicBelts.CONFLICT, Tag.TAG_COMPOUND)
-                            || entry.contains(CONFLICT_REASON)) {
+                    if (!acknowledged && (flight.contains(TierSchematicBelts.CONFLICT, Tag.TAG_COMPOUND)
+                            || entry.contains(CONFLICT_REASON))) {
                         conflicts.add(entry);
                         CompoundTag detail = flight.getCompound(TierSchematicBelts.CONFLICT);
                         CreateTiers.LOGGER.warn("Schematic recovery conflict at {} (cannon {}): {}. "
@@ -277,7 +296,7 @@ final class TierSchematicEscrow {
                     } else {
                         UUID parent = transaction(entry);
                         var journal = TierSchematicJournal.get(level);
-                        if (entry.contains("Flight", Tag.TAG_COMPOUND)) journal.completeFlight(parent);
+                        if (!acknowledged && entry.contains("Flight", Tag.TAG_COMPOUND)) journal.completeFlight(parent);
                         journal.finishEscrow(parent, entryId(entry));
                         entryIds.remove(entryId(entry));
                     }
@@ -288,8 +307,10 @@ final class TierSchematicEscrow {
         }
     }
 
-    static boolean deliver(ServerLevel level, BlockPos origin, ListTag receipts, UUID parent, Runnable dirty) {
+    static boolean deliver(ServerLevel level, BlockPos origin, ListTag receipts, UUID parent, Runnable dirty,
+                           BooleanSupplier owned) {
         var journal = TierSchematicJournal.get(level);
+        if (!owned.getAsBoolean()) return false;
         if (journal.isDiscarded(parent)) return true;
         if (journal.isAmbiguous(parent) || journal.blockedAt(level, origin)) return false;
         if (!journal.isAdmitted(parent) && !journal.admit(level, parent, origin, origin, "refund", receipts.toString()).ready()) return false;
@@ -298,6 +319,8 @@ final class TierSchematicEscrow {
         if (assignReceiptIds(receipts, parent)) dirty.run();
         int attempts = Math.min(receipts.size(), STACKS_PER_RECORD);
         for (int i = 0; i < attempts; i++) {
+            if (!owned.getAsBoolean() || journal.isAmbiguous(parent) || journal.isDiscarded(parent)
+                    || journal.blockedAt(level, origin)) return false;
             CompoundTag receipt = receipts.getCompound(0);
             UUID receiptId = receipt.getUUID("CreateTiersReceipt");
             CompoundTag stackTag = receipt.copy();
@@ -321,7 +344,9 @@ final class TierSchematicEscrow {
                     origin.getZ() + .5, stack);
             item.setUUID(receiptId);
             item.setDefaultPickUpDelay();
-            if (!level.addFreshEntity(item)) return false;
+            if (!owned.getAsBoolean() || !level.addFreshEntity(item)) return false;
+            // Always account for a successful spawn, even when a callback
+            // revokes ownership. The next receipt requires a fresh check.
             journal.boundary("refund-spawn", parent);
             journal.delivered(parent, receiptId, TierSchematicIdentity.fingerprint(stackTag));
             receipts.remove(0);
@@ -333,10 +358,13 @@ final class TierSchematicEscrow {
 
     CompoundTag save(CompoundTag output) {
         ListTag list = new ListTag();
-        if (active != null) list.add(active.copy());
+        ListTag blocked = new ListTag();
+        if (active != null) {
+            if (active.contains(CONFLICT_REASON)) blocked.add(active.copy());
+            else list.add(active.copy());
+        }
         for (CompoundTag entry : entries) list.add(entry.copy());
         output.put("Pending", list);
-        ListTag blocked = new ListTag();
         for (CompoundTag entry : conflicts) blocked.add(entry.copy());
         output.put("Conflicts", blocked);
         return output;
@@ -390,7 +418,6 @@ final class TierSchematicEscrow {
 
     boolean acknowledgeConflict(ServerLevel level, UUID id, String fingerprint, String operator, Runnable dirty) {
         TierSchematicJournal journal = TierSchematicJournal.get(level);
-        if (journal.isEntryDiscarded(id)) return true;
         for (var iterator = conflicts.iterator(); iterator.hasNext();) {
             CompoundTag entry = iterator.next();
             if (!entryId(entry).equals(id)) continue;
@@ -405,13 +432,17 @@ final class TierSchematicEscrow {
             dirty.run();
             return true;
         }
-        return false;
+        // Idempotent retry only when no newer claim with this ID is present.
+        return !entryIds.contains(id) && journal.acknowledgedEntry(level, id, fingerprint);
     }
 
     void pruneAcknowledged(ServerLevel level, Runnable dirty) {
         TierSchematicJournal journal = TierSchematicJournal.get(level);
         boolean changed = conflicts.removeIf(entry -> {
-            if (!journal.isEntryDiscarded(entryId(entry)) && !journal.isDiscarded(transaction(entry))) return false;
+            if (journal.hasEntryAcknowledgement(entryId(entry))) {
+                if (!journal.acknowledgedEntry(level, entryId(entry), TierSchematicIdentity.fingerprint(entry)))
+                    return false;
+            } else if (!journal.isDiscarded(transaction(entry))) return false;
             journal.finishEscrow(transaction(entry), entryId(entry));
             entryIds.remove(entryId(entry));
             return true;

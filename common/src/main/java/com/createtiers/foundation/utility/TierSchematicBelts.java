@@ -262,7 +262,8 @@ public final class TierSchematicBelts {
         TierSchematicJournal.get(level).boundary("escrow-publication", TierSchematicEscrow.transaction(data));
     }
 
-    static boolean recoverDetached(ServerLevel world, BlockPos origin, CompoundTag data, Runnable dirty) {
+    static boolean recoverDetached(ServerLevel world, BlockPos origin, CompoundTag data, Runnable dirty,
+                                   java.util.function.BooleanSupplier owned) {
         if (data.getBoolean(COMMITTED) || data.contains(CONFLICT)) return true;
         if (data.getBoolean(ROLLBACK)) {
             ListTag segments = data.getList(PAYLOAD, Tag.TAG_COMPOUND);
@@ -274,14 +275,14 @@ public final class TierSchematicBelts {
                 conflict(data, origin, "Missing recovery positions", dirty);
                 return true;
             }
-            Rollback result = rollback(world, positions, segments, data, dirty);
+            Rollback result = rollback(world, positions, segments, data, dirty, owned);
             if (result == Rollback.WAIT) return false;
             if (result == Rollback.CONFLICT) return true;
             data.remove(ROLLBACK);
             dirty.run();
         }
         if (!data.contains(PAID, Tag.TAG_LIST)) return true;
-        return TierSchematicEscrow.deliver(world, origin, data.getList(PAID, Tag.TAG_COMPOUND), TierSchematicEscrow.transaction(data), dirty);
+        return TierSchematicEscrow.deliver(world, origin, data.getList(PAID, Tag.TAG_COMPOUND), TierSchematicEscrow.transaction(data), dirty, owned);
     }
 
     private static BlockPos origin(LaunchedItem.ForBelt flight) {
@@ -362,7 +363,7 @@ public final class TierSchematicBelts {
                 if (positions.size() != segments.size()) {
                     conflict(flight.data, flight.target, "Missing recovery positions", dirty);
                     result = Rollback.CONFLICT;
-                } else result = rollback(world, positions, segments, flight.data, dirty);
+                } else result = rollback(world, positions, segments, flight.data, dirty, () -> !flight.data.getBoolean(DETACHED));
                 if (result == Rollback.WAIT) return false;
                 if (result == Rollback.CONFLICT) {
                     updateStatus(world, flight, "createtiersRollbackConflict", true);
@@ -507,7 +508,7 @@ public final class TierSchematicBelts {
      * authorizes removal. Successfully restored writes are journaled separately.
      */
     private static Rollback rollback(Level world, List<BlockPos> positions, ListTag segments,
-            CompoundTag data, Runnable dirty) {
+            CompoundTag data, Runnable dirty, java.util.function.BooleanSupplier owned) {
         boolean waiting = false;
         for (int i = 0; i < positions.size(); i++) {
             CompoundTag entry = segments.getCompound(i);
@@ -528,7 +529,7 @@ public final class TierSchematicBelts {
             CompoundTag entry = segments.getCompound(i);
             if (!entry.getBoolean("Written")) continue;
             BlockPos at = positions.get(i);
-            if (!world.isLoaded(at)) return Rollback.WAIT;
+            if (!owned.getAsBoolean() || !world.isLoaded(at)) return Rollback.WAIT;
             if (!TierSchematicWrite.unchanged(world, at, entry)) {
                 conflict(data, at, "Staged belt changed during rollback", dirty);
                 return Rollback.CONFLICT;
@@ -560,7 +561,8 @@ public final class TierSchematicBelts {
         // Missing escrow is not permission to synthesize items.
         if (origin == null || !flight.data.contains(PAID, Tag.TAG_LIST)) return false;
         boolean complete = TierSchematicEscrow.deliver(world, origin,
-                flight.data.getList(PAID, Tag.TAG_COMPOUND), TierSchematicEscrow.transaction(flight.data), () -> markDirty(world, flight));
+                flight.data.getList(PAID, Tag.TAG_COMPOUND), TierSchematicEscrow.transaction(flight.data),
+                () -> markDirty(world, flight), () -> !flight.data.getBoolean(DETACHED));
         if (complete) updateStatus(world, flight, "schematicErrored", true);
         return complete || flight.data.getBoolean(DETACHED);
     }

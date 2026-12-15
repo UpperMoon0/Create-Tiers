@@ -2,6 +2,7 @@ package com.createtiers.foundation.utility;
 
 import com.createtiers.CreateTiers;
 import com.createtiers.foundation.utility.TierSchematicJournalFile.Kind;
+import com.createtiers.foundation.utility.TierSchematicJournalFile.EntryAck;
 import com.createtiers.foundation.utility.TierSchematicJournalFile.Record;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
@@ -43,7 +44,8 @@ public final class TierSchematicJournal {
     private final TierSchematicJournalFile file;
     private final Map<UUID, Record> ambiguous = new LinkedHashMap<>();
     private final Map<Origin, Set<UUID>> blocked = new HashMap<>();
-    private final Set<UUID> discardedEntries = new HashSet<>();
+    private final Set<EntryAck> entryAcknowledgements = new HashSet<>();
+    private final Set<UUID> acknowledgedIds = new HashSet<>();
     private final Set<UUID> discarded = new HashSet<>();
     private record Delivery(UUID parent, String fingerprint) {}
     private final Map<UUID, Delivery> deliveredReceipts = new HashMap<>();
@@ -95,7 +97,7 @@ public final class TierSchematicJournal {
     boolean escrowCompleted(UUID entry) { return completedEscrows.contains(entry); }
 
     void retainEscrow(UUID parent, UUID entry) {
-        if (isDiscarded(parent) || isEntryDiscarded(entry) || escrowCompleted(entry)) return;
+        if (isDiscarded(parent) || escrowCompleted(entry)) return;
         escrowOwners.computeIfAbsent(parent, ignored -> new HashSet<>()).add(entry);
     }
 
@@ -128,7 +130,8 @@ public final class TierSchematicJournal {
     TierSchematicJournal(Path path) throws IOException {
         file = new TierSchematicJournalFile(path);
         discarded.addAll(file.recovery().discarded());
-        discardedEntries.addAll(file.recovery().discardedEntries());
+        entryAcknowledgements.addAll(file.recovery().discardedEntries());
+        for (EntryAck ack : entryAcknowledgements) acknowledgedIds.add(ack.entry());
         for (Record record : file.recovery().ambiguous().values()) addConflict(record);
         if (!ambiguous.isEmpty())
             CreateTiers.LOGGER.warn("Retained {} ambiguous schematic transactions after an unclean server session. "
@@ -181,7 +184,13 @@ public final class TierSchematicJournal {
 
     public boolean isAmbiguous(UUID id) { return id != null && ambiguous.containsKey(id); }
 
-    public boolean isEntryDiscarded(UUID entry) { return discardedEntries.contains(entry); }
+    boolean hasEntryAcknowledgement(UUID entry) { return acknowledgedIds.contains(entry); }
+
+    public boolean acknowledgedEntry(ServerLevel level, UUID entry, String fingerprint) {
+        return fingerprint != null && !fingerprint.isEmpty()
+                && entryAcknowledgements.contains(new EntryAck(entry, dimension(level), fingerprint));
+    }
+
     public boolean isDiscarded(UUID id) { return id != null && discarded.contains(id); }
 
     public boolean blockedAt(ServerLevel level, BlockPos origin) {
@@ -297,13 +306,15 @@ public final class TierSchematicJournal {
     }
 
     boolean acknowledgeEscrow(ServerLevel level, UUID id, BlockPos origin, String fingerprint, String operator) {
-        if (isEntryDiscarded(id)) return true;
+        if (acknowledgedEntry(level, id, fingerprint)) return true;
+        if (!fingerprint.matches("[0-9a-f]{64}")) return false;
         // Caller has compared the complete current quarantined record against
         // the supplied dry-run fingerprint. A pending active receipt is never
         // eligible for this operation.
         record(new Record(Kind.ACK, session, id, dimension(level), origin.asLong(), origin.asLong(),
                 "operator-acknowledged-escrow", operator + "\nFingerprint: " + fingerprint)).join();
-        discardedEntries.add(id);
+        entryAcknowledgements.add(new EntryAck(id, dimension(level), fingerprint));
+        acknowledgedIds.add(id);
         return true;
     }
 }

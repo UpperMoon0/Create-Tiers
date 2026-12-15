@@ -56,7 +56,18 @@ public final class TierSchematicJournalFile implements AutoCloseable {
         }
     }
 
-    public record Recovery(Map<UUID, Record> ambiguous, Set<UUID> discarded, Set<UUID> discardedEntries) {
+    /** CTJ2 stores the entry fingerprint on the final line of the audit text.
+     * A legacy/malformed entry ACK is a warning, never permission to prune. */
+    public record EntryAck(UUID entry, String dimension, String fingerprint) {
+        static EntryAck from(Record record) {
+            String marker = "\nFingerprint: ";
+            int start = record.evidence().lastIndexOf(marker);
+            String value = start < 0 ? "" : record.evidence().substring(start + marker.length());
+            return new EntryAck(record.id(), record.dimension(), value.matches("[0-9a-f]{64}") ? value : "");
+        }
+    }
+
+    public record Recovery(Map<UUID, Record> ambiguous, Set<UUID> discarded, Set<EntryAck> discardedEntries) {
         public Recovery {
             ambiguous = Map.copyOf(ambiguous);
             discarded = Set.copyOf(discarded);
@@ -262,7 +273,7 @@ public final class TierSchematicJournalFile implements AutoCloseable {
         Map<UUID, Record> intents = new LinkedHashMap<>();
         Set<UUID> clean = new HashSet<>();
         Set<UUID> discarded = new HashSet<>();
-        Set<UUID> discardedEntries = new HashSet<>();
+        Set<EntryAck> discardedEntries = new HashSet<>();
         Set<UUID> conflicts = new HashSet<>();
         channel.position(0);
         long validEnd = 0;
@@ -288,7 +299,7 @@ public final class TierSchematicJournalFile implements AutoCloseable {
                 case ACK -> {
                     // CTJ2 already recorded the scope in the operation, even when
                     // the entry ID and its parent transaction were identical.
-                    if ("operator-acknowledged-escrow".equals(record.operation())) discardedEntries.add(record.id());
+                    if ("operator-acknowledged-escrow".equals(record.operation())) discardedEntries.add(EntryAck.from(record));
                     else discarded.add(record.id());
                 }
                 case DELIVERED -> { /* Its parent intent determines crash ambiguity. */ }

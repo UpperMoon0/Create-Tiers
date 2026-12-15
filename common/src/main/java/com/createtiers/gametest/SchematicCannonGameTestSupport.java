@@ -199,6 +199,7 @@ final class SchematicCannonGameTestSupport {
     }
 
     private void startAddonPayment() {
+        com.createtiers.foundation.utility.EscrowRecoveryGameTest.run(helper.getLevel(), cannon.getBlockPos().above(6));
         verifyChecklistPreparation();
         verifyAllocationOrders();
         SchematicCannonPlatform.verifyRollback(helper, cannon);
