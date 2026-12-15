@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-## 0.3.2
+## 0.3.3
+
+This release includes the changes prepared for 0.3.2, which was never published.
 
 ### Added
 
@@ -15,6 +17,9 @@
 
 ### Fixed
 
+- Restore transparent faceplates on tiered clutches and gearshifts on both loaders.
+- Include the shared Create Tiers logo in the NeoForge JAR.
+- Split the documentation into player, pack author, operator and testing guides. Find the sample scripts under `examples/kubejs`.
 - Forge now rejects mismatched tier and upgrade definitions during login, before the player enters the world (#19).
 - Validate the native rotation speed controller and adapter source without reading Create server configuration during NeoForge client startup (#18, #27).
 - Prevent a single-player crash when loading generated speed controller recipes before Create's server configuration is ready (#18, #27).
