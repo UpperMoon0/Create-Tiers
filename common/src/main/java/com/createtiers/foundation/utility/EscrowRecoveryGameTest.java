@@ -1,6 +1,7 @@
 package com.createtiers.foundation.utility;
 
 import net.minecraft.core.BlockPos;
+import com.simibubi.create.content.schematics.cannon.LaunchedItem;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -44,8 +45,74 @@ public final class EscrowRecoveryGameTest {
         receiptCollision(level, origin, true);
         activeCollision(level, origin);
         retiredCollision(level, origin);
+        singleReceiptHandoff(level, origin);
         System.out.println("CT_ESCROW_OWNERSHIP_PASS:completion-and-live-collision");
         System.out.println("CT_ESCROW_REENTRY_PASS:spawn-retirement-queue-stale-ack");
+    }
+
+    public static void attached(ServerLevel level, BlockPos origin, LaunchedItem.ForBelt belt) {
+        var journal = TierSchematicJournal.get(level);
+        var original = belt.data;
+        try {
+            for (int index : new int[]{0, 1, 16, -1, -2}) {
+                UUID parent = UUID.randomUUID();
+                var data = original.copy();
+                belt.data = data;
+                data.putUUID("CreateTiersTransaction", parent);
+                data.putBoolean("CreateTiersRecovering", true);
+                data.putIntArray("CreateTiersOrigin", new int[]{origin.getX(), origin.getY(), origin.getZ()});
+                var items = flight(level, parent, Math.max(2, index + 1)).getList("CreateTiersPayment", Tag.TAG_COMPOUND);
+                data.put("CreateTiersPayment", items);
+                TierSchematicEscrow.assignReceiptIds(items, parent);
+                var first = items.getCompound(0).getUUID("CreateTiersReceipt");
+                journal.admit(level, parent, origin, origin, "refund", "attached").durable().join();
+                if (index == -1) {
+                    items.getCompound(1).putUUID("CreateTiersReceipt", first);
+                } else {
+                    var receipt = items.getCompound(Math.max(0, index)).copy();
+                    UUID paid = receipt.getUUID("CreateTiersReceipt");
+                    receipt.remove("CreateTiersReceipt");
+                    journal.delivered(parent, index == -2 ? parent : UUID.randomUUID(), paid,
+                            TierSchematicIdentity.fingerprint(receipt));
+                }
+                var before = items.copy();
+                boolean complete = TierSchematicBelts.finishFlight(level, belt);
+                if (index == -2) {
+                    check(complete && items.isEmpty() && level.getEntity(first) == null
+                            && journal.delivered(before.getCompound(1).getUUID("CreateTiersReceipt")),
+                            "Valid partial replay duplicated or lost a receipt");
+                    journal.completeFlight(parent);
+                } else {
+                    check(!complete && journal.isAmbiguous(parent) && items.equals(before)
+                            && level.getEntity(first) == null, "Disputed attached refund partially paid at " + index);
+                    check(journal.acknowledge(parent, TierSchematicJournal.confirmation(journal.inspect(parent)), "test"),
+                            "Cannot clear fixture conflict");
+                }
+            }
+        } finally {
+            belt.data = original;
+        }
+    }
+
+    public static void removeDuringSpawn(ServerLevel level, BlockPos pos, LaunchedItem.ForBelt belt) {
+        var journal = TierSchematicJournal.get(level);
+        var payment = belt.data.getList("CreateTiersPayment", Tag.TAG_COMPOUND);
+        var first = payment.getCompound(0).getUUID("CreateTiersReceipt");
+        journal.observeBoundaries((stage, id) -> {
+            if ("refund-spawn".equals(stage) && level.getBlockEntity(pos) != null)
+                check(level.destroyBlock(pos, true), "Failed to remove cannon during spawn");
+        });
+        try {
+            check(belt.update(level), "Detached flight did not relinquish ownership");
+        } finally {
+            journal.observeBoundaries(null);
+        }
+        var queue = TierSchematicEscrowData.get(level);
+        check(journal.delivered(first) && !queue.ownsReceipt(first) && queue.pendingAt(pos) == 1,
+                "Transferred flight still owns the retired receipt");
+        TierSchematicEscrowData.tick(level);
+        check(queue.pendingAt(pos) == 0 && !queue.ownsReceipt(first), "Transferred flight failed to drain");
+        System.out.println("CT_ATTACHED_REFUND_PASS:preflight-detach-retirement");
     }
 
     private static void reenter(ServerLevel level, BlockPos origin, String boundary, boolean sibling) {
@@ -125,6 +192,35 @@ public final class EscrowRecoveryGameTest {
         }
     }
 
+    private static void singleReceiptHandoff(ServerLevel level, BlockPos origin) {
+        var journal = TierSchematicJournal.get(level);
+        var queue = new TierSchematicEscrow();
+        queue.initialize(level);
+        UUID id = UUID.randomUUID();
+        var data = flight(level, id, 1);
+        var items = data.getList("CreateTiersPayment", Tag.TAG_COMPOUND);
+        TierSchematicEscrow.assignReceiptIds(items, id);
+        var receipt = items.getCompound(0).getUUID("CreateTiersReceipt");
+        journal.admit(level, id, origin, origin, "refund", "single").durable().join();
+        journal.observeBoundaries((stage, parent) -> {
+            if ("refund-spawn".equals(stage)) {
+                data.putBoolean("CreateTiersDetached", true);
+                queue.holdFlight(level, origin, data);
+            }
+        });
+        try {
+            // Exercise fallback cleanup even when the original caller does
+            // not notify the queue before shortening the shared list.
+            TierSchematicEscrow.deliver(level, origin, items, id, id, () -> {},
+                    () -> !data.getBoolean("CreateTiersDetached"), ignored -> {});
+        } finally {
+            journal.observeBoundaries(null);
+        }
+        queue.tick(level, () -> {});
+        check(journal.delivered(receipt) && items.isEmpty() && !queue.ownsReceipt(receipt)
+                && queue.inspect(0, 1).isEmpty(), "Completed flight retained a stale receipt owner");
+    }
+
     private static void retiredCollision(ServerLevel level, BlockPos origin) {
         var journal = TierSchematicJournal.get(level);
         var queue = new TierSchematicEscrow();
@@ -193,6 +289,9 @@ public final class EscrowRecoveryGameTest {
         restored.initialize(level);
         for (var candidate : java.util.List.of(queue, restored)) {
             candidate.tick(level, () -> {});
+            for (var entry : candidate.entriesForInspection(0, 2))
+                check(candidate.details(entry.entry(), entry.evidence()).contains("receipt=" + receipt),
+                        "Live or reloaded conflict lacks its shared receipt ID");
             check(candidate.conflictsAt(origin) == 2 && candidate.pendingAt(origin) == 0
                     && !journal.delivered(receipt) && level.getEntity(receipt) == null,
                     "Competing live receipt paid before quarantine");

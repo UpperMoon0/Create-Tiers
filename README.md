@@ -457,6 +457,10 @@ inspection. If ownership changes during a refund, check the dispute snapshot
 against the remaining receipts and delivered items before reconciling.
 
 Live escrow claims that share a receipt ID are quarantined before payment.
+The escrow list and inspection commands show the shared receipt ID, origin,
+dimension and a short item summary before the full evidence preview. Check
+both claims before acknowledging either one. Attached belt refunds validate
+all receipts before issuing the first item, even across multiple batches.
 A completed entry can be suppressed automatically only when its dimension,
 parent transaction, entry ID and original evidence match. The server retains
 the most recent 4,096 completion fingerprints for the session. A completed ID

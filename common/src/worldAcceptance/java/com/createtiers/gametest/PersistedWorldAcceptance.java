@@ -408,6 +408,7 @@ public final class PersistedWorldAcceptance {
     private void verifyEscrowCommands() {
         UUID parent = UUID.randomUUID(), first = parent, sibling = UUID.randomUUID();
         UUID pendingParent = UUID.randomUUID(), pending = UUID.randomUUID();
+        UUID shared = UUID.randomUUID();
         ListTag conflicts = new ListTag(), waiting = new ListTag();
         for (UUID entryId : java.util.List.of(first, sibling, pending)) {
             CompoundTag entry = new CompoundTag();
@@ -420,6 +421,10 @@ public final class PersistedWorldAcceptance {
             item.putInt("Count", 1);
             item.putInt("count", 1);
             items.add(item);
+            if (!entryId.equals(pending)) {
+                item.putUUID("CreateTiersReceipt", shared);
+                entry.putString("LargePayload", "x".repeat(5000));
+            }
             if (entryId.equals(first)) {
                 var flight = new CompoundTag();
                 flight.putUUID("CreateTiersTransaction", parent);
@@ -448,6 +453,10 @@ public final class PersistedWorldAcceptance {
         try {
             require(dispatcher.execute("createtiers recovery escrow 0", source) == 3,
                     "Escrow command did not list all three entries");
+            String reason = "Conflicting receipt ownership receipt=" + shared;
+            require(messages.stream().filter(line -> line.contains(reason) && line.contains("origin=")
+                    && line.contains("dimension=") && line.contains("firstItem=minecraft:iron_ingot")).count() == 2,
+                    "Escrow list lost collision details");
             String shown = messages.stream().filter(line -> line.startsWith("entry=" + first + " ")).findFirst().orElseThrow();
             require(shown.equals("entry=" + first + " parent=" + parent + " state=QUARANTINED"),
                     "List did not expose the canonical entry UUID and state");
@@ -459,6 +468,7 @@ public final class PersistedWorldAcceptance {
                     "Pending escrow was eligible for conflict inspection");
             require(dispatcher.execute("createtiers recovery inspect_escrow " + entry, source.withPermission(2)) == 1,
                     "The displayed entry UUID was not usable by a level-2 operator");
+            require(messages.stream().anyMatch(line -> line.contains(reason)), "Missing collision on inspection");
             String fingerprint = messages.stream().filter(line -> line.startsWith("Dry-run fingerprint: "))
                     .findFirst().orElseThrow().substring("Dry-run fingerprint: ".length()).split("\\.")[0];
             require(fingerprint.matches("[0-9a-f]{64}"), "Inspect did not return a usable fingerprint");
@@ -481,6 +491,10 @@ public final class PersistedWorldAcceptance {
             require(TierSchematicJournal.get(level).acknowledgedEntry(level, first, fingerprint)
                     && !TierSchematicJournal.get(level).isDiscarded(parent),
                     "Entry acknowledgement incorrectly discarded its parent");
+            messages.clear();
+            require(dispatcher.execute("createtiers recovery inspect_escrow " + sibling, source.withPermission(2)) == 1
+                    && messages.stream().anyMatch(line -> line.contains(reason)),
+                    "Reload lost remaining sibling collision details");
             System.out.println("CT_WORLD_ESCROW_COMMAND_PASS:canonical-id-permissions-fingerprint-sibling");
         } catch (com.mojang.brigadier.exceptions.CommandSyntaxException failure) {
             throw new IllegalStateException("Native recovery command fixture failed", failure);

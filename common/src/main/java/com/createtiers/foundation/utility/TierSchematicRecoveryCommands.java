@@ -60,10 +60,13 @@ public final class TierSchematicRecoveryCommands {
     }
 
     private static int escrow(CommandSourceStack source, int page) {
-        var records = TierSchematicEscrowData.get(source.getLevel()).entriesForInspection(page, 20);
+        var queue = TierSchematicEscrowData.get(source.getLevel());
+        var records = queue.entriesForInspection(page, 20);
         output(source, "Retained escrow entries in current dimension, page " + page + ": " + records.size());
         for (var record : records) {
             output(source, record.summary());
+            output(source, "dimension=" + source.getLevel().dimension().location() + " "
+                    + queue.details(record.entry(), record.evidence()));
             output(source, bounded(record.evidence().toString()));
         }
         return records.size();
@@ -99,6 +102,7 @@ public final class TierSchematicRecoveryCommands {
                 return 0;
             }
             output(source, "Quarantined escrow " + id + " in " + source.getLevel().dimension().location());
+            output(source, TierSchematicEscrowData.get(source.getLevel()).details(id, entry));
             output(source, bounded(entry.toString()));
             output(source, "Dry-run fingerprint: " + TierSchematicIdentity.fingerprint(entry)
                     + ". Acknowledge only after verifying ownership; this never spawns items.");

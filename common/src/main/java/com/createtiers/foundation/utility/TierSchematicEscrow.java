@@ -37,6 +37,10 @@ final class TierSchematicEscrow {
     // Never key a hash set by mutable NBT contents. Each owner is the
     // actual queued object, including active and quarantined records.
     private final Map<UUID, Set<CompoundTag>> receiptOwners = new HashMap<>();
+    // Detachment shares a mutable flight tag with the attached caller. A
+    // successful spawn may remove its receipt after this queue indexed it.
+    private final Map<UUID, Set<UUID>> indexedReceipts = new HashMap<>();
+    private final Map<UUID, UUID> collisions = new java.util.TreeMap<>();
     private final Map<UUID, String> originals = new HashMap<>();
     private long lastPruned = -1;
 
@@ -59,24 +63,46 @@ final class TierSchematicEscrow {
                     ignored -> java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>()));
             if (!owners.isEmpty()) {
                 disputed = true;
-                for (var prior : owners) dispute(prior);
+                collisions.putIfAbsent(entryId(entry), id);
+                for (var prior : owners) {
+                    collisions.putIfAbsent(entryId(prior), id);
+                    dispute(prior);
+                }
             }
             owners.add(entry);
+            indexedReceipts.computeIfAbsent(entryId(entry), ignored -> new HashSet<>()).add(id);
         }
         return disputed;
     }
 
     private void releaseReceipt(CompoundTag entry, UUID receipt) {
+        var indexed = indexedReceipts.get(entryId(entry));
+        if (indexed != null) indexed.remove(receipt);
         var owners = receiptOwners.get(receipt);
         if (owners != null && owners.remove(entry) && owners.isEmpty()) receiptOwners.remove(receipt);
     }
 
     private void release(CompoundTag entry) {
-        for (Tag raw : receipts(entry))
-            releaseReceipt(entry, ((CompoundTag) raw).getUUID(RECEIPT));
+        var indexed = indexedReceipts.remove(entryId(entry));
+        if (indexed != null)
+            for (UUID receipt : indexed) releaseReceipt(entry, receipt);
+        collisions.remove(entryId(entry));
         originals.remove(entryId(entry));
         entryIds.remove(entryId(entry));
     }
+
+    void retireTransferred(CompoundTag payload, UUID receipt) {
+        var owners = receiptOwners.get(receipt);
+        if (owners == null) return;
+        for (var entry : owners) {
+            if (entry.get("Flight") == payload) {
+                releaseReceipt(entry, receipt);
+                return;
+            }
+        }
+    }
+
+    boolean ownsReceipt(UUID id) { return receiptOwners.containsKey(id); }
 
     private static UUID entryId(CompoundTag entry) { return entry.getUUID(ENTRY); }
 
@@ -143,6 +169,7 @@ final class TierSchematicEscrow {
     boolean initialize(String dimension, java.util.function.BiConsumer<UUID, UUID> retain) {
         if (initialized) return false;
         initialized = true;
+        int previousReasons = collisions.size();
         List<CompoundTag> pending = List.copyOf(entries);
         List<CompoundTag> blocked = List.copyOf(conflicts);
         var originallyBlocked = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<CompoundTag, Boolean>());
@@ -224,7 +251,7 @@ final class TierSchematicEscrow {
                 enqueue(entry, blockedEntry, retain);
             }
         }
-        return changed;
+        return changed || previousReasons != collisions.size();
     }
 
     void holdLegacyItems(ServerLevel level, BlockPos origin, ListTag raw) {
@@ -322,8 +349,9 @@ final class TierSchematicEscrow {
                     continue;
                 // Capture once, before the first rollback or receipt removal.
                 if (!originals.containsKey(entryId(entry))) {
-                    if (hasDisputedDelivery(journal, entry)) {
-                        entry.putString(CONFLICT_REASON, "Receipt was already paid under different ownership or evidence");
+                    String problem = deliveryProblem(journal, id, entryId(entry), receipts(entry));
+                    if (problem != null) {
+                        entry.putString(CONFLICT_REASON, problem);
                         continue;
                     }
                     originals.put(entryId(entry), TierSchematicIdentity.fingerprint(entry));
@@ -374,16 +402,20 @@ final class TierSchematicEscrow {
         }
     }
 
-    private static boolean hasDisputedDelivery(TierSchematicJournal journal, CompoundTag entry) {
-        for (Tag raw : receipts(entry)) {
+    // Validate the entire payment, including receipts beyond the spawn
+    // budget. A conflict late in the list must prevent the first mutation.
+    private static String deliveryProblem(TierSchematicJournal journal, UUID parent, UUID owner, ListTag payment) {
+        Set<UUID> seen = new HashSet<>();
+        for (Tag raw : payment) {
             var receipt = (CompoundTag) raw;
             UUID id = receipt.getUUID(RECEIPT);
+            if (!seen.add(id)) return "Duplicate refund receipt " + id;
             if (!journal.delivered(id)) continue;
             var stack = receipt.copy();
             stack.remove(RECEIPT);
-            if (!journal.matchesDelivery(transaction(entry), entryId(entry), id, stack)) return true;
+            if (!journal.matchesDelivery(parent, owner, id, stack)) return "Disputed refund receipt " + id;
         }
-        return false;
+        return null;
     }
 
     static boolean deliver(ServerLevel level, BlockPos origin, ListTag receipts, UUID parent, UUID owner, Runnable dirty,
@@ -396,6 +428,11 @@ final class TierSchematicEscrow {
         if (receipts.isEmpty()) return true;
         if (!level.isLoaded(origin)) return false;
         if (assignReceiptIds(receipts, parent)) dirty.run();
+        String problem = deliveryProblem(journal, parent, owner, receipts);
+        if (problem != null) {
+            journal.conflict(level, parent, origin, origin, problem);
+            return false;
+        }
         int attempts = Math.min(receipts.size(), STACKS_PER_RECORD);
         for (int i = 0; i < attempts; i++) {
             if (!owned.getAsBoolean() || journal.isAmbiguous(parent) || journal.isDiscarded(parent)
@@ -448,6 +485,16 @@ final class TierSchematicEscrow {
         output.put("Pending", list);
         for (CompoundTag entry : conflicts) blocked.add(entry.copy());
         output.put("Conflicts", blocked);
+        // Keep diagnostics outside the fingerprinted evidence, including
+        // when rebuilding a legacy collision on first load.
+        ListTag reasons = new ListTag();
+        collisions.forEach((entry, receipt) -> {
+            var detail = new CompoundTag();
+            detail.putUUID(ENTRY, entry);
+            detail.putUUID(RECEIPT, receipt);
+            reasons.add(detail);
+        });
+        if (!reasons.isEmpty()) output.put("ReceiptCollisions", reasons);
         return output;
     }
 
@@ -463,7 +510,27 @@ final class TierSchematicEscrow {
             CompoundTag entry = blocked.getCompound(i).copy();
             recovery.conflicts.add(entry);
         }
+        for (Tag raw : tag.getList("ReceiptCollisions", Tag.TAG_COMPOUND)) {
+            CompoundTag reason = (CompoundTag) raw;
+            if (reason.hasUUID(ENTRY) && reason.hasUUID(RECEIPT))
+                recovery.collisions.put(reason.getUUID(ENTRY), reason.getUUID(RECEIPT));
+        }
         return recovery;
+    }
+
+    String details(UUID id, CompoundTag evidence) {
+        var items = receipts(evidence);
+        UUID collision = collisions.get(id);
+        String reason = collision != null ? "Conflicting receipt ownership receipt=" + collision
+                : evidence.getString(CONFLICT_REASON);
+        if (reason.isEmpty()) reason = evidence.getCompound("Flight").getCompound(TierSchematicBelts.CONFLICT)
+                .getString("Reason");
+        String item = items.isEmpty() ? "none" : items.getCompound(0).getString("id");
+        if (item.length() > 160 || !item.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")) item = items.isEmpty() ? "none" : "unknown";
+        return "origin=" + BlockPos.of(evidence.getLong("Origin")).toShortString()
+                + " receipts=" + items.size() + " firstItem=" + item
+                + (reason.isEmpty() ? "" : " reason=" + reason.substring(0, Math.min(256, reason.length()))
+                        .replace('\n', ' ').replace('\r', ' '));
     }
 
     record EntryView(UUID entry, UUID parent, boolean quarantined, CompoundTag evidence) {

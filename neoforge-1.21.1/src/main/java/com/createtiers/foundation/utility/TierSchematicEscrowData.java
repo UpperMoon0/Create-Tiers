@@ -64,6 +64,14 @@ public final class TierSchematicEscrowData extends SavedData {
         setDirty();
     }
 
+    String details(java.util.UUID id, CompoundTag evidence) { return recovery.details(id, evidence); }
+
+    void retireTransferred(CompoundTag payload, java.util.UUID receipt) {
+        recovery.retireTransferred(payload, receipt);
+    }
+
+    boolean ownsReceipt(java.util.UUID id) { return recovery.ownsReceipt(id); }
+
     public CompoundTag inspectConflict(java.util.UUID id) { return recovery.inspectConflict(id); }
 
     public boolean acknowledgeConflict(ServerLevel level, java.util.UUID id, String fingerprint, String operator) {

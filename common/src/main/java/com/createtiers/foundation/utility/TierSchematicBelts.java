@@ -563,7 +563,10 @@ public final class TierSchematicBelts {
         var id = TierSchematicEscrow.transaction(flight.data);
         boolean complete = TierSchematicEscrow.deliver(world, origin,
                 flight.data.getList(PAID, Tag.TAG_COMPOUND), id, id,
-                () -> markDirty(world, flight), () -> !flight.data.getBoolean(DETACHED), ignored -> {});
+                () -> markDirty(world, flight), () -> !flight.data.getBoolean(DETACHED), receipt -> {
+                    if (flight.data.getBoolean(DETACHED))
+                        TierSchematicEscrowData.get(world).retireTransferred(flight.data, receipt);
+                });
         if (complete) updateStatus(world, flight, "schematicErrored", true);
         return complete || flight.data.getBoolean(DETACHED);
     }

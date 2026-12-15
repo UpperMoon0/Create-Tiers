@@ -25,6 +25,7 @@ import com.simibubi.create.content.kinetics.belt.BeltPart;
 import com.simibubi.create.content.kinetics.belt.item.BeltConnectorItem;
 import com.simibubi.create.content.kinetics.simpleRelays.ShaftBlock;
 import com.simibubi.create.content.schematics.cannon.LaunchedItem;
+import com.createtiers.foundation.utility.EscrowRecoveryGameTest;
 import com.simibubi.create.content.schematics.cannon.SchematicannonBlockEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -377,7 +378,7 @@ final class SchematicCannonGameTestSupport {
                                     assertRefunds();
                                     helper.runAfterDelay(3, () -> {
                                         assertRefunds();
-                                        startRemovedCannonBelt(source, false);
+                                        startRemovedCannonBelt(source, false, false);
                                     });
                                 });
                     });
@@ -406,7 +407,7 @@ final class SchematicCannonGameTestSupport {
     }
 
     /** Test both a pending unloaded flight and a flight whose refund is already refused. */
-    private void startRemovedCannonBelt(BlockPos source, boolean recovering) {
+    private void startRemovedCannonBelt(BlockPos source, boolean recovering, boolean handoff) {
         var level = helper.getLevel();
         BlockPos cannonPos = cannon.getBlockPos();
         clearRecoveryDrops(cannonPos);
@@ -428,6 +429,19 @@ final class SchematicCannonGameTestSupport {
                         LaunchedItem flight = SchematicCannonPlatform.roundTrip(cannon.flyingBlocks.get(0), level);
                         cannon.flyingBlocks.set(0, flight);
                         flight.ticksRemaining = 0;
+                        if (handoff) {
+                            var belt = (LaunchedItem.ForBelt) flight;
+                            EscrowRecoveryGameTest.attached(level, cannonPos.above(8), belt);
+                            level.setBlock(target.east(2), Blocks.BEDROCK.defaultBlockState(), 3);
+                            EscrowRecoveryGameTest.removeDuringSpawn(level, cannonPos, belt);
+                            recreateCannon(cannonPos);
+                            assertRefunds();
+                            SchematicCannonPlatform.reloadRecovery(level);
+                            TierSchematicEscrowData.tick(level);
+                            assertRefunds();
+                            startPartialRollback(source, PartialRollback.OWNED);
+                            return;
+                        }
                         try (var gate = SchematicCannonPlatform.denyRecoverySpawns(level, cannonPos,
                                 s -> isBeltReceipt(s) || ItemStack.matches(tool(4), s))) {
                             if (recovering) {
@@ -478,8 +492,7 @@ final class SchematicCannonGameTestSupport {
                                                 : level.isEmptyBlock(target.east(i)),
                                         "Detached flight placed or modified a destination");
                         }
-                        if (recovering) startPartialRollback(source, PartialRollback.OWNED);
-                        else startRemovedCannonBelt(source, true);
+                        startRemovedCannonBelt(source, true, recovering);
                     });
         });
     }
