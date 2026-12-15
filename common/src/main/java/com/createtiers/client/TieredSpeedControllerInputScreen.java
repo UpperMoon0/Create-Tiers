@@ -127,6 +127,9 @@ public final class TieredSpeedControllerInputScreen extends Screen {
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         graphics.fill(0, 0, width, height, 0xA0101010);
 
+        // On 1.21 the parent blurs the background before drawing widgets.
+        // Draw all foreground labels after that pass.
+        super.render(graphics, mouseX, mouseY, partialTick);
         int centerY = height / 2;
         graphics.drawCenteredString(font, title, width / 2, centerY - 38, 0xFBDC7D);
         graphics.drawCenteredString(
@@ -135,8 +138,6 @@ public final class TieredSpeedControllerInputScreen extends Screen {
                 width / 2,
                 centerY - 23,
                 0xDDDDDD);
-
-        super.render(graphics, mouseX, mouseY, partialTick);
 
         Component footer = validationMessage.getString().isEmpty()
                 ? Component.translatable("createtiers.speed_controller.input.controls")
