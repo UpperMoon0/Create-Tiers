@@ -31,3 +31,13 @@ CreateTiers.registerTiers([
 CreateTiers.registerTierUpgrade('create:shaft', 'gametest_attached_only', false)
 
 CreateTiers.registerTierUpgrade('ct_adapter_fixture:relay', 'gametest_native', false)
+
+CreateTiers.registerTransformer({
+    name: 'test_reducer', inputTier: 'gametest_native', outputTier: 'gametest_shaft_only',
+    ratio: 0.5, efficiency: 0.8, maxTransferSU: 512, allowReverse: true
+})
+
+CreateTiers.registerTransformer({
+    name: 'test_trip', inputTier: 'gametest_native', outputTier: 'gametest_shaft_only',
+    ratio: 1, maxTransferSU: 64, overloadBehavior: 'trip', autoRestart: false, defaultRecipe: false
+})

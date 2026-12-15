@@ -105,6 +105,7 @@ final class PartModels {
         var generator = new PartModels.Builder(tier, resources, output);
         visuals.parts().forEach((name, style) -> generator.add(null, name, SHARED.get(name), style));
         visuals.components().forEach((owner, parts) -> {
+            if (owner.equals(TransmissionModels.OWNER)) return;
             var local = registered.getOrDefault(owner, Map.of());
             parts.forEach((name, style) -> generator.add(owner, name, local.getOrDefault(name, SHARED.get(name)),
                     visuals.part(owner, name)));

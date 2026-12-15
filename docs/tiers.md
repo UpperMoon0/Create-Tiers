@@ -2,6 +2,9 @@
 
 [All guides](README.md) · [Project home](../README.md)
 
+For optional two-block [mechanical transmissions](transmissions.md), call
+`CreateTiers.registerTransformer({...})` after both tiers exist.
+
 ## Registering tiers
 
 Tiers must exist before Minecraft freezes the block/item registries. Register them in KubeJS `startup_scripts` or from another mod during initialization. Runtime datapacks cannot create new tier block registry entries.

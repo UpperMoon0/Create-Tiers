@@ -62,6 +62,7 @@ public class TieredModelGenerator {
             models.putAll(tierModels);
         }
 
+        TransmissionModels.generate(models, blockstates, resourceManager);
         PartFinder.recordRoles(catalog, resourceManager);
         models.forEach(DynamicResourcePack::addModel);
         blockstates.forEach(DynamicResourcePack::addBlockState);

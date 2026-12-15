@@ -4,6 +4,9 @@ import com.createtiers.PlatformHelper;
 import com.createtiers.CreateTiers;
 import com.createtiers.api.Tier;
 import com.createtiers.api.TierRegistry;
+import com.createtiers.api.Transmission;
+import com.createtiers.content.transmission.TransmissionBlock;
+import com.createtiers.content.transmission.TransmissionEntity;
 import com.createtiers.api.TierComponentFamily;
 import com.createtiers.api.TierUpgradeRegistry;
 import com.createtiers.content.kinetics.TieredCogwheelBlock;
@@ -47,6 +50,9 @@ public class ModBlocks implements PlatformHelper {
 
     public static final DeferredRegister<BlockEntityType<?>> BLOCK_ENTITIES = DeferredRegister.create(Registries.BLOCK_ENTITY_TYPE, CreateTiers.MOD_ID);
 
+    public static final List<Block> TRANSMISSIONS = new ArrayList<>();
+    public static final List<Item> TRANSMISSION_ITEMS = new ArrayList<>();
+    public static DeferredHolder<BlockEntityType<?>, BlockEntityType<TransmissionEntity>> TRANSMISSION;
     public static final List<Block> SHAFTS = new ArrayList<>();
     public static final List<Item> SHAFT_ITEMS = new ArrayList<>();
 
@@ -94,6 +100,8 @@ public class ModBlocks implements PlatformHelper {
     public static void register(IEventBus eventBus) {
         PlatformHelper.Holder.INSTANCE = new ModBlocks();
 
+        TRANSMISSION = BLOCK_ENTITIES.register("transmission", () ->
+                BlockEntityType.Builder.of(TransmissionEntity::new, TRANSMISSIONS.toArray(new Block[0])).build(null));
         TIERED_SHAFT = BLOCK_ENTITIES.register("tiered_shaft", () -> {
             List<Block> allShaftBlocks = new ArrayList<>(SHAFTS);
             allShaftBlocks.addAll(ENCASED_SHAFTS);
@@ -130,6 +138,14 @@ public class ModBlocks implements PlatformHelper {
     }
 
     private static void registerBlocks(RegisterEvent event) {
+        var inputs = new java.util.HashSet<String>();
+        for (var profile : Transmission.all()) {
+            if (inputs.add(profile.clutchId()))
+                registerBlock(event, profile.clutchId(), new TransmissionBlock(baseProperties(MapColor.METAL),
+                        profile.input(), null), TRANSMISSIONS);
+            registerBlock(event, profile.cartridgeId(), new TransmissionBlock(baseProperties(MapColor.METAL),
+                    profile.output(), profile), TRANSMISSIONS);
+        }
         List<Runnable> encasingRegistrations = new ArrayList<>();
         SHAFT_ENCASINGS = CreateEncasingVariants.shaftVariants();
         COG_ENCASINGS = CreateEncasingVariants.cogwheelVariants();
@@ -205,6 +221,9 @@ public class ModBlocks implements PlatformHelper {
     }
 
     private static void registerItems(RegisterEvent event) {
+        for (Block block : TRANSMISSIONS)
+            registerBlockItem(event, net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(block).getPath(),
+                    block, TRANSMISSION_ITEMS, false);
         int shaftIndex = 0, cogIndex = 0, gearboxIndex = 0, controlIndex = 0;
         for (Tier tier : TierRegistry.getAllTiers()) {
             String suffix = "_" + tier.getName();

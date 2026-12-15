@@ -11,6 +11,11 @@ import net.minecraftforge.gametest.PrefixGameTestTemplate;
 @GameTestHolder(CreateTiers.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class RpmNetworkGameTests {
+    @GameTest(template = GameTestSupport.TEMPLATE, timeoutTicks = 100)
+    public static void mechanicalTransmission(GameTestHelper helper) {
+        TransmissionChecks.run(helper);
+    }
+
     private RpmNetworkGameTests() {
     }
 

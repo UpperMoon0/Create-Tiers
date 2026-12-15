@@ -88,6 +88,7 @@ class PackAuthorDocumentationContracts(unittest.TestCase):
         actual = re.findall(r"public static [^{;]+?\s+(\w+)\s*\(", BINDING, flags=re.DOTALL)
         expected_counts = {
             "registerTiers": 1,
+            "registerTransformer": 1,
             "registerTier": 6,
             "getTierByLevel": 1,
             "registerTierStyled": 2,

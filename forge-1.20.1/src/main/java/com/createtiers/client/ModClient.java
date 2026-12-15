@@ -67,6 +67,7 @@ public class ModClient {
 
     @SubscribeEvent
     public static void registerRenderers(EntityRenderersEvent.RegisterRenderers event) {
+        event.registerBlockEntityRenderer(com.createtiers.registry.ModBlocks.TRANSMISSION.get(), TransmissionRenderer::new);
         event.registerBlockEntityRenderer(ModBlocks.TIERED_SHAFT.get(), TieredKineticBlockEntityRenderer::new);
         event.registerBlockEntityRenderer(ModBlocks.TIERED_POWERED_SHAFT.get(), TieredKineticBlockEntityRenderer::new);
         event.registerBlockEntityRenderer(ModBlocks.TIERED_COGWHEEL.get(), TieredKineticBlockEntityRenderer::new);
@@ -134,6 +135,7 @@ public class ModClient {
 
     @SubscribeEvent
     public static void registerRelayLayers(net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent event) {
+        event.enqueueWork(TransmissionPonder::register);
         // Create's clutch and gearshift faceplates use transparent pixels over recessed shafts.
         // Sharing their blockstates does not carry over the per-block render layer.
         event.enqueueWork(() -> {

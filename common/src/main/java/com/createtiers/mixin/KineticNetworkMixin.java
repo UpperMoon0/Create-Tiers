@@ -1,5 +1,6 @@
 package com.createtiers.mixin;
 
+import com.createtiers.content.transmission.TransmissionDrive;
 import com.createtiers.api.TierNetworkMemberAccess;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
@@ -44,6 +45,7 @@ public abstract class KineticNetworkMixin implements TierNetworkPersistenceAcces
     // Retain only their positions and demand until the first tier is added.
     @Unique private final Map<BlockPos, Float> createtiers$preTier = new HashMap<>();
     @Unique private TierNetworkSnapshot createtiers$snapshot;
+    @Unique private TierNetworkSnapshot createtiers$offline;
     @Unique private UUID createtiers$generation = UUID.randomUUID();
     @Unique private boolean createtiers$snapshotDirty = true;
 
@@ -104,11 +106,23 @@ public abstract class KineticNetworkMixin implements TierNetworkPersistenceAcces
         createtiers$snapshotDirty = false;
         createtiers$snapshot = limits.isEmpty() ? null : new TierNetworkSnapshot(createtiers$generation,
                 raw, getSize(), limits);
+        // Borrowed power is valid only while the input is loaded and paying for it.
+        // Save one conservative snapshot shared by all members, even if a consumer saves first.
+        createtiers$offline = createtiers$snapshot;
+        if (createtiers$snapshot != null) {
+            for (var source : sources.keySet()) {
+                if (source instanceof TransmissionDrive && !source.isRemoved()) {
+                    // A transmission owns an isolated output. Never seed a mixed source either.
+                    createtiers$offline = new TierNetworkSnapshot(createtiers$generation, 0, getSize(), limits);
+                    break;
+                }
+            }
+        }
         if ((previous != null || createtiers$snapshot != null)
                 && id != null && !members.isEmpty()
                 && members.keySet().iterator().next().getLevel() instanceof ServerLevel level) {
             TierNetworkData data = TierNetworkData.get(level);
-            if (createtiers$snapshot != null) data.record(id, createtiers$snapshot, liveStress + unloadedStress);
+            if (createtiers$snapshot != null) data.record(id, createtiers$offline, liveStress + unloadedStress);
             else if (previous != null) data.invalidate(id);
         }
         // No comparator notification or chunk request from this metadata-only
@@ -236,7 +250,7 @@ public abstract class KineticNetworkMixin implements TierNetworkPersistenceAcces
 
     @Unique
     private TierNetworkSnapshot.Member createtiers$contribution(KineticBlockEntity be) {
-        float capacity = sources.containsKey(be) ? getActualCapacityOf(be) : 0;
+        float capacity = !(be instanceof TransmissionDrive) && sources.containsKey(be) ? getActualCapacityOf(be) : 0;
         return new TierNetworkSnapshot.Member(TierNetworkSnapshot.nonNegative(capacity),
                 TierNetworkSnapshot.limitOf(be));
     }
@@ -246,7 +260,7 @@ public abstract class KineticNetworkMixin implements TierNetworkPersistenceAcces
         if (id == null || !members.containsKey(be)) return null;
         createtiers$refreshForSave();
         if (createtiers$snapshot == null) return null;
-        return new TierNetworkSnapshot.Stored(id, createtiers$snapshot, createtiers$contribution(be));
+        return new TierNetworkSnapshot.Stored(id, createtiers$offline, createtiers$contribution(be));
     }
 
     @Override

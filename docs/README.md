@@ -4,6 +4,7 @@
 
 ## Players and server operators
 
+- [Mechanical transmissions](transmissions.md) — Connect two tiers and choose a cartridge.
 - [Playing with tiers](gameplay.md) — Understand network limits, rotation, contraptions and tooltips.
 - [World migration](migration.md) — Change tier registrations safely in existing worlds.
 - [Schematicannon recovery](recovery.md) — Inspect payments, verify ownership and reconcile interrupted transactions.

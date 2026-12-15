@@ -9,6 +9,9 @@ CreateTiers.registerTiers([{
       cogwheel: { texture: 'minecraft:block/gold_block', tint: false }
     },
     components: {
+      'createtiers:mechanical_transmission': {
+        input_gear: {materials:{sleeve_band:{texture:'minecraft:block/emerald_block'}}}
+      },
       'create:crushing_wheel': {
         'create:block/crushing_wheel/block': {materials:{plates:{color:0xff7733}}},
         inventory: {materials:{plates:{color:0xff7733}}}
@@ -35,3 +38,10 @@ CreateTiers.registerTierUpgrade('create:large_water_wheel', 'parts_test', false)
 
 CreateTiers.registerTierUpgrade('create:crushing_wheel','parts_test',false)
 CreateTiers.registerTierUpgrade('create:hose_pulley','parts_test',false)
+
+CreateTiers.registerTransformer({name:'test_reducer', inputTier:'parts_test', outputTier:'old_call',
+  ratio:0.5, maxTransferSU:256, efficiency:0.8})
+
+CreateTiers.registerTransformer({name:'test_latch', inputTier:'parts_test', outputTier:'old_call',
+  ratio:1, maxTransferSU:128, overloadBehavior:'trip', autoRestart:false,
+  redstoneControl:false, allowReverse:true, defaultRecipe:false})

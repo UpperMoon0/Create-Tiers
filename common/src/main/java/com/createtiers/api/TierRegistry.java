@@ -272,6 +272,7 @@ public class TierRegistry {
     public static synchronized void clear() {
         frozenIds = null;
         TIERS.clear();
+        Transmission.clear();
         frozen = false;
         LOGGER.warn("Tier registry cleared - this should only be used for testing!");
     }

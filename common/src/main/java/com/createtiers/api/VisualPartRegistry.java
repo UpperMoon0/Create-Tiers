@@ -16,6 +16,10 @@ public final class VisualPartRegistry {
             String suffix = name.endsWith("cogwheel") ? "_shaftless" : "";
             SHARED.put(name, ResourceLocation.tryParse("create:block/" + name + suffix));
         }
+        for (String name : new String[]{"input_housing", "output_housing", "input_gear", "output_gear",
+                "input_shaft", "output_shaft", "jaw", "flag", "ready", "direction"})
+            register(ResourceLocation.tryParse("createtiers:mechanical_transmission"), name,
+                    ResourceLocation.tryParse("createtiers:block/transmission/" + name));
         builtin("mechanical_mixer", "blade", "mechanical_mixer/head");
         builtin("mechanical_mixer", "pole", "mechanical_mixer/pole");
         builtin("water_wheel", "wheel", "water_wheel/wheel");

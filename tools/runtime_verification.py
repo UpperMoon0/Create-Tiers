@@ -19,6 +19,7 @@ REQUIRED_SCENARIOS = (
     "tiered-to-tiered-propagation",
     "high-tier-to-create-receiver",
     "overspeed-rejection",
+    "mechanical-transmission",
     "lowest-tier-max-su",
     "attached-tier-apply-clear",
     "attached-tier-nbt-persistence",

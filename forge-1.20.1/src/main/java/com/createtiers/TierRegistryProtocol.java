@@ -27,6 +27,10 @@ final class TierRegistryProtocol {
         }
         for (var upgrade : upgrades)
             rows.add("item|" + upgrade.itemId() + "|" + upgrade.tierId() + "|" + upgrade.defaultRecipe());
+        for (var p : com.createtiers.api.Transmission.all())
+            rows.add("transmission|" + p.name() + "|" + p.input().getName() + "|" + p.output().getName()
+                    + "|" + p.ratio() + "|" + p.maxTransferSU() + "|" + p.efficiency() + "|" + p.allowReverse()
+                    + "|" + p.trip() + "|" + p.autoRestart() + "|" + p.redstoneControl() + "|" + p.defaultRecipe());
         try {
             var digest = MessageDigest.getInstance("SHA-256");
             for (String row : rows) digest.update((row + "\n").getBytes(StandardCharsets.UTF_8));

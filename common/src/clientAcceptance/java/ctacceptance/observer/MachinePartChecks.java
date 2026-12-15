@@ -15,7 +15,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 public final class MachinePartChecks {
     private static final Set<String> READS = ConcurrentHashMap.newKeySet();
-    private static final Set<String> REQUIRED = Set.of("mechanical_mixer/blade", "mechanical_mixer/pole",
+    private static final Set<String> REQUIRED = Set.of("input_gear", "output_gear", "jaw", "direction", "mechanical_mixer/blade", "mechanical_mixer/pole",
             "shared/cogwheel", "water_wheel/wheel", "large_water_wheel/wheel",
             "hose_pulley/partial/create/block/hose_pulley/hose_coil",
             "crushing_wheel/partial/create/block/crushing_wheel/block");
@@ -24,6 +24,7 @@ public final class MachinePartChecks {
 
     public static void observe(ResourceLocation model) {
         String path = model.getPath();
+        if (path.startsWith("block/transmission_generated/")) READS.add(path.substring(path.lastIndexOf('/') + 1));
         if (!path.startsWith("block/parts/") || !path.contains("/parts_test/")) return;
         READS.add(path.substring(path.indexOf("/parts_test/") + "/parts_test/".length()).replace("component/create/", ""));
     }
@@ -35,6 +36,12 @@ public final class MachinePartChecks {
             if (tier == null) throw new AssertionError("KubeJS part fixture did not register");
             var attach = Class.forName("com.createtiers.api.IAttachedTierBlockEntity")
                     .getMethod("setAttachedTier", Class.forName("com.createtiers.api.Tier"));
+            int x = -4;
+            for (String id : new String[]{"transmission_input_parts_test", "transmission_cartridge_test_reducer"}) {
+                var state = BuiltInRegistries.BLOCK.get(ResourceLocation.tryParse("createtiers:" + id)).defaultBlockState();
+                level.setBlockAndUpdate(origin.above(3).east(x++), state.setValue(
+                        net.minecraft.world.level.block.state.properties.BlockStateProperties.HORIZONTAL_FACING, Direction.EAST));
+            }
             int offset = -3;
             for (String name : new String[]{"mechanical_mixer", "water_wheel", "large_water_wheel",
                     "crushing_wheel", "hose_pulley"}) {
@@ -58,6 +65,7 @@ public final class MachinePartChecks {
         mc.player.setYRot(0);
         mc.player.setXRot(-22);
         if (READS.containsAll(REQUIRED)) {
+            verifyTransmission(mc);
             verifyExport(mc);
             BodyChecks.verify(mc, mixer);
             verifyItem(mc);
@@ -89,6 +97,50 @@ public final class MachinePartChecks {
         } catch (java.io.IOException error) {
             throw new AssertionError("Client command did not export Part Finder", error);
         }
+    }
+
+    private static void verifyTransmission(Minecraft mc) {
+        var scenes = net.createmod.ponder.foundation.PonderIndex.getSceneAccess();
+        for (String id : new String[]{"transmission_input_parts_test", "transmission_cartridge_test_reducer"}) {
+            var key = ResourceLocation.tryParse("createtiers:" + id);
+            var textures = sprites(mc, new ItemStack(BuiltInRegistries.ITEM.get(key)));
+            if (textures.size() < 3 || textures.contains("minecraft:missingno"))
+                throw new AssertionError("Missing assembly sprites " + textures);
+            var entries = scenes.compile(key);
+            boolean clutch = id.startsWith("transmission_input");
+            if (clutch && !textures.contains("minecraft:block/emerald_block"))
+                throw new AssertionError("Missing sleeve band customization " + textures);
+            if (entries.size() != (clutch ? 2 : 1)) throw new AssertionError("Missing Ponder scene " + key);
+            for (var scene : entries) checkScene(scene, key);
+        }
+        System.out.println("CT_TRANSMISSION_PONDER_PASS");
+    }
+
+    private static void checkScene(net.createmod.ponder.foundation.PonderScene scene, ResourceLocation key) {
+        boolean latch = scene.getTitle().contains("test latch");
+        scene.begin();
+        Set<String> seen = new HashSet<>();
+        for (int tick = 0; tick < 1000 && !scene.isFinished(); tick++) {
+            scene.tick();
+            if (tick % 10 != 0) continue;
+            var cartridge = scene.getWorld().getBlockEntity(new BlockPos(1, 1, 2));
+            if (cartridge == null) continue;
+            try {
+                String status = cartridge.getClass().getMethod("status").invoke(cartridge).toString();
+                float speed = (float) cartridge.getClass().getMethod("getSpeed").invoke(cartridge);
+                seen.add(status + "/" + speed);
+            } catch (ReflectiveOperationException error) {
+                throw new IllegalStateException(error);
+            }
+        }
+        if (!seen.containsAll(Set.of(latch ? "RUNNING/64.0" : "RUNNING/32.0",
+                "DISCONNECTED/0.0", latch ? "TRIPPED/0.0" : "OVERLOADED/0.0")))
+            throw new AssertionError("Ponder states " + seen);
+        if (!scene.isFinished() || !scene.getTitle().contains("Mechanical Transmission")
+                || scene.getWorld().getBlockEntity(new BlockPos(1, 1, 2)) == null)
+            throw new AssertionError("Incomplete Ponder scene " + key + " " + scene.getTitle()
+                    + " time=" + scene.getCurrentTime() + "/" + scene.getTotalTime() + " finished=" + scene.isFinished()
+                    + " block=" + scene.getWorld().getBlockState(new BlockPos(1, 1, 2)));
     }
 
     private static void verifyItem(Minecraft mc) {
