@@ -48,6 +48,10 @@ public final class EscrowRecoveryGameTest {
         singleReceiptHandoff(level, origin);
         attachedFirst(level, origin);
         unreadableDetached(level, origin);
+        malformedSaved(level, origin, true);
+        malformedSaved(level, origin, false);
+        for (Resume action : Resume.values()) resumeSaved(level, origin, action);
+        System.out.println("CT_REFUND_RELOAD_PASS:malformed-retry-handoff-competitor");
         System.out.println("CT_ESCROW_OWNERSHIP_PASS:completion-and-live-collision");
         System.out.println("CT_ESCROW_REENTRY_PASS:spawn-retirement-queue-stale-ack");
     }
@@ -56,6 +60,9 @@ public final class EscrowRecoveryGameTest {
         var journal = TierSchematicJournal.get(level);
         var original = belt.data;
         try {
+            betweenBatches(level, origin, belt, false);
+            malformedAttached(level, origin, belt);
+            belt.data = original;
             for (int index : new int[]{0, 1, 16}) {
                 blockedAttached(level, origin, belt, original, index, PaymentFault.DETACHED);
                 blockedAttached(level, origin, belt, original, index, PaymentFault.UNKNOWN);
@@ -105,6 +112,139 @@ public final class EscrowRecoveryGameTest {
         }
     }
 
+    private static CompoundTag recovering(CompoundTag original, BlockPos origin, UUID parent, ListTag payment) {
+        var data = original.copy();
+        data.putUUID("CreateTiersTransaction", parent);
+        data.putBoolean("CreateTiersRecovering", true);
+        data.putIntArray("CreateTiersOrigin", new int[]{origin.getX(), origin.getY(), origin.getZ()});
+        data.put("CreateTiersPayment", payment);
+        return data;
+    }
+
+    public static void betweenBatches(ServerLevel level, BlockPos origin, LaunchedItem.ForBelt belt, boolean denied) {
+        var original = belt.data;
+        var escrow = TierSchematicEscrowData.get(level);
+        var journal = TierSchematicJournal.get(level);
+        UUID parent = UUID.randomUUID(), other = UUID.randomUUID();
+        var items = flight(level, parent, denied ? 1 : 17).getList("CreateTiersPayment", Tag.TAG_COMPOUND);
+        TierSchematicEscrow.assignReceiptIds(items, parent);
+        UUID shared = items.getCompound(items.size() - 1).getUUID("CreateTiersReceipt");
+        journal.admit(level, parent, origin, origin, "refund", "pending batch").durable().join();
+        try {
+            belt.data = recovering(original, origin, parent, items);
+            check(!TierSchematicBelts.finishFlight(level, belt) && items.size() == 1 && escrow.ownsReceipt(shared),
+                    "Unpaid receipt lost ownership between calls");
+            var before = items.copy();
+            var detached = flight(level, other, 1);
+            detached.getList("CreateTiersPayment", Tag.TAG_COMPOUND).getCompound(0).putUUID("CreateTiersReceipt", shared);
+            journal.admit(level, other, origin, origin, "resume-escrow", "competitor").durable().join();
+            escrow.holdFlight(level, origin, detached);
+            TierSchematicEscrowData.tick(level);
+            var conflict = escrow.inspectConflict(other);
+            check(conflict != null && journal.isAmbiguous(parent) && !journal.delivered(shared)
+                    && level.getEntity(shared) == null && !TierSchematicBelts.finishFlight(level, belt)
+                    && before.equals(items), "Competing claim took an unpaid receipt");
+            check(escrow.acknowledgeConflict(level, other, TierSchematicIdentity.fingerprint(conflict), "test")
+                    && escrow.ownsReceipt(shared), "Acknowledging competitor dropped the original claim");
+            check(journal.acknowledge(parent, TierSchematicJournal.confirmation(journal.inspect(parent)), "test"),
+                    "Cannot resolve attached parent");
+            TierSchematicEscrowData.tick(level);
+            check(!escrow.ownsReceipt(shared), "Resolved reservation leaked");
+            System.out.println("CT_REFUND_RESERVATION_PASS:" + (denied ? "refused" : "between-batches"));
+        } finally {
+            belt.data = original;
+        }
+    }
+
+    private static ListTag invalidPayment() {
+        var items = new ListTag();
+        items.add(net.minecraft.nbt.StringTag.valueOf("unreadable"));
+        return items;
+    }
+
+    private static void malformedAttached(ServerLevel level, BlockPos origin, LaunchedItem.ForBelt belt) {
+        var journal = TierSchematicJournal.get(level);
+        for (boolean invalid : new boolean[]{true, false}) {
+            UUID parent = UUID.randomUUID();
+            var payment = invalid ? invalidPayment() : new ListTag();
+            belt.data = recovering(belt.data, origin, parent, payment);
+            journal.admit(level, parent, origin, origin, "refund", "payment list").durable().join();
+            boolean done = TierSchematicBelts.finishFlight(level, belt);
+            check(done != invalid && journal.isAmbiguous(parent) == invalid
+                    && (!invalid || invalidPayment().equals(belt.data.get("CreateTiersPayment"))),
+                    "Wrong attached payment list classification");
+            if (invalid) check(journal.acknowledge(parent, TierSchematicJournal.confirmation(journal.inspect(parent)),
+                    "test"), "Cannot clear malformed fixture");
+            else journal.completeFlight(parent);
+        }
+    }
+
+    private static void malformedSaved(ServerLevel level, BlockPos origin, boolean belt) {
+        UUID parent = UUID.randomUUID();
+        var journal = TierSchematicJournal.get(level);
+        var entry = new CompoundTag();
+        entry.putLong("Origin", origin.asLong());
+        entry.putUUID("CreateTiersTransaction", parent);
+        entry.putUUID("CreateTiersEscrowEntry", parent);
+        if (belt) {
+            var data = flight(level, parent, 0);
+            data.put("CreateTiersPayment", invalidPayment());
+            entry.put("Flight", data);
+        } else entry.put("Items", invalidPayment());
+        var saved = new CompoundTag();
+        var pending = new ListTag();
+        pending.add(entry);
+        saved.put("Pending", pending);
+        var queue = TierSchematicEscrow.load(saved);
+        queue.initialize(level);
+        queue.tick(level, () -> {});
+        var conflict = queue.inspectConflict(parent);
+        check(conflict != null && journal.isAmbiguous(parent) && invalidPayment().equals(belt
+                ? conflict.getCompound("Flight").get("CreateTiersPayment") : conflict.get("Items")),
+                "Malformed saved list drained or lost its evidence");
+        check(journal.acknowledge(parent, TierSchematicJournal.confirmation(journal.inspect(parent)), "test"),
+                "Cannot clear malformed saved fixture");
+    }
+
+    private enum Resume { RETRY, DETACH, COMPETE }
+
+    private static void resumeSaved(ServerLevel level, BlockPos origin, Resume action) {
+        var journal = TierSchematicJournal.get(level);
+        UUID parent = UUID.randomUUID();
+        var queue = new TierSchematicEscrow();
+        queue.initialize(level);
+        var data = flight(level, parent, 17);
+        journal.admit(level, parent, origin, origin, "refund", "reload").durable().join();
+        check(!queue.refundAttached(level, origin, data, () -> {}, () -> {}), "Expected another batch");
+        data = data.copy();
+        UUID id = data.getList("CreateTiersPayment", Tag.TAG_COMPOUND).getCompound(0).getUUID("CreateTiersReceipt");
+        var restored = TierSchematicEscrow.load(queue.save(new CompoundTag()));
+        restored.initialize(level);
+        check(restored.ownsReceipt(id), "Lost reservation on reload");
+        if (action == Resume.COMPETE) {
+            UUID other = UUID.randomUUID();
+            var rival = flight(level, other, 1);
+            rival.getList("CreateTiersPayment", Tag.TAG_COMPOUND).getCompound(0).putUUID("CreateTiersReceipt", id);
+            restored.holdFlight(level, origin, rival);
+            restored.tick(level, () -> {});
+            check(restored.inspectConflict(other) != null && journal.isAmbiguous(parent)
+                    && !journal.delivered(id) && level.getEntity(id) == null, "Reload let a rival pay first");
+            check(journal.acknowledge(parent, TierSchematicJournal.confirmation(journal.inspect(parent)), "test"),
+                    "Cannot clear reloaded fixture");
+            return;
+        }
+        if (action == Resume.DETACH) {
+            data.putBoolean("CreateTiersDetached", true);
+            restored.holdFlight(level, origin, data);
+            restored.tick(level, () -> {});
+        } else {
+            check(restored.refundAttached(level, origin, data, () -> {}, () -> {}), "Retry was blocked");
+            journal.completeFlight(parent);
+        }
+        check(!restored.ownsReceipt(id) && journal.delivered(id) && !journal.isAmbiguous(parent),
+                "Reloaded claim failed to retire");
+    }
+
     private enum PaymentFault { DETACHED, UNKNOWN, MALFORMED, MISSING }
 
     private static void blockedAttached(ServerLevel level, BlockPos origin, LaunchedItem.ForBelt belt,
@@ -112,13 +252,8 @@ public final class EscrowRecoveryGameTest {
         var journal = TierSchematicJournal.get(level);
         var escrow = TierSchematicEscrowData.get(level);
         UUID parent = UUID.randomUUID(), other = UUID.randomUUID();
-        var data = original.copy();
-        belt.data = data;
-        data.putUUID("CreateTiersTransaction", parent);
-        data.putBoolean("CreateTiersRecovering", true);
-        data.putIntArray("CreateTiersOrigin", new int[]{origin.getX(), origin.getY(), origin.getZ()});
         var items = flight(level, parent, Math.max(2, index + 1)).getList("CreateTiersPayment", Tag.TAG_COMPOUND);
-        data.put("CreateTiersPayment", items);
+        belt.data = recovering(original, origin, parent, items);
         var item = items.getCompound(index);
         boolean queued = fault == PaymentFault.DETACHED;
         switch (fault) {

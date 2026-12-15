@@ -281,7 +281,11 @@ public final class TierSchematicBelts {
             data.remove(ROLLBACK);
             dirty.run();
         }
-        if (!data.contains(PAID, Tag.TAG_LIST)) return true;
+        if (TierSchematicEscrow.malformed(data.get(PAID))) {
+            TierSchematicJournal.get(world).conflict(world, TierSchematicEscrow.transaction(data), origin, origin,
+                    "Malformed detached refund payment");
+            return false;
+        }
         return TierSchematicEscrow.deliver(world, origin, data.getList(PAID, Tag.TAG_COMPOUND), TierSchematicEscrow.transaction(data), owner, dirty, owned, retire);
     }
 
@@ -559,7 +563,7 @@ public final class TierSchematicBelts {
     private static boolean refund(ServerLevel world, LaunchedItem.ForBelt flight) {
         BlockPos origin = origin(flight);
         // Missing escrow is not permission to synthesize items.
-        if (origin == null || !flight.data.contains(PAID, Tag.TAG_LIST)) return false;
+        if (origin == null) return false;
         boolean complete = TierSchematicEscrowData.get(world).refundAttached(world, origin, flight.data,
                 () -> markDirty(world, flight));
         if (complete) updateStatus(world, flight, "schematicErrored", true);

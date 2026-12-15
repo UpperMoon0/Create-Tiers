@@ -463,7 +463,15 @@ both claims before acknowledging either one. Attached belt refunds check every
 receipt against detached escrow in the same dimension. A collision blocks
 both claims. Before spawning the first item, recovery decodes every unpaid
 stack, including those beyond the current batch of 16. An unreadable stack
-leaves the payment intact for inspection.
+leaves the payment intact for inspection. A nonempty list of the wrong
+element type is quarantined. A genuinely empty payment can complete.
+
+The dimension saves unpaid receipt reservations across batches, denied
+spawns and reloads. Each reservation records the parent transaction, origin
+and receipt fingerprint. The cannon retains the items until delivery or
+handoff to detached escrow. A competing claim blocks delivery even before
+the cannon loads again. Resolving the competing escrow entry alone does
+not clear the attached parent's reservation.
 A completed entry can be suppressed automatically only when its dimension,
 parent transaction, entry ID and original evidence match. The server retains
 the most recent 4,096 completion fingerprints for the session. A completed ID

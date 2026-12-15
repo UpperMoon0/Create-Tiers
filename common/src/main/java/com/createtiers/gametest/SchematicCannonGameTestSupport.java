@@ -432,6 +432,11 @@ final class SchematicCannonGameTestSupport {
                         if (handoff) {
                             var belt = (LaunchedItem.ForBelt) flight;
                             EscrowRecoveryGameTest.attached(level, cannonPos.above(8), belt);
+                            try (var gate = SchematicCannonPlatform.denyRecoverySpawns(level, cannonPos.above(8),
+                                    stack -> stack.is(Items.EMERALD))) {
+                                EscrowRecoveryGameTest.betweenBatches(level, cannonPos.above(8), belt, true);
+                                require(gate.attempts() > 0, "Expected a denied attached receipt spawn");
+                            }
                             level.setBlock(target.east(2), Blocks.BEDROCK.defaultBlockState(), 3);
                             EscrowRecoveryGameTest.removeDuringSpawn(level, cannonPos, belt);
                             recreateCannon(cannonPos);

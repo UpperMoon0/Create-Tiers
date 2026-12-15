@@ -23,6 +23,42 @@ class TierSchematicIdentityTest {
         assertNotEquals(TierSchematicIdentity.fingerprint(a), TierSchematicIdentity.fingerprint(b));
     }
 
+    @Test void onlyGenuinelyEmptyPaymentListsCanDrainWithoutReceipts() {
+        for (boolean belt : new boolean[]{true, false}) {
+            for (boolean malformed : new boolean[]{true, false}) {
+                UUID id = UUID.randomUUID();
+                var entry = new CompoundTag();
+                entry.putUUID("CreateTiersTransaction", id);
+                entry.putUUID("CreateTiersEscrowEntry", id);
+                var payment = new ListTag();
+                if (malformed) payment.add(net.minecraft.nbt.StringTag.valueOf("unreadable"));
+                if (belt) {
+                    var flight = new CompoundTag();
+                    flight.putUUID("CreateTiersTransaction", id);
+                    flight.put("CreateTiersPayment", payment);
+                    entry.put("Flight", flight);
+                } else entry.put("Items", payment);
+                var pending = new ListTag();
+                pending.add(entry);
+                var saved = new CompoundTag();
+                saved.put("Pending", pending);
+                for (int pass = 0; pass < 2; pass++) {
+                    var queue = TierSchematicEscrow.load(saved);
+                    queue.initialize("minecraft:overworld", (owner, entryId) -> {});
+                    saved = queue.save(new CompoundTag());
+                    assertEquals(malformed ? 0 : 1, saved.getList("Pending", Tag.TAG_COMPOUND).size());
+                    var conflicts = saved.getList("Conflicts", Tag.TAG_COMPOUND);
+                    assertEquals(malformed ? 1 : 0, conflicts.size());
+                    if (malformed) {
+                        var raw = conflicts.getCompound(0);
+                        assertEquals(payment, belt ? raw.getCompound("Flight").get("CreateTiersPayment") : raw.get("Items"));
+                        assertTrue(queue.details(id, raw).contains("Malformed refund payment"));
+                    }
+                }
+            }
+        }
+    }
+
     @Test void legacySavedDataMigratesDeterministicallyWithoutDroppingUnknownReceipts() {
         CompoundTag raw = new CompoundTag(), entry = new CompoundTag(), item = new CompoundTag();
         item.putString("id", "removed_mod:unknown_item");
