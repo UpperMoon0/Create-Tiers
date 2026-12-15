@@ -54,6 +54,11 @@ def wait_ready(process, log: Path, timeout: int) -> None:
 
 def client_run(repo: Path, root: Path, phase: str, port: int, args, gradle: list[str]) -> dict:
     client = create_case(root, phase, eula=True)
+    # Only these disposable profiles are automated. First-run accessibility
+    # onboarding blocks the title-screen join and can stall both real clients.
+    (client / "options.txt").write_text(
+        "onboardAccessibility:false\npauseOnLostFocus:false\nrenderDistance:3\n"
+        "simulationDistance:5\nmaxFps:40\nsoundCategory_master:0.0\n", encoding="utf-8")
     script = startup(client)
     if phase == "handshake-mismatch":
         # Remove one generated tier and all registrations referencing it.
