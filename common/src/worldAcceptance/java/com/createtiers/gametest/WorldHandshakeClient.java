@@ -72,6 +72,10 @@ public final class WorldHandshakeClient {
         if (mc.player != null && mc.level != null) {
             if (mismatch) { finish(mc, "fail", "mismatched client joined world"); return; }
             if (++joinedTicks < 40) return;
+            // Clearing a client level alone leaves the channel alive. Rejoining
+            // would kick the old session as a duplicate login, hiding a broken
+            // disconnect or leaving the server with no empty tick between joins.
+            mc.level.disconnect();
             connection.disconnect(mc);
             if (stage == 3) { finish(mc, "pass", "two actual joins"); return; }
             stage = 2;

@@ -38,6 +38,14 @@ def mismatch_evidence(text: str) -> bool:
         for line in text.splitlines()
     )
 
+def verify_reconnect(text: str) -> None:
+    if "You logged in from another location" in text or "multiplayer.disconnect.duplicate_login" in text:
+        raise RuntimeError("Second join replaced a live session")
+    joins = re.findall(r"CT_WORLD_ACCEPTANCE_JOIN:(\d+)", text)
+    if joins != ["1", "2"]:
+        raise RuntimeError(f"Expected two distinct server sessions, observed {joins}")
+
+
 def launch_args(gradle: list[str], target: str, task: str, run: Path) -> list[str]:
     return [*gradle, f":{target}:{task}", "--no-daemon", "--console=plain",
             f"-PctWorldAcceptanceDir={run.resolve()}"]
@@ -131,6 +139,7 @@ def main() -> int:
             (server / "handshake-finished").touch()
             code = wait_process(process, 120)
             report["server"] = validate_result(server, "handshake", "pass", code, log)
+            verify_reconnect(log.read_text(errors="replace"))
             report["server_log_sha256"] = digest(log)
             report["pass"] = True
             return 0
