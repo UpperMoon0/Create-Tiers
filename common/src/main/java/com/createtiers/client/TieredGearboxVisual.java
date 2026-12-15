@@ -81,7 +81,7 @@ public class TieredGearboxVisual extends KineticBlockEntityVisual<TieredGearboxB
 
     private void applyTierColor() {
         for (RotatingInstance shaft : shafts.values()) {
-            shaft.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, tier.getRenderedShaftColor()));
+            shaft.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, PartRendering.color(blockEntity, tier, "shaft_half", tier.getRenderedShaftColor())));
             shaft.setChanged();
         }
     }

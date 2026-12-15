@@ -15,12 +15,24 @@ import java.util.Set;
 public record TierVisuals(Map<String, ResourceLocation> textures,
                           Map<String, ResourceLocation> models,
                           Map<String, Map<String, ResourceLocation>> modelTextures,
-                          boolean tintShaft, boolean tintCogwheel) {
+                          boolean tintShaft, boolean tintCogwheel,
+                          Map<String, PartStyle> parts,
+                          Map<ResourceLocation, Map<String, PartStyle>> components) {
+    // Preserve the original Java constructor as well as the startup script shape.
+    public TierVisuals(Map<String, ResourceLocation> textures, Map<String, ResourceLocation> models,
+            Map<String, Map<String, ResourceLocation>> modelTextures, boolean tintShaft, boolean tintCogwheel) {
+        this(textures, models, modelTextures, tintShaft, tintCogwheel, Map.of(), Map.of());
+    }
+
     public static final Set<String> MATERIAL_ROLES = Set.of(
             "shaft_side", "shaft_end", "cogwheel_shaft", "small_gear", "large_gear");
     public static final TierVisuals DEFAULT = new TierVisuals(Map.of(), Map.of(), Map.of(), true, true);
 
     public TierVisuals {
+        parts = PartStyle.copy(parts);
+        var checked = new LinkedHashMap<ResourceLocation, Map<String, PartStyle>>();
+        components.forEach((id, styles) -> checked.put(id, PartStyle.copy(styles)));
+        components = Map.copyOf(checked);
         textures = validatedMaterials(textures);
         var checkedModels = new LinkedHashMap<String, ResourceLocation>();
         models.forEach((role, id) -> checkedModels.put(checkModelRole(role), checkResource(id)));
@@ -47,13 +59,21 @@ public record TierVisuals(Map<String, ResourceLocation> textures,
         return Map.copyOf(checked);
     }
 
-    private static ResourceLocation checkResource(ResourceLocation id) {
+    static ResourceLocation checkResource(ResourceLocation id) {
         Objects.requireNonNull(id, "Visual resource ID");
         String path = id.getPath();
         if (path.isEmpty() || path.contains("..") || path.endsWith(".png") || path.endsWith(".json")
                 || path.startsWith("textures/") || path.startsWith("models/"))
             throw new IllegalArgumentException("Use a texture/model resource ID without assets directory or extension: " + id);
         return id;
+    }
+
+    public boolean hasParts() { return !parts.isEmpty() || !components.isEmpty(); }
+
+    public PartStyle part(ResourceLocation block, String name) {
+        var shared = parts.get(name);
+        var local = components.getOrDefault(block, Map.of()).get(name);
+        return local == null ? shared : local.over(shared);
     }
 
     public boolean hasOverrides() {

@@ -34,6 +34,44 @@ class CreateTiersBindingTest {
     }
 
     @Test
+    void partOverridesMergeByPropertyWithoutChangingOtherMachines() {
+        var gear = Map.of("texture", "example:block/steel", "color", 0x445566,
+                "materials", Map.of("rim", Map.of("color", 0xff0000)));
+        CreateTiersBinding.registerTiers(List.of(Map.of("name", "steel", "maxRPM", 64, "maxSU", 2048,
+                "level", 7, "visuals", Map.of("parts", Map.of("cogwheel", gear),
+                "components", Map.of("create:mechanical_mixer", Map.of(
+                        "cogwheel", Map.of("materials", Map.of("rim", Map.of("tint", false))),
+                        "blade", Map.of("model", "pack:block/whisk", "materials", Map.of(
+                                "Mixer wire 1", Map.of("color", 0xabcdef))),
+                        "example:block/agitator", Map.of("texture", "pack:block/steel")))))));
+        var visuals = CreateTiersBinding.getTierByLevel(7).getVisuals();
+        var mixer = ResourceLocation.tryParse("create:mechanical_mixer");
+        var other = ResourceLocation.tryParse("create:millstone");
+        var local = visuals.part(mixer, "cogwheel");
+        assertEquals("example:block/steel", local.texture().toString());
+        assertEquals(0x445566, local.effectiveColor(0));
+        assertEquals(null, local.materials().get("rim").effectiveColor(0));
+        assertEquals(0xff0000, visuals.part(other, "cogwheel").materials().get("rim").effectiveColor(0));
+        assertEquals(null, visuals.part(other, "blade"));
+        assertEquals("pack:block/whisk", visuals.part(mixer, "blade").model().toString());
+        assertThrows(UnsupportedOperationException.class, () -> visuals.components().get(mixer).clear());
+    }
+
+    @Test
+    void invalidStylesRejectTheWholeBatch() {
+        for (var invalid : List.of(Map.of("colour", 1), Map.of("color", -1), Map.of("color", 0x1000000),
+                Map.of("color", 1.5), Map.of("tint", "false"), Map.of("model", "pack:block/../bad"),
+                Map.of("texture", "pack:textures/x.png"), Map.of("materials", Map.of("rim", Map.of("unknown", 0))))) {
+            assertThrows(IllegalArgumentException.class, () -> CreateTiersBinding.registerTiers(List.of(
+                    Map.of("name", "old", "level", 1, "maxRPM", 64, "maxSU", 512),
+                    Map.of("name", "bad", "maxRPM", 128, "maxSU", 1024,
+                            "visuals", Map.of("parts", Map.of("shaft", invalid))))));
+            assertEquals(0, TierRegistry.size());
+            assertEquals(null, CreateTiersBinding.getTierByLevel(1));
+        }
+    }
+
+    @Test
     void mixedLegacyAndCurrentEntriesPreserveIdsAndLimits() {
         CreateTiersBinding.registerTiers(List.of(
                 Map.of("name", "basic", "level", 1.0, "maxRPM", 64, "maxSU", 2048),
@@ -238,12 +276,14 @@ class CreateTiersBindingTest {
     }
 
     @Test
-    void removedLevelSignaturesCannotBeSilentlyReinterpreted() {
-        assertThrows(NoSuchMethodException.class, () -> CreateTiersBinding.class.getMethod(
-                "registerTier", String.class, int.class, int.class, int.class));
-        assertThrows(NoSuchMethodException.class, () -> CreateTiersBinding.class.getMethod(
-                "registerCustomTier", String.class, String.class,
-                int.class, int.class, int.class, int.class));
+    void legacyPositionalCallsPreserveLimitsColorsAndLookup() {
+        CreateTiersBinding.registerTier("basic", 3, 64, 2048);
+        CreateTiersBinding.registerCustomTier("pack", "steel", 5, 128, 4096, 0x123456);
+        CreateTiersBinding.registerTier("advanced", 9, 256, 8192, 0xabcdef, 0x123456, "Advanced");
+        assertEquals(64, CreateTiersBinding.getTierByLevel(3).getMaxRPM());
+        assertEquals(4096, CreateTiersBinding.getTierByLevel(5).getMaxSU());
+        assertEquals(0x123456, CreateTiersBinding.getTierByLevel(9).getCogwheelColor());
+        assertEquals("Advanced", CreateTiersBinding.getTierByLevel(9).getDisplayName());
     }
 
     @Test

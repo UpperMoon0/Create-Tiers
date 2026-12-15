@@ -83,9 +83,30 @@ with 64 RPM and 2048 SU under the compatibility reader.
 This also works for packs upgrading through 0.3.2 if you remove the field **before**
 launching that version. The compatibility reader in this change accepts a legacy
 whole 32-bit number alongside modern entries, logs the entry index and name, and
-ignores its value. It never sets rank or overrides limits. Strings such as `"1"`,
-fractions, unknown keys and invalid limits reject the whole batch. This exception
-applies only to tier entries, never to upgrades or positional overloads.
+retains the number only for legacy lookup. It never sets rank or overrides limits.
+Strings such as `"1"`, fractions, unknown keys and invalid limits reject the whole
+batch. Upgrade entries still reject `level`.
+
+Older positional calls also work without editing the script. For example,
+`CreateTiers.registerTier('basic', 1, 64, 2048, 0xff6600, 'Basic')` keeps 64 RPM
+and 2048 SU. To migrate, use
+`CreateTiers.registerTierStyled('basic', 64, 2048, 0xff6600, 'Basic')`.
+Use `registerCustomTierStyled` for namespaced calls. Keep the old arguments
+intact until you change methods. Scripts using `getTierByLevel(1)` should switch
+to a named lookup before removing the number. Only explicitly supplied levels
+are searchable. Duplicate levels return the first tier in registry order and
+missing levels return null. Startup never rewrites your files.
+
+The following signatures remain available for older scripts.
+
+- `registerTier(name, level, maxRPM, maxSU)`
+- `registerTier(name, level, maxRPM, maxSU, color)`
+- `registerTier(name, level, maxRPM, maxSU, color, displayName)`
+- `registerTier(name, level, maxRPM, maxSU, shaftColor, cogwheelColor)`
+- `registerTier(name, level, maxRPM, maxSU, shaftColor, cogwheelColor, displayName)`
+- `registerCustomTier(namespace, name, level, maxRPM, maxSU, color)`
+- `registerCustomTier(namespace, name, level, maxRPM, maxSU, shaftColor, cogwheelColor)`
+- `getTierByLevel(level)`
 
 Update every client and the dedicated server together. Fully restart them so the
 startup registry is rebuilt. `/reload` cannot re-register tiers. Check the startup

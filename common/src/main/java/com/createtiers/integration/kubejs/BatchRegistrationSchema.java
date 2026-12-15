@@ -2,6 +2,7 @@ package com.createtiers.integration.kubejs;
 
 import com.createtiers.api.TierComponentFamily;
 import com.createtiers.api.TierVisuals;
+import com.createtiers.api.PartStyle;
 import net.minecraft.resources.ResourceLocation;
 import java.util.LinkedHashMap;
 import java.util.Collection;
@@ -51,7 +52,7 @@ final class BatchRegistrationSchema {
                 throw new IllegalArgumentException("must be an object");
             for (Object key : values.keySet())
                 if (!(key instanceof String field) || !Set.of("textures", "models", "modelTextures",
-                        "tintShaft", "tintCogwheel").contains(field))
+                        "tintShaft", "tintCogwheel", "parts", "components").contains(field))
                     throw new IllegalArgumentException("unknown visual field '" + key + "'");
             Map<String, Map<String, ResourceLocation>> perModel = new LinkedHashMap<>();
             if (values.containsKey("modelTextures")) {
@@ -63,12 +64,61 @@ final class BatchRegistrationSchema {
                     perModel.put(role, resourceMap(e.getValue(), role));
                 }
             }
+            Map<ResourceLocation, Map<String, PartStyle>> components = new LinkedHashMap<>();
+            for (var component : object(values, "components").entrySet()) {
+                var block = resource(component.getKey(), "component");
+                components.put(block, styles(component.getValue(), block.toString(), false));
+            }
             return new TierVisuals(values.containsKey("textures") ? resourceMap(values.get("textures"), "textures") : Map.of(),
                     values.containsKey("models") ? resourceMap(values.get("models"), "models") : Map.of(), perModel,
-                    bool(values, "tintShaft"), bool(values, "tintCogwheel"));
+                    bool(values, "tintShaft"), bool(values, "tintCogwheel"),
+                    styles(object(values, "parts"), "parts", false), components);
         } catch (IllegalArgumentException | NullPointerException error) {
             throw new IllegalArgumentException("Create Tiers tier entry #" + index + " field 'visuals': " + error.getMessage(), error);
         }
+    }
+
+    private static Map<?, ?> object(Map<?, ?> map, String key) {
+        if (!map.containsKey(key)) return Map.of();
+        if (map.get(key) instanceof Map<?, ?> value) return value;
+        throw new IllegalArgumentException(key + " must be an object");
+    }
+
+    private static ResourceLocation resource(Object value, String key) {
+        if (value instanceof String id && id.contains(":") && ResourceLocation.tryParse(id) != null)
+            return ResourceLocation.tryParse(id);
+        throw new IllegalArgumentException(key + " requires a namespaced resource ID");
+    }
+
+    private static Map<String, PartStyle> styles(Object raw, String path, boolean material) {
+        if (!(raw instanceof Map<?, ?> entries)) throw new IllegalArgumentException(path + " must be an object");
+        Map<String, PartStyle> result = new LinkedHashMap<>();
+        for (var entry : entries.entrySet()) {
+            if (!(entry.getKey() instanceof String key) || !(entry.getValue() instanceof Map<?, ?> values))
+                throw new IllegalArgumentException(path + " requires named part objects");
+            String field = path + "." + key;
+            var allowed = material ? Set.of("model", "texture", "color", "tint")
+                    : Set.of("model", "texture", "color", "tint", "materials");
+            for (var property : values.keySet())
+                if (!(property instanceof String name) || !allowed.contains(name))
+                    throw new IllegalArgumentException("unknown field " + field + "." + property);
+            Integer color = null;
+            if (values.containsKey("color")) {
+                if (!(values.get("color") instanceof Number number))
+                    throw new IllegalArgumentException(field + ".color requires a number");
+                try {
+                    color = new java.math.BigDecimal(number.toString()).intValueExact();
+                } catch (ArithmeticException | NumberFormatException error) {
+                    throw new IllegalArgumentException(field + ".color requires a whole RGB value");
+                }
+            }
+            result.put(key, new PartStyle(
+                    values.containsKey("model") ? resource(values.get("model"), field + ".model") : null,
+                    values.containsKey("texture") ? resource(values.get("texture"), field + ".texture") : null,
+                    color, values.containsKey("tint") ? bool(values, "tint") : null,
+                    material ? Map.of() : styles(object(values, "materials"), field + ".materials", true)));
+        }
+        return result;
     }
 
     private static boolean bool(Map<?, ?> values, String field) {

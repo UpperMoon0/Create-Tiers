@@ -1,6 +1,6 @@
 # NeoForge client and compatibility
 
-[Build and test](../../TESTING.md) · [All guides](../README.md)
+[Build and test](../../TESTING.md) Â· [All guides](../README.md)
 
 Run commands from the repository root.
 
@@ -140,3 +140,17 @@ xvfb-run -a -s '-screen 0 1440x900x24' /tmp/ct-acceptance-venv/bin/python \
 ~~~
 
 Use fresh evidence and installation paths for each run. Results record exact commit, versions, artifact SHA-256 values, rendered error text, reload assertions, screenshots and failure classifications. CI uploads these results, process logs and crash reports, not world saves or the launcher installation.
+
+## Machine part checks
+
+Run each mode separately with a graphical desktop.
+
+```sh
+./gradlew :neoforge-1.21.1:runClient -PrendererProbe=flywheel
+./gradlew :neoforge-1.21.1:runClient -PrendererProbe=fallback
+```
+
+The disposable client loads [the startup fixture](../../common/src/clientAcceptance/parts.js),
+checks legacy argument order, observes moving models on placed machines, and
+checks casing and item sprites. Repeat with your own pack to assess artistic
+fit and compatibility with additional renderers.

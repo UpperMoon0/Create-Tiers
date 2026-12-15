@@ -49,6 +49,7 @@ public final class AttachedTierVisuals {
         var block = blockEntity.getBlockState().getBlock();
         var adapter = TierComponentAdapters.get(block);
         if (adapter != null && adapter.visuals() == TierComponentAdapters.VisualPolicy.PRESERVE) return null;
+        if (PartRendering.customMachine(blockEntity, tier)) return Color.WHITE;
         boolean cogwheel = adapter != null
                 ? adapter.visuals() == TierComponentAdapters.VisualPolicy.COGWHEEL
                 : block instanceof ICogWheel;

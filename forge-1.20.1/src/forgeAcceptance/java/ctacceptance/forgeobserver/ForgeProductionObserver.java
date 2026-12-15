@@ -6,6 +6,7 @@ import ctacceptance.observer.HardwareFrame;
 import ctacceptance.observer.VisualCustomizationChecks;
 import ctacceptance.fixture.VisualFixtureTier;
 import net.minecraft.client.Minecraft;
+import ctacceptance.observer.MachinePartChecks;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -131,6 +132,8 @@ public final class ForgeProductionObserver {
                 try {
                     ServerPlayer player = server.getPlayerList().getPlayer(playerId);
                     require(player != null, "Integrated server did not contain the joined player");
+                    if (Boolean.getBoolean("ct.partsProbe"))
+                        MachinePartChecks.place(server.overworld(), player.blockPosition().above(4).south(10));
                     checks.complete(checkSurvivalDrops(player));
                 } catch (Throwable failure) {
                     checks.completeExceptionally(failure);
@@ -156,11 +159,13 @@ public final class ForgeProductionObserver {
                     visualReload = null;
                     visualReloads++;
                 }
+                if (Boolean.getBoolean("ct.partsProbe") && !MachinePartChecks.ready(mc)) return;
                 if (!VisualCustomizationChecks.verify(mc, "production_acceptance"))
                     throw new AssertionError("Visual fixture did not exercise the candidate");
                 publish("custom-visuals-after-reload-" + visualReloads + ".txt",
                         "independent baked shaft/item sprites, partial override, neutral tint and unchanged control");
                 if (visualReloads < 2) {
+                    MachinePartChecks.reset();
                     visualReload = mc.reloadResourcePacks();
                     return;
                 }

@@ -1,3 +1,4 @@
+import java.time.Duration
 plugins {
     id 'eclipse'
     id 'maven-publish'
@@ -249,6 +250,42 @@ forgeAcceptance.java.srcDir '../common/src/clientAcceptance/java'
 forgeAcceptance.compileClasspath += sourceSets.main.compileClasspath
 tasks.named(forgeAcceptance.compileJavaTaskName, JavaCompile).configure {
     options.compilerArgs += ['-proc:none']
+}
+
+// Development client only. Production acceptance still uses the reobfuscated observer JAR.
+if (providers.gradleProperty('forgePartsProbe').isPresent()) {
+    def mode = providers.gradleProperty('forgePartsProbe').get()
+    if (!(mode in ['flywheel', 'fallback'])) throw new GradleException('Unknown forgePartsProbe mode')
+    def probeDir = layout.buildDirectory.dir('part-probe/' + mode + '/' + UUID.randomUUID()).get().asFile
+    def revision = providers.exec { commandLine 'git', 'rev-parse', 'HEAD' }.standardOutput.asText.get().trim()
+    minecraft.runs.client {
+        workingDirectory probeDir
+        property 'ct.partsProbe', 'true'
+        property 'ct.acceptance.renderer', mode
+        property 'ct.forgeAcceptance.head', revision
+        property 'ct.forgeAcceptance.resultDir', probeDir.absolutePath
+        property 'createtiers.dumpVisualRoles', 'true'
+        args '--mixin', 'ct_parts.mixins.json'
+        mods { ct_forge_production_observer { source forgeAcceptance } }
+    }
+    tasks.matching { it.name == 'runClient' }.configureEach {
+        dependsOn tasks.named(forgeAcceptance.classesTaskName)
+        timeout = Duration.ofMinutes(6)
+        doFirst {
+            def scripts = new File(probeDir, 'kubejs/startup_scripts')
+            scripts.mkdirs()
+            new File(scripts, 'parts.js').text = rootProject.file('common/src/clientAcceptance/parts.js').getText('UTF-8')
+            new File(probeDir, 'options.txt').text =
+                    'enableVsync:false\npauseOnLostFocus:false\ntutorialStep:none\nonboardAccessibility:false\nrenderDistance:5\n'
+            new File(probeDir, 'config').mkdirs()
+            new File(probeDir, 'config/flywheel-client.toml').text =
+                    mode == 'fallback' ? 'backend = "flywheel:off"\n' : 'backend = "DEFAULT"\n'
+            new File(probeDir, 'stop-request').createNewFile()
+        }
+        doLast {
+            if (!new File(probeDir, 'survival-drop.json').isFile()) throw new GradleException('Incomplete part probe')
+        }
+    }
 }
 
 tasks.register('forgeAcceptanceJar', Jar) {

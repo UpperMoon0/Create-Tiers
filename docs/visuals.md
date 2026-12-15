@@ -2,6 +2,74 @@
 
 [All guides](README.md) · [Project home](../README.md)
 
+## Change one part
+
+Copy the [working example](../examples/kubejs/part_customization.js) into
+`kubejs/startup_scripts/` or add just the following to a tier in `registerTiers`.
+Authorize the mixer with `registerTierUpgrade` and restart. This turns the blade
+orange while keeping its center, pole and casing in their original colors.
+
+```js
+visuals: {
+  components: {
+    'create:mechanical_mixer': {
+      blade: { color: 0xff6600, materials: { MixerCenter: { tint: false } } }
+    }
+  }
+}
+```
+
+For a different silhouette, use `blade: { model: 'mypack:block/whisk' }`.
+Put the model at `assets/mypack/models/block/whisk.json` in your resource pack.
+Match the original pivot and scale so Create's animation still fits. To change
+just one group inside the head, use
+`blade: { materials: { MixerCenter: { model: 'mypack:block/hub' } } }`.
+That replaces all matching elements once with the hub's JSON elements in the
+same coordinate system. The other blades stay in place.
+
+| Where | Keys |
+| --- | --- |
+| `visuals.parts` | `shaft`, `shaft_half`, `powered_shaft`, `cogwheel_shaft`, `cogwheel` (small rim), `large_cogwheel` (large rim) |
+| `visuals.components['create:mechanical_mixer']` | `blade`, `pole`, `cogwheel`, `body`, `inventory` |
+| `visuals.components['create:water_wheel']` | `wheel` for the rotor, e.g. `{ model: 'mypack:block/paddle_wheel' }` |
+| `visuals.components['create:large_water_wheel']` | `wheel`, `extension` for the separate extension partial |
+| Other upgraded blocks | `body` for static geometry, `inventory` for the item, shared keys or an exact partial ID such as `'addon:block/press/ram'` |
+
+Use `parts` once to share a finish across machines using that partial. For
+example, `parts: { cogwheel: { color: 0xff6600 } }` also colors the mixer's gear.
+Set `cogwheel: { tint: false }` inside the mixer to keep the original RGB there.
+Local properties override shared ones individually, including material settings.
+A shaft supplies the cog axle if unspecified. Half and powered shafts inherit
+its finish and keep their own shape. The tier's top-level `components` list
+still controls which block families exist.
+
+- `texture` selects a sprite, for example `'minecraft:block/iron_block'`.
+  `model` selects geometry. Neither requires a tint.
+- `color` applies a specific RGB tint. `tint: true` uses the tier color when
+  no color is given. `tint: false` keeps the selected texture's RGB.
+- `materials` targets case-sensitive texture slots or named JSON elements.
+  Element styles take priority on their faces. Use `model` on named elements
+  only. F3+T reloads assets. Changing startup declarations requires a restart.
+- With the dump option below, inspect `movingParts` under your tier,
+  `$components` for authorized blocks and `$createPartials` for Create's
+  partial IDs. Check `materials` and `elements` against the active pack.
+  Unknown names and missing source assets log a warning. Check this first
+  if a part retains its original appearance.
+
+### Coverage
+
+Substitutions use Create's cached buffers and Flywheel partial models. The
+catalog lists assets, including ones a renderer might never request. Custom
+renderers that bypass these paths need [addon integration](addons.md).
+Fused meshes need named slots or a replacement model. Editing appearance
+does not change collision, kinetics or recipes.
+
+Shafts, cogwheels, mixers and wheels have dedicated inventory handling.
+For separately authored item models use `inventory`. Static `body` uses
+the block model path by default. Supply an explicit model for nonstandard
+paths and check each orientation for state-dependent geometry. The older
+generated-model settings below continue to work without a script rewrite.
+
 ## Tier-specific visual resources
 
 The optional `visuals` object is a per-tier startup declaration; existing color-only tiers keep their
@@ -55,7 +123,7 @@ Resource reload re-resolves the assets. Changing the declaration itself requires
 
 `tintShaft` and `tintCogwheel` default to true. Setting either false uses neutral white for
 that material's base tint in item, block, standard rotating and Flywheel paths; network debugging
-and stress feedback remain active. Ordinary attached-upgrade components retain their native
+and stress feedback remain active. Without part overrides, ordinary attached-upgrade components retain their native
 authored model and texture layout, except where Create Tiers already renders a generated
 partial (such as a tiered belt-pulley shaft). A declaration does not replace arbitrary third-party
 model slots or native machine geometry. Java integrations use the immutable

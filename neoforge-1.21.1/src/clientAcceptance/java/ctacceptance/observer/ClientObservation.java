@@ -89,6 +89,8 @@ public final class ClientObservation {
     private static void healthyFrame(Minecraft mc) {
         if (!requestedWorld && mc.screen instanceof TitleScreen) {
             requestedWorld = true;
+            // Keep Jade tooltips from requesting retired glyphs during forced atlas reloads.
+            if (!System.getProperty("ct.acceptance.renderer", "").isEmpty()) mc.options.hideGui = true;
             // A fresh disposable world, not a pre-existing user installation.
             mc.createWorldOpenFlows().createFreshLevel("ct-acceptance",
                     new LevelSettings("CT Acceptance", GameType.CREATIVE, false, Difficulty.PEACEFUL,
@@ -118,6 +120,7 @@ public final class ClientObservation {
             reload = null;
             reloads++;
         }
+        if (!System.getProperty("ct.acceptance.renderer", "").isEmpty() && !MachinePartChecks.ready(mc)) return;
         // Validate the actual baked block and inventory models and both tint
         // handlers on initial join and after each completed real resource reload.
         validateModels(mc);
@@ -139,6 +142,7 @@ public final class ClientObservation {
         } else {
             // Same asynchronous resource reload used by F3+T; no test-only model
             // generation shortcut. The next rendered frame is checked after it completes.
+            MachinePartChecks.reset();
             reload = mc.reloadResourcePacks();
         }
     }

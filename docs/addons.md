@@ -1,6 +1,6 @@
 # Java addon adapters
 
-[All guides](README.md) · [Project home](../README.md)
+[All guides](README.md) Â· [Project home](../README.md)
 
 Native Create blocks keep their existing exact transformation rules. Addons may register a
 `TierComponentAdapters.Adapter` during their mod constructor, before common setup, to opt
@@ -40,7 +40,7 @@ The legacy Java `Tier.getMaxCapacity()` helper saturates at `Integer.MAX_VALUE` 
 
 ---
 
-[Next guide · Playing with tiers](gameplay.md)
+[Next guide Â· Playing with tiers](gameplay.md)
 
 ## Migrating renderer mixins for 0.3.2
 
@@ -67,3 +67,19 @@ skips the fallback renderer when visualization is active.
 
 See the [client probes](testing/neoforge.md#renderer-migration-probes) for the
 failure signature and reload checks.
+
+## Expose a moving part to pack makers
+
+Register aliases during initialization before the first resource load. Use the
+block ID and the model location passed to Create or Flywheel.
+
+```java
+com.createtiers.api.VisualPartRegistry.register(blockId, "ram", ramPartial.modelLocation());
+```
+
+This exposes `visuals.components['addon:press'].ram` for a block named
+`addon:press`. Shared names, `body` and `inventory` are reserved. Aliases
+describe existing partials. For a bespoke renderer, call
+`PartRendering.find(kineticBlockEntity, ramPartial.modelLocation())` in client
+code and use the returned partial when non-null. Keep your native transforms
+and lighting, and avoid a second color multiply on a precolored model.

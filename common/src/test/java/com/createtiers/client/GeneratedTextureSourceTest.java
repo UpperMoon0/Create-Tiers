@@ -88,6 +88,39 @@ class GeneratedTextureSourceTest {
         assertNull(GeneratedTextureSource.metadata(manager(List.of(pack), Map.of(METADATA, resource(pack, "metadata only"))), GENERATED));
     }
 
+    @Test
+    void replacingOneNamedGroupPreservesOtherElementsAndIsolatesTextureNames() throws Exception {
+        var pack = pack("parts");
+        var source = Compat.rl("demo", "block/rotor");
+        var hub = Compat.rl("demo", "block/hub");
+        var assets = manager(List.of(pack), Map.of(
+                Compat.rl("demo", "models/block/rotor.json"), resource(pack, """
+                        {"textures":{"0":"demo:block/brass"},"elements":[
+                          {"name":"rim","faces":{"up":{"texture":"#0"}}},
+                          {"name":"hub","faces":{}},{"name":"hub","faces":{}}]}
+                        """),
+                Compat.rl("demo", "models/block/hub.json"), resource(pack, """
+                        {"textures":{"0":"demo:block/iron"},"elements":[
+                          {"name":"newHub","faces":{"up":{"texture":"#0"}}}]}
+                        """),
+                Compat.rl("demo", "textures/block/brass.png"), resource(pack, "brass"),
+                Compat.rl("demo", "textures/block/iron.png"), resource(pack, "iron")));
+        var replacement = new com.createtiers.api.PartStyle(hub, null, null, false, Map.of());
+        var style = new com.createtiers.api.PartStyle(null, null, null, null, Map.of("hub", replacement));
+        var result = PartModel.style(assets, source, style, 0xffffff);
+        var elements = result.getAsJsonArray("elements");
+        assertEquals(2, elements.size());
+        assertEquals("rim", elements.get(0).getAsJsonObject().get("name").getAsString());
+        assertEquals("newHub", elements.get(1).getAsJsonObject().get("name").getAsString());
+        var slots = result.getAsJsonObject("textures");
+        assertEquals("demo:block/brass", slots.get("0").getAsString());
+        String ref = elements.get(1).getAsJsonObject().getAsJsonObject("faces")
+                .getAsJsonObject("up").get("texture").getAsString();
+        assertEquals("demo:block/iron", slots.get(ref.substring(1)).getAsString());
+        var invalid = new com.createtiers.api.PartStyle(null, null, null, null, Map.of("typo", replacement));
+        assertThrows(java.io.IOException.class, () -> PartModel.style(assets, source, invalid, 0xffffff));
+    }
+
     private static Resource resource(PackResources pack, String contents) {
         byte[] bytes = contents.getBytes(StandardCharsets.UTF_8);
         return new Resource(pack, () -> new ByteArrayInputStream(bytes));
@@ -108,6 +141,7 @@ class GeneratedTextureSourceTest {
     private static ResourceManager manager(List<PackResources> packs, Map<ResourceLocation, Resource> resources) {
         return (ResourceManager) Proxy.newProxyInstance(ResourceManager.class.getClassLoader(),
                 new Class<?>[]{ResourceManager.class}, (proxy, method, args) -> switch (method.getName()) {
+                    case "openAsReader" -> resources.get(args[0]).openAsReader();
                     case "getResource" -> Optional.ofNullable(resources.get(args[0]));
                     case "listPacks" -> packs.stream();
                     default -> throw new AssertionError("Unexpected resource lookup: " + method);

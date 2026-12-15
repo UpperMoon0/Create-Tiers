@@ -1,0 +1,110 @@
+package ctacceptance.observer;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.item.ItemStack;
+
+import java.util.HashSet;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+
+public final class MachinePartChecks {
+    private static final Set<String> READS = ConcurrentHashMap.newKeySet();
+    private static final Set<String> REQUIRED = Set.of("mechanical_mixer/blade", "mechanical_mixer/pole",
+            "shared/cogwheel", "water_wheel/wheel", "large_water_wheel/wheel");
+    private static long deadline;
+    private static BlockPos mixer;
+
+    public static void observe(ResourceLocation model) {
+        String path = model.getPath();
+        if (!path.startsWith("block/parts/") || !path.contains("/parts_test/")) return;
+        READS.add(path.substring(path.indexOf("/parts_test/") + "/parts_test/".length()).replace("component/create/", ""));
+    }
+
+    public static void place(ServerLevel level, BlockPos origin) {
+        try {
+            var tier = Class.forName("com.createtiers.api.TierRegistry").getMethod("get", ResourceLocation.class)
+                    .invoke(null, ResourceLocation.tryParse("createtiers:parts_test"));
+            if (tier == null) throw new AssertionError("KubeJS part fixture did not register");
+            var attach = Class.forName("com.createtiers.api.IAttachedTierBlockEntity")
+                    .getMethod("setAttachedTier", Class.forName("com.createtiers.api.Tier"));
+            int offset = -3;
+            for (String name : new String[]{"mechanical_mixer", "water_wheel", "large_water_wheel"}) {
+                var pos = origin.east(offset);
+                if (offset == -3) mixer = pos;
+                offset += 3;
+                var state = BuiltInRegistries.BLOCK.get(ResourceLocation.tryParse("create:" + name)).defaultBlockState();
+                level.setBlockAndUpdate(pos, state);
+                attach.invoke(level.getBlockEntity(pos), tier);
+                level.sendBlockUpdated(pos, state, state, 3);
+            }
+        } catch (ReflectiveOperationException error) {
+            throw new IllegalStateException(error);
+        }
+    }
+
+    public static boolean ready(Minecraft mc) {
+        boolean flywheel = "flywheel".equals(System.getProperty("ct.acceptance.renderer"));
+        if (dev.engine_room.flywheel.api.visualization.VisualizationManager.supportsVisualization(mc.level) != flywheel)
+            throw new AssertionError("Unexpected visualization backend for part checks");
+        mc.player.setYRot(0);
+        mc.player.setXRot(-22);
+        if (READS.containsAll(REQUIRED)) {
+            BodyChecks.verify(mc, mixer);
+            verifyItem(mc);
+            return true;
+        }
+        if (deadline == 0) deadline = System.nanoTime() + 45_000_000_000L;
+        if (System.nanoTime() > deadline) throw new AssertionError("Incomplete moving part reads: " + READS);
+        return false;
+    }
+
+    public static void reset() {
+        READS.clear();
+        deadline = 0;
+    }
+
+    private static void verifyItem(Minecraft mc) {
+        try {
+            var stack = (ItemStack) Class.forName("com.createtiers.integration.kubejs.CreateTiersBinding")
+                    .getMethod("tieredItem", String.class, String.class)
+                    .invoke(null, "create:mechanical_mixer", "parts_test");
+            var gear = new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.tryParse("createtiers:cogwheel_parts_test")));
+            var gearSprites = sprites(mc, gear);
+            if (!gearSprites.containsAll(Set.of("minecraft:block/iron_block", "minecraft:block/gold_block")))
+                throw new AssertionError("Unexpected cogwheel inventory sprites " + gearSprites);
+            var box = new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.tryParse("createtiers:gearbox_parts_test")));
+            var boxSprites = sprites(mc, box);
+            if (!boxSprites.contains("minecraft:block/iron_block"))
+                throw new AssertionError("Gearbox did not inherit shaft finish " + boxSprites);
+            var plain = new ItemStack(stack.getItem());
+            if (sprites(mc, plain).contains("minecraft:block/lapis_block"))
+                throw new AssertionError("Tier casing leaked into the plain mixer");
+            var sprites = sprites(mc, stack);
+            if (!sprites.containsAll(Set.of("minecraft:block/gold_block", "minecraft:block/diamond_block",
+                    "create:block/mixer_head", "create:block/mixer_base_side", "minecraft:block/lapis_block",
+                    "createtiers:block/parts/ff6600/create/block/mixer_head")))
+                throw new AssertionError("Unexpected mixer inventory sprites " + sprites);
+        } catch (ReflectiveOperationException error) {
+            throw new IllegalStateException(error);
+        }
+    }
+
+    private static Set<String> sprites(Minecraft mc, ItemStack stack) {
+        var model = mc.getItemRenderer().getModel(stack, mc.level, mc.player, 0);
+        Set<String> sprites = new HashSet<>();
+        for (var pass : model.getRenderPasses(stack, false)) {
+            for (Direction side : new Direction[]{null, Direction.UP, Direction.DOWN, Direction.NORTH,
+                    Direction.SOUTH, Direction.EAST, Direction.WEST}) {
+                pass.getQuads(null, side, RandomSource.create(71)).forEach(quad ->
+                        sprites.add(quad.getSprite().contents().name().toString()));
+            }
+        }
+        return sprites;
+    }
+}

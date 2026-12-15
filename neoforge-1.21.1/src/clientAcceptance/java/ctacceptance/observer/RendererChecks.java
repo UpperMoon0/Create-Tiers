@@ -23,6 +23,7 @@ final class RendererChecks {
 
     void place(ServerLevel level, BlockPos origin) {
         if (mode.isEmpty()) return;
+        MachinePartChecks.place(level, origin.above(2).south(3));
         var gearbox = BuiltInRegistries.BLOCK.get(ResourceLocation.parse("createtiers:gearbox_acceptance"));
         var shaft = BuiltInRegistries.BLOCK.get(ResourceLocation.parse("createtiers:shaft_acceptance"));
         int row = 0;

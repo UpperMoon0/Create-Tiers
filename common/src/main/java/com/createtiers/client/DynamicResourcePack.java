@@ -122,6 +122,7 @@ public class DynamicResourcePack implements PackResources {
     public static void clear() {
         synchronized (GENERATION_LOCK) {
             MODELS.clear();
+            PartTextures.clear();
             BLOCKSTATES.clear();
             LANGUAGES.clear();
             GRAYSCALE_CACHE.clear();
@@ -221,6 +222,7 @@ public class DynamicResourcePack implements PackResources {
         ensureResourcesGenerated();
 
         // Handle models - Minecraft requests "models/block/shaft.json"
+        if (path.startsWith("textures/block/parts/")) return PartTextures.get(location);
         if (path.startsWith("models/") && path.endsWith(".json")) {
             // Remove .json extension for key lookup
             String modelPath = path.substring(0, path.length() - 5);
@@ -359,6 +361,7 @@ public class DynamicResourcePack implements PackResources {
 
         // List grayscale textures
         if (path.equals("textures") || path.startsWith("textures/")) {
+            PartTextures.list(path, output);
             GRAYSCALE_TEXTURES.forEach(loc -> {
                 if (loc.getPath().startsWith(path)) {
                     output.accept(loc, getGrayscaleTextureStream(loc));

@@ -312,6 +312,9 @@ if (providers.gradleProperty('rendererProbe').isPresent()) {
             if (mode == 'legacy') return
             new File(runDir, 'options.txt').text =
                     'enableVsync:false\npauseOnLostFocus:false\ntutorialStep:none\nonboardAccessibility:false\nrenderDistance:5\n'
+            def scripts = new File(runDir, 'kubejs/startup_scripts')
+            scripts.mkdirs()
+            new File(scripts, 'parts.js').text = rootProject.file('common/src/clientAcceptance/parts.js').getText('UTF-8')
             new File(runDir, 'config').mkdirs()
             new File(runDir, 'config/flywheel-client.toml').text =
                     mode == 'fallback' ? 'backend = "flywheel:off"\n' : 'backend = "DEFAULT"\n'
@@ -325,6 +328,7 @@ if (providers.gradleProperty('rendererProbe').isPresent()) {
             systemProperty 'ct.acceptance.seedTier', 'true'
             systemProperty 'ct.acceptance.resultDir', runDir.absolutePath
             systemProperty 'ct.acceptance.renderer', mode
+            systemProperty 'createtiers.dumpVisualRoles', 'true'
         }
     }
     tasks.named('runClient').configure {

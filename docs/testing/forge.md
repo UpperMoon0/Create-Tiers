@@ -1,6 +1,6 @@
 # Forge production checks
 
-[Build and test](../../TESTING.md) · [All guides](../README.md)
+[Build and test](../../TESTING.md) Â· [All guides](../README.md)
 
 Run commands from the repository root.
 
@@ -91,3 +91,17 @@ published control's first observed failure is a different selector from issue
 #9; do not claim the original issue's exact log was reproduced.
 
 The pinned launcher library installs only the required game and loader files during acceptance; Forge uses the qualified Java 17 executable and NeoForge uses Java 21. The scoped compatibility adapter validates the exact runtime component before reusing that JDK instead of downloading an unused Mojang runtime. Other installation failures remain failures. The Gradle wrapper distribution is SHA-256 pinned.
+
+## Machine part checks
+
+Run each mode separately with a graphical desktop.
+
+```sh
+./gradlew :forge-1.20.1:runClient -PforgePartsProbe=flywheel
+./gradlew :forge-1.20.1:runClient -PforgePartsProbe=fallback
+```
+
+The disposable client loads [the startup fixture](../../common/src/clientAcceptance/parts.js),
+checks legacy argument order, observes moving models on placed machines, and
+checks casing and item sprites. Repeat with your own pack to assess artistic
+fit and compatibility with additional renderers.

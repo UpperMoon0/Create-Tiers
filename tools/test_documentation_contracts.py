@@ -88,9 +88,10 @@ class PackAuthorDocumentationContracts(unittest.TestCase):
         actual = re.findall(r"public static [^{;]+?\s+(\w+)\s*\(", BINDING, flags=re.DOTALL)
         expected_counts = {
             "registerTiers": 1,
-            "registerTier": 1,
+            "registerTier": 6,
+            "getTierByLevel": 1,
             "registerTierStyled": 2,
-            "registerCustomTier": 1,
+            "registerCustomTier": 3,
             "registerCustomTierStyled": 2,
             "registerTierUpgrade": 2,
             "registerTierUpgrades": 1,
@@ -106,6 +107,14 @@ class PackAuthorDocumentationContracts(unittest.TestCase):
                 self.assertIn(method + "(", TIERS)
     def test_kubejs_api_reference_covers_public_binding_surface(self):
         signatures = [
+            "registerTier(name, level, maxRPM, maxSU)",
+            "registerTier(name, level, maxRPM, maxSU, color)",
+            "registerTier(name, level, maxRPM, maxSU, color, displayName)",
+            "registerTier(name, level, maxRPM, maxSU, shaftColor, cogwheelColor)",
+            "registerTier(name, level, maxRPM, maxSU, shaftColor, cogwheelColor, displayName)",
+            "registerCustomTier(namespace, name, level, maxRPM, maxSU, color)",
+            "registerCustomTier(namespace, name, level, maxRPM, maxSU, shaftColor, cogwheelColor)",
+            "getTierByLevel(level)",
             "registerTier(name, maxRPM, maxSU)",
             "registerTierStyled(name, maxRPM, maxSU, color, displayName)",
             "registerTierStyled(name, maxRPM, maxSU, shaftColor, cogwheelColor, displayName)",
