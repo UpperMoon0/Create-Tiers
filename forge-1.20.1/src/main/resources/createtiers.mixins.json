@@ -33,6 +33,7 @@
     "KineticNetworkMixin",
     "KineticNetworkMemberMixin",
     "SmartBlockEntityTierNetworkMixin",
+    "KineticMemberLevelMixin",
     "TorquePropagatorNetworkAccessor",
     "ShaftBlockMixin",
     "BeltConnectorItemMixin",

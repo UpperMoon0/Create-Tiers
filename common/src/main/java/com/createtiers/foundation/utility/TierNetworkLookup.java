@@ -26,13 +26,16 @@ public final class TierNetworkLookup {
     }
 
     public static void validateSource(KineticBlockEntity member, java.util.UUID savedEpoch) {
+        if (!(member.getLevel() instanceof ServerLevel server) || !server.getServer().isSameThread()) return;
         var current = sourceEpoch(member);
         if (current == null || current.equals(savedEpoch)) return;
         // addSilently would restore speed and a link to a different motor
         // at the same position. Let Create discover real neighbors instead.
-        member.removeSource();
-        member.updateFromNetwork(0, 0, 0);
-        member.updateSpeed = true;
+        long currentId = member.network;
+        member.clearKineticInformation();
+        // Avoid pulling saved speed from a neighbor still waiting for its
+        // own load callback. A replacement source propagates through add.
+        member.updateSpeed = !TierNetworkData.get(server).revoked(currentId);
     }
 
     public static LevelChunk loadedChunk(ServerLevel level, BlockPos pos) {

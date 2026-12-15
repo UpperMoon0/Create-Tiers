@@ -28,9 +28,14 @@ public abstract class KineticNetworkMemberMixin implements TierNetworkMemberAcce
         createtiers$sourceEpoch = TierNetworkLookup.sourceEpoch((KineticBlockEntity) (Object) this);
     }
 
+    @Override
+    public void createtiers$validateSavedSource() {
+        TierNetworkLookup.validateSource((KineticBlockEntity) (Object) this, createtiers$sourceEpoch);
+    }
+
     @Inject(method = "initialize", at = @At("HEAD"))
     private void createtiers$validateSource(CallbackInfo ci) {
-        TierNetworkLookup.validateSource((KineticBlockEntity) (Object) this, createtiers$sourceEpoch);
+        createtiers$validateSavedSource();
     }
 
     @Override
@@ -50,6 +55,7 @@ public abstract class KineticNetworkMemberMixin implements TierNetworkMemberAcce
         KineticBlockEntity self = (KineticBlockEntity) (Object) this;
         createtiers$onSuspend = null;
         createtiers$sourceEpoch = tag.hasUUID("CreateTiersSourceEpoch") ? tag.getUUID("CreateTiersSourceEpoch") : null;
+        createtiers$validateSavedSource();
         createtiers$nativeReceipt = self.hasNetwork() && !tag.contains("CreateTiersNetwork") ? self.network : null;
         createtiers$fromDisk = self.hasNetwork() ? TierNetworkSnapshot.read(tag) : null;
     }
