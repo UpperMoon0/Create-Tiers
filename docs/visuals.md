@@ -69,6 +69,8 @@ Generated upgrade recipe IDs retain the existing `createtiers:tier_upgrade/<tier
 
 Generated packs provide defaults below authored resource packs and datapacks. A normal higher-priority pack can replace generated models, textures, names, recipes and loot; replacement mining tags can remove generated entries. Saved pack selections from earlier versions are normalized without reordering the authored packs.
 
+Default shaft and gear textures use the brightest visible pixel in each source image as white before applying the tier color. This keeps highlights close to the configured RGB while retaining shadows. Animated frames share the same brightness scale. Explicit tier texture replacements bypass this step. World lighting and face shading still affect the result.
+
 Grayscale textures retain the effective source animation/texture metadata. Parent-only source models inherit their geometry and texture aliases before tier colors are applied; authored non-mechanical material faces remain unchanged. Tier names containing valid resource-path separators use Minecraft's corresponding translation keys.
 
 Standard Create encasings are discovered from Create's own encasing registry rather than maintained as an andesite/brass-only list. Special non-registry encasings such as the metal-girder shaft are handled explicitly when their interaction/loot semantics differ.

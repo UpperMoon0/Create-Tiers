@@ -27,7 +27,9 @@ and `healthy-rendered.txt` after two resource reloads. At join and after each
 reload the observer checks positive X/Y/Z partial orientation, model centers,
 and client speeds on six gearboxes and eighteen output shafts. Each casing axis
 has a +16 and a -16 RPM input. These assertions check transforms and kinetic
-state. They do not compare individual pixels or measure animation frame angles.
+state. The observer also renders shaft and cogwheel inventory models into a separate
+target and checks for highlights near the configured colors in `tints-0.png`
+through `tints-2.png`. It does not measure in-world animation frame angles.
 
 ### Local verification
 

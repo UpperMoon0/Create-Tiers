@@ -125,6 +125,8 @@ public final class ClientObservation {
         if (VisualCustomizationChecks.verify(mc, "acceptance"))
             publish("custom-visuals-after-reload-" + reloads + ".txt", "independent baked shaft/item sprites, partial override, neutral tint and unchanged control");
         RENDERER.verify(mc.level);
+        if (!System.getProperty("ct.acceptance.renderer", "").isEmpty())
+            TintSample.verify(mc, Path.of(EVIDENCE, "tints-" + reloads + ".png"), SHAFT_COLOR, COG_COLOR);
         PartialOrientationChecks.verify();
         publish("partial-orientation-after-reload-" + reloads + ".txt",
                 "actual upstream helper: source Y aligns to positive X/Y/Z; center 0.5/0.5/0.5 preserved");
