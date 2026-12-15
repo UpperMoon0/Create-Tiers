@@ -125,6 +125,19 @@ public class ModClient {
     }
 
     @SubscribeEvent
+    public static void registerRelayLayers(net.neoforged.fml.event.lifecycle.FMLClientSetupEvent event) {
+        // Create's clutch and gearshift faceplates use transparent pixels over recessed shafts.
+        // Sharing their blockstates does not carry over the per-block render layer.
+        event.enqueueWork(() -> {
+            var layer = net.minecraft.client.renderer.RenderType.cutoutMipped();
+            for (var block : ModBlocks.CLUTCHES)
+                net.minecraft.client.renderer.ItemBlockRenderTypes.setRenderLayer(block, layer);
+            for (var block : ModBlocks.GEARSHIFTS)
+                net.minecraft.client.renderer.ItemBlockRenderTypes.setRenderLayer(block, layer);
+        });
+    }
+
+    @SubscribeEvent
     public static void registerVisualizers(EntityRenderersEvent.RegisterRenderers event) {
         SimpleBlockEntityVisualizer.builder(ModBlocks.TIERED_SHAFT.get())
                 .factory(TieredShaftVisual::create)
