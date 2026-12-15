@@ -65,6 +65,27 @@ class TierVisualOverridesTest {
     }
 
     @Test
+    void catalogDescribesDirectMaterialsAndInheritedModelsWithoutMutatingThem() {
+        var block = JsonParser.parseString("""
+                {"textures":{"particle":"createtiers:block/grayscale/axis",
+                "0":"createtiers:block/grayscale/axis","1":"create:block/brass_casing"}}
+                """);
+        var item = JsonParser.parseString("""
+                {"parent":"createtiers:block/alloy/steel/shaft"}
+                """);
+        var roles = TierVisualOverrides.describe("alloy/steel", Map.of(
+                id("createtiers:models/block/alloy/steel/shaft"), block,
+                id("createtiers:models/item/shaft_alloy/steel"), item,
+                id("other:models/item/shaft_alloy/steel"), item));
+        assertEquals(Set.of("block/shaft", "item/shaft"), roles.keySet());
+        var shaft = roles.getAsJsonObject("block/shaft");
+        assertEquals("createtiers:models/block/alloy/steel/shaft.json", shaft.get("resource").getAsString());
+        assertEquals(JsonParser.parseString("[\"shaft_side\"]"), shaft.get("materials"));
+        assertEquals(item.getAsJsonObject().get("parent"), roles.getAsJsonObject("item/shaft").get("parent"));
+        assertEquals(3, block.getAsJsonObject().getAsJsonObject("textures").size());
+    }
+
+    @Test
     void modelRolesAreIndependentOfUpstreamTextureSlotsAndNestedTierNames() {
         assertEquals("block/shaft_half", TierVisualOverrides.modelRole("alloy/steel",
                 id("createtiers:models/block/alloy/steel/shaft_half")));

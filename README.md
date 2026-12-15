@@ -154,6 +154,15 @@ CreateTiers.registerTiers([
 ])
 ```
 
+To discover the roles in your pack, add the client JVM option
+`-Dcreatetiers.dumpVisualRoles=true` and reload resources with F3+T.
+Open `createtiers_dump/visual-roles.json` in the game directory. Under each
+tier name, each model role lists the generated resource, its parent when
+present and the materials it declares directly before visual overrides.
+For an inherited texture, follow the parent model. An empty list means
+the model has no directly replaceable grayscale slots. Remove the option
+to stop rewriting the catalog on reload.
+
 Semantic material roles are `shaft_side`, `shaft_end`, `cogwheel_shaft`, `small_gear` and
 `large_gear`. They replace only the generated mechanical grayscale materials, including particle
 references, never unrelated authored casing textures. Model-specific replacements win over the

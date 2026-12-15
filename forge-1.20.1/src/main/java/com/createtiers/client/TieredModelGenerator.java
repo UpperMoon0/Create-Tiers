@@ -52,13 +52,16 @@ public class TieredModelGenerator {
         Map<ResourceLocation, JsonElement> models = new HashMap<>();
         Map<ResourceLocation, JsonObject> blockstates = new HashMap<>();
 
+        JsonObject catalog = Boolean.getBoolean("createtiers.dumpVisualRoles") ? new JsonObject() : null;
         for (Tier tier : TierRegistry.getAllTiers()) {
             Map<ResourceLocation, JsonElement> tierModels = new HashMap<>();
             generateTierModels(tier, tierModels, blockstates, resourceManager);
+            if (catalog != null) catalog.add(tier.getName(), TierVisualOverrides.describe(tier.getName(), tierModels));
             TierVisualOverrides.apply(tier, tierModels, resourceManager);
             models.putAll(tierModels);
         }
 
+        if (catalog != null) TierVisualOverrides.dump(catalog);
         DynamicResourcePack.setModels(models);
         DynamicResourcePack.setBlockstates(blockstates);
 

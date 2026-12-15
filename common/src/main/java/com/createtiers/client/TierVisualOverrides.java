@@ -8,6 +8,10 @@ import com.google.gson.JsonObject;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.ResourceManager;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
@@ -39,6 +43,51 @@ public final class TierVisualOverrides {
             case "large_cogwheel" -> "large_gear";
             default -> null;
         };
+    }
+
+    // Read the original model before replacing materials or delegating to a pack parent.
+    // Names supplied by packs are JSON keys only, never output paths.
+    static JsonObject describe(String tier, Map<ResourceLocation, JsonElement> models) {
+        JsonObject result = new JsonObject();
+        for (var id : new TreeSet<>(models.keySet())) {
+            String role = modelRole(tier, id);
+            var value = models.get(id);
+            if (role == null || !value.isJsonObject()) continue;
+            var model = value.getAsJsonObject();
+            var row = new JsonObject();
+            row.addProperty("resource", id + ".json");
+            if (model.has("parent")) row.add("parent", model.get("parent").deepCopy());
+            var materials = new TreeSet<String>();
+            if (model.has("textures") && model.get("textures").isJsonObject()) {
+                for (var entry : model.getAsJsonObject("textures").entrySet()) {
+                    var texture = entry.getValue();
+                    if (!texture.isJsonPrimitive() || !texture.getAsJsonPrimitive().isString()) continue;
+                    String name = material(texture.getAsString());
+                    if (name != null) materials.add(name);
+                }
+            }
+            var names = new com.google.gson.JsonArray();
+            materials.forEach(names::add);
+            row.add("materials", names);
+            result.add(role, row);
+        }
+        return result;
+    }
+
+    static void dump(JsonObject tiers) {
+        Path directory = Path.of("createtiers_dump");
+        try {
+            Files.createDirectories(directory);
+            Path temp = Files.createTempFile(directory, "visual-roles-", ".tmp");
+            try {
+                Files.writeString(temp, new com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(tiers));
+                Files.move(temp, directory.resolve("visual-roles.json"), StandardCopyOption.REPLACE_EXISTING);
+            } finally {
+                Files.deleteIfExists(temp);
+            }
+        } catch (IOException failure) {
+            CreateTiers.LOGGER.warn("Cannot write optional Create Tiers visual role catalog", failure);
+        }
     }
 
     public static void apply(Tier tier, Map<ResourceLocation, JsonElement> generated, ResourceManager resources) {

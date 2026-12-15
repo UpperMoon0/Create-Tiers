@@ -6,6 +6,7 @@
 
 ### Added
 
+- Optional client visual role catalog for pack authors via `-Dcreatetiers.dumpVisualRoles=true` (#16).
 - Opt-in independent RPM and SU specialization; ordinary monotonic tier progression remains the default (#17).
 - Selectable shaft, cogwheel, gearbox and control component families, including attached-upgrade-only tiers (#17).
 - Per-tier semantic texture, generated model and partial overrides, with per-model material choices and independent shaft/cogwheel tint controls (#16).
@@ -14,6 +15,7 @@
 
 ### Fixed
 
+- Validate the native rotation speed controller and adapter source without reading Create server configuration during NeoForge client startup (#18, #27).
 - Persist uncapped kinetic generation, individual member contributions and unloaded limiting tiers across chunk eviction, save/reload and restart (#11).
 - Preserve inactive tier/source identity and prevent unintentional removal of generated registry IDs from existing worlds (#12).
 - Index finalized tier and block alias lookups, reject unknown KubeJS fields atomically, and avoid generated recipe/translation key collisions (#13–15, #28).
