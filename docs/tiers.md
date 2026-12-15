@@ -131,6 +131,9 @@ Batch declarations reject unknown keys before committing any entries. Check the 
 
 | API | Purpose / constraints |
 | --- | --- |
+| `configureTransformers({ automatic?, includeSpecialized?, excludePairs? })` | Set [automatic pairing rules](transmissions.md#automatic-pairs) after registering tiers. Each call replaces all previous options. Omitted options revert to defaults. |
+| `registerTransformer({ name, inputTier, outputTier, ... })` | Register a [cartridge profile](transmissions.md#configure-a-cartridge) after both tiers exist. An explicit profile suppresses automatic pairing in both directions. |
+| `getTierByLevel(level)` | Legacy lookup for tiers registered with an explicit numeric level. [Migrate to named lookups](#migrating-startup-scripts-with-level) before removing levels. |
 | `registerTier(name, maxRPM, maxSU)` | Register a `createtiers:<name>` tier with white default colors. |
 | `registerTierStyled(name, maxRPM, maxSU, color, displayName)` | Register one tier using the same RGB color for shaft and cogwheel. |
 | `registerTierStyled(name, maxRPM, maxSU, shaftColor, cogwheelColor, displayName)` | Register one tier with separate 24-bit RGB colors. |
