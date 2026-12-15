@@ -1,6 +1,9 @@
 package com.createtiers.api;
 
+import com.simibubi.create.AllBlocks;
 import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
+import com.simibubi.create.content.kinetics.speedController.SpeedControllerBlockEntity;
+import com.simibubi.create.foundation.block.IBE;
 import com.simibubi.create.content.kinetics.gauge.GaugeBlock;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -111,6 +114,16 @@ public final class TierUpgradeRegistry {
                     "Tier upgrade item '" + itemId + "' must have a block entity");
         }
 
+        // The native controller reads Create's server config in addBehaviours.
+        // NeoForge has no server config during client common setup. Validate the
+        // exact registered controller against its declared type without building
+        // a live instance. Addons and other blocks still undergo the full probe.
+        if (block == AllBlocks.ROTATION_SPEED_CONTROLLER.get()
+                && block instanceof IBE<?> provider
+                && provider.getBlockEntityClass() == SpeedControllerBlockEntity.class
+                && provider.getBlockEntityType().isValid(block.defaultBlockState())) {
+            return;
+        }
         BlockEntity blockEntity = entityBlock.newBlockEntity(BlockPos.ZERO, block.defaultBlockState());
         if (!(blockEntity instanceof KineticBlockEntity kinetic)) {
             throw new IllegalArgumentException(
