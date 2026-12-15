@@ -1,10 +1,14 @@
 // Create Tiers - KubeJS server recipe example
 //
 // Put custom progression recipes in kubejs/server_scripts.
-// The item+tier pair must already be authorized from startup_scripts with
-// registerTierUpgrade(..., false) or registerTierUpgrades(... defaultRecipe: false).
+// Use with startup_scripts/example.js.
 
 ServerEvents.recipes(event => {
+    // The Advanced water wheel fallback consumes the generated Advanced shaft.
+    event.shapeless('createtiers:shaft_basic', ['create:shaft', 'minecraft:copper_ingot'])
+    event.shapeless('createtiers:shaft_advanced', ['create:shaft', 'minecraft:iron_ingot'])
+
+    // The large wheel upgrade is authorized with defaultRecipe: false.
     const advancedWheel = CreateTiers.tieredItem('create:large_water_wheel', 'advanced')
 
     event.shaped(advancedWheel, [

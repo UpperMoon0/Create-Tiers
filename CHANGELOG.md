@@ -17,7 +17,10 @@
 
 - Forge now rejects mismatched tier and upgrade definitions during login, before the player enters the world (#19).
 - Validate the native rotation speed controller and adapter source without reading Create server configuration during NeoForge client startup (#18, #27).
-- Persist uncapped kinetic generation, individual member contributions and unloaded limiting tiers across chunk eviction, save/reload and restart (#11).
+- Prevent a single-player crash when loading generated speed controller recipes before Create's server configuration is ready (#18, #27).
+- Keep the RPM editor title and hint sharp when menu background blur is enabled (#27).
+- Restore stress, member counts and unloaded tier limits even when the first chunk to load predates the network's first tier. Prevent stale power and rotation after removing or replacing a generator at the same position (#11).
+- Resume Schematicannon printing when another player completes a target while the cannon waits for materials (#24–26).
 - Preserve inactive tier/source identity and prevent unintentional removal of generated registry IDs from existing worlds (#12).
 - Index finalized tier and block alias lookups, reject unknown KubeJS fields atomically, and avoid generated recipe/translation key collisions (#13–15, #28).
 - Preserve authorized attached item identity in state-level and contraption loot, honor authored powered-shaft loot, and normalize powered shafts during capture (#20–23).

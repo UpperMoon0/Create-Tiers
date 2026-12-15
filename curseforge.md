@@ -6,6 +6,8 @@ Define your own **Max RPM**, **Max Stress Units (SU)**, colors, and progression,
 
 Create Tiers was inspired by the tiered kinetic progression found in [Greate](https://github.com/GreateBeyondTheHorizon/Greate), while keeping the system standalone and pack-author controlled.
 
+**Getting started** — The mod ships without preset tiers. Pack authors can use the [KubeJS quick start](https://github.com/UpperMoon0/Create-Tiers#pack-author-quick-start) to register tiers and add survival recipes for the shafts used by upgrades. Install matching startup scripts on the client and server, then restart both.
+
 ## Key Features
 
 * **Dynamic Tier Registration** — Register custom tiers during startup with unique names, limits and colors.

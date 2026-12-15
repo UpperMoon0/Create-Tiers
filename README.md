@@ -15,6 +15,10 @@ The versions above are the configured dependency targets. See [TESTING.md](TESTI
 
 ## Pack-author quick start
 
+Create Tiers ships without preset tiers. A pack must register them through KubeJS or a Java addon. The three tiers below are examples. They appear only in installations that load the script.
+
+Use the inline scripts below **or** the linked example files. Installing both registers the same tiers twice.
+
 Create Tiers has two startup registries, and their order matters:
 
 ```javascript
@@ -44,10 +48,27 @@ Tiers without the `shafts` component must use `defaultRecipe: false` and a custo
 
 If `defaultRecipe: false` is used, put the actual crafting or machine recipes in **`kubejs/server_scripts`**. Recipe scripts are separate from startup registration; they do not create tiers or authorize new item+tier variants.
 
+### Craft your first tiered shaft
+
+Save this companion script as `kubejs/server_scripts/create_tiers.js` to give the first two shafts survival recipes.
+
+```javascript
+ServerEvents.recipes(event => {
+  event.shapeless('createtiers:shaft_basic', ['create:shaft', 'minecraft:copper_ingot'])
+  event.shapeless('createtiers:shaft_advanced', ['create:shaft', 'minecraft:iron_ingot'])
+})
+```
+
+With the inline startup script, craft a Create shaft with an iron ingot, then combine the Advanced shaft with a large water wheel. The fallback recipe consumes the shaft. The Elite wheel still needs a custom recipe because its fallback is disabled.
+
+### Why two shafts can look alike
+
+The generated `createtiers:shaft_advanced` and a `create:shaft` carrying the Advanced tier are distinct items. Registering `registerTierUpgrade('create:shaft', 'advanced')` alongside the generated shaft can show both in the creative tab. Press **F3 + H** and hover over each to compare item IDs. For a single entry, keep the generated shaft and omit the extra upgrade registration when designing the pack. The fallback recipe requires the generated shaft.
+
 The checked-in examples mirror this layout:
 
-- `kubejs/startup_scripts/example.js` — tier definitions first, then upgrade authorization.
-- `kubejs/server_scripts/example_recipes.js` — custom recipes using already-registered `tieredItem(...)` outputs.
+- [Startup example](kubejs/startup_scripts/example.js) registers four tiers and enables the Advanced **regular** water wheel fallback.
+- [Recipe example](kubejs/server_scripts/example_recipes.js) supplies the starter shafts and a custom Advanced **large** water wheel recipe.
 
 ## What it does
 
@@ -407,9 +428,15 @@ as a substitute for migration. Ordinary capability changes with unchanged IDs ar
 
 Tiered networks save raw generator capacity separately from Create's effective,
 tier-clamped capacity. The dimension's `createtiers_networks` saved data records
-the current generation UUID for each managed network. A returning member can
-restore offline power only when its network ID and generation match that record.
-A missing or outdated record means the network relies on loaded generators.
+the generation UUID, member count, total stress and tier limits for each managed
+network. These totals take precedence even if the first chunk to reload was saved
+before the first tier was added. A returning member needs a matching network ID
+and generation to restore offline power.
+
+Removing a source leaves a persistent record even if no members remain loaded.
+An older consumer cannot restore the removed generator's power from Create's
+saved capacity. A replacement motor at the same position starts a new source.
+Old connections must reconnect through Create before they can transmit rotation.
 
 Chunk unloading suspends a member without forcing its chunk to load. Adding or
 removing a member revokes unverified offline power. Unloaded stress and tier
