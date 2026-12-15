@@ -46,7 +46,6 @@ sourceSets {
             srcDir 'src/main/resources'
             srcDir 'src/generated/resources'
             exclude 'pack.mcmeta'
-            exclude 'createtiers.png'
         }
     }
     test {

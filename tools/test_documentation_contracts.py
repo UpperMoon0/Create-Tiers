@@ -6,12 +6,34 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 README = (ROOT / "README.md").read_text(encoding="utf-8")
 TESTING = (ROOT / "TESTING.md").read_text(encoding="utf-8")
+DOCS = ROOT / "docs"
+START = (DOCS / "getting-started.md").read_text(encoding="utf-8")
+UPGRADES = (DOCS / "upgrades.md").read_text(encoding="utf-8")
+TIERS = (DOCS / "tiers.md").read_text(encoding="utf-8")
+RECOVERY = (DOCS / "recovery.md").read_text(encoding="utf-8")
+EVIDENCE = (DOCS / "testing/evidence.md").read_text(encoding="utf-8")
+WORLDS = (DOCS / "testing/worlds.md").read_text(encoding="utf-8")
+NEOFORGE = (DOCS / "testing/neoforge.md").read_text(encoding="utf-8")
 RECOVERY_COMMANDS = (ROOT / "common/src/main/java/com/createtiers/foundation/utility/TierSchematicRecoveryCommands.java").read_text(encoding="utf-8")
 CURSEFORGE = (ROOT / "curseforge.md").read_text(encoding="utf-8")
-STARTUP_EXAMPLE = (ROOT / "kubejs/startup_scripts/example.js").read_text(encoding="utf-8")
-SERVER_EXAMPLE = (ROOT / "kubejs/server_scripts/example_recipes.js").read_text(encoding="utf-8")
+STARTUP_EXAMPLE = (ROOT / "examples/kubejs/startup_scripts/example.js").read_text(encoding="utf-8")
+SERVER_EXAMPLE = (ROOT / "examples/kubejs/server_scripts/example_recipes.js").read_text(encoding="utf-8")
 BINDING = (ROOT / "common/src/main/java/com/createtiers/integration/kubejs/CreateTiersBinding.java").read_text(encoding="utf-8")
 
+
+class GuideNavigationTests(unittest.TestCase):
+    def test_guide_navigation_and_examples(self):
+        guides = set(DOCS.rglob("*.md"))
+        linked = set()
+        for page in [ROOT / "README.md", ROOT / "TESTING.md", *guides]:
+            for link in re.findall(r"\]\(([^)]+)\)", page.read_text(encoding="utf-8")):
+                if link.startswith(("https://", "http://", "#")):
+                    continue
+                target = (page.parent / link.split("#")[0]).resolve()
+                self.assertTrue(target.exists(), f"{page.name} links to missing {link}")
+                if page.name in ("README.md", "TESTING.md"):
+                    linked.add(target)
+        self.assertEqual(guides - linked, set(), "Add every guide to a documentation index")
 
 class PackAuthorDocumentationContracts(unittest.TestCase):
     def test_supported_versions_and_dependencies_are_prominent(self):
@@ -36,30 +58,30 @@ class PackAuthorDocumentationContracts(unittest.TestCase):
             self.assertIn(phrase, CURSEFORGE)
 
     def test_startup_registration_order_is_explicit_and_example_matches(self):
-        self.assertIn("must run before", README)
+        self.assertIn("must run before", START)
         self.assertLess(
             STARTUP_EXAMPLE.index("CreateTiers.registerTiers("),
             STARTUP_EXAMPLE.index("CreateTiers.registerTierUpgrades("),
         )
 
     def test_deployment_and_restart_contract_is_documented(self):
-        self.assertIn("kubejs/startup_scripts", README)
-        self.assertIn("full game/server restart", README)
-        self.assertIn("modpack client and dedicated server", README)
-        self.assertIn("kubejs/server_scripts", README)
+        self.assertIn("kubejs/startup_scripts", START)
+        self.assertIn("full game/server restart", START)
+        self.assertIn("modpack client and dedicated server", START)
+        self.assertIn("kubejs/server_scripts", START)
 
     def test_direct_targets_are_distinguished_from_compatibility_states(self):
-        self.assertIn("Direct upgrade targets vs compatibility states", README)
-        self.assertIn("belt segments do not have a normal block item", README)
-        self.assertIn("Steam Engine itself is **not** a valid upgrade target", README)
-        self.assertIn("that block entity is a Create `KineticBlockEntity`", README)
+        self.assertIn("Direct upgrade targets vs compatibility states", UPGRADES)
+        self.assertIn("belt segments do not have a normal block item", UPGRADES)
+        self.assertIn("Steam Engine itself is **not** a valid upgrade target", UPGRADES)
+        self.assertIn("that block entity is a Create `KineticBlockEntity`", UPGRADES)
 
     def test_recipe_progression_and_data_semantics_are_explicit(self):
-        self.assertIn("does **not** enforce a Basic -> Advanced -> Elite chain", README)
-        self.assertIn("defaultRecipe: false", README)
-        self.assertIn("built-in Create Tiers fallback recipe", README)
-        self.assertIn("starts from a **new `ItemStack`", README)
-        self.assertIn("does **not** automatically copy arbitrary NBT/components", README)
+        self.assertIn("does **not** enforce a Basic -> Advanced -> Elite chain", UPGRADES)
+        self.assertIn("defaultRecipe: false", UPGRADES)
+        self.assertIn("built-in Create Tiers fallback recipe", UPGRADES)
+        self.assertIn("starts from a **new `ItemStack`", UPGRADES)
+        self.assertIn("does **not** automatically copy arbitrary NBT/components", UPGRADES)
         self.assertIn("fresh output stack", SERVER_EXAMPLE)
 
     def test_documented_api_tracks_actual_public_binding_methods(self):
@@ -81,7 +103,7 @@ class PackAuthorDocumentationContracts(unittest.TestCase):
         for method, count in expected_counts.items():
             with self.subTest(method=method):
                 self.assertEqual(count, actual.count(method))
-                self.assertIn(method + "(", README)
+                self.assertIn(method + "(", TIERS)
     def test_kubejs_api_reference_covers_public_binding_surface(self):
         signatures = [
             "registerTier(name, maxRPM, maxSU)",
@@ -101,12 +123,12 @@ class PackAuthorDocumentationContracts(unittest.TestCase):
         ]
         for signature in signatures:
             with self.subTest(signature=signature):
-                self.assertIn(signature, README)
+                self.assertIn(signature, TIERS)
 
-        self.assertIn("positive whole 32-bit integers", README)
-        self.assertIn("0x000000", README)
-        self.assertIn("0xFFFFFF", README)
-        self.assertIn("valid lowercase Minecraft resource paths", README)
+        self.assertIn("positive whole 32-bit integers", TIERS)
+        self.assertIn("0x000000", TIERS)
+        self.assertIn("0xFFFFFF", TIERS)
+        self.assertIn("valid lowercase Minecraft resource paths", TIERS)
 
 
 class RecoveryAndAcceptanceDocumentationContracts(unittest.TestCase):
@@ -116,12 +138,12 @@ class RecoveryAndAcceptanceDocumentationContracts(unittest.TestCase):
                 "inspect_escrow <entry>", "acknowledge <transaction> <fingerprint>",
                 "acknowledge_escrow <entry> <fingerprint>"):
             with self.subTest(command=command):
-                self.assertIn("/createtiers recovery " + command, README)
+                self.assertIn("/createtiers recovery " + command, RECOVERY)
                 self.assertIn('Commands.literal("' + command.split()[0] + '")', RECOVERY_COMMANDS)
         for phrase in ("permission level 2", "requires level 4", "zero-based page",
                        "current dimension", "PENDING", "QUARANTINED", "entry=", "parent=",
                        "CTJ2", "incomplete legacy frame"):
-            self.assertIn(phrase, README)
+            self.assertIn(phrase, RECOVERY)
         self.assertIn("source.hasPermission(2)", RECOVERY_COMMANDS)
         self.assertIn("source.hasPermission(4)", RECOVERY_COMMANDS)
         self.assertIn('Commands.argument("fingerprint"', RECOVERY_COMMANDS)
@@ -136,18 +158,18 @@ class RecoveryAndAcceptanceDocumentationContracts(unittest.TestCase):
                 "build/world-shards/<shard>/<case>/evidence/<phase>.json",
                 "build/handshake/<target>/result.json",
                 "build/handshake/<target>/<case>/.ct-acceptance"):
-            self.assertIn(path, TESTING)
-        self.assertIn("--family network", TESTING)
+            self.assertIn(path, EVIDENCE)
+        self.assertIn("--family network", WORLDS)
         self.assertIn("git rev-parse HEAD", TESTING)
-        for doc in [ROOT / "TESTING.md", *sorted((ROOT / "docs").rglob("*.md"))]:
+        for doc in [ROOT / "README.md", ROOT / "TESTING.md", *sorted((ROOT / "docs").rglob("*.md"))]:
             text = doc.read_text(encoding="utf-8")
             self.assertNotRegex(text, r"(?i)github\.com/UpperMoon0/(?:[^/]+-CICD|MC-Modding-Src)/")
             self.assertNotRegex(text, r"on-prem-\d+|/root/|/opt/")
-        self.assertIn("X11/Xvfb capture is available only for local diagnostics", TESTING)
-        self.assertIn("third boot per", TESTING)
-        self.assertIn("staging-all", TESTING)
-        self.assertIn("escrow-publication-all", TESTING)
-        self.assertIn("escrow command", TESTING)
+        self.assertIn("X11/Xvfb capture is available only for local diagnostics", NEOFORGE)
+        self.assertIn("third boot per", WORLDS)
+        self.assertIn("staging-all", WORLDS)
+        self.assertIn("escrow-publication-all", WORLDS)
+        self.assertIn("escrow command", EVIDENCE)
 
 
 if __name__ == "__main__":

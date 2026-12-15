@@ -6,7 +6,7 @@ Define your own **Max RPM**, **Max Stress Units (SU)**, colors, and progression,
 
 Create Tiers was inspired by the tiered kinetic progression found in [Greate](https://github.com/GreateBeyondTheHorizon/Greate), while keeping the system standalone and pack-author controlled.
 
-**Getting started** — The mod ships without preset tiers. Pack authors can use the [KubeJS quick start](https://github.com/UpperMoon0/Create-Tiers#pack-author-quick-start) to register tiers and add survival recipes for the shafts used by upgrades. Install matching startup scripts on the client and server, then restart both.
+**Getting started** — The mod ships without preset tiers. Pack authors can use the [KubeJS quick start](https://github.com/UpperMoon0/Create-Tiers/blob/main/docs/getting-started.md) to register tiers and add survival recipes for the shafts used by upgrades. Install matching startup scripts on the client and server, then restart both.
 
 ## Key Features
 
@@ -26,7 +26,7 @@ Create Tiers was inspired by the tiered kinetic progression found in [Greate](ht
 
 ## World and pack configuration
 
-Ordinary tiers and existing registry IDs remain unchanged by default. For advanced pack configuration, the optional startup fields `specialized`, `components`, and `visuals` provide independent RPM/SU choices, native component-family selection, and tier-scoped textures/models. Refer to the [pack-author API](https://github.com/UpperMoon0/Create-Tiers/blob/main/README.md) for semantic roles and examples.
+Ordinary tiers and existing registry IDs remain unchanged by default. For advanced pack configuration, the optional startup fields `specialized`, `components`, and `visuals` provide independent RPM/SU choices, native component-family selection, and tier-scoped textures/models. Refer to the [visual resource guide](https://github.com/UpperMoon0/Create-Tiers/blob/main/docs/visuals.md) for semantic roles and examples.
 
 Back up existing worlds before changing tier names or generated component families. The registry manifest protects against missing intrinsic IDs. Schematic payment recovery quarantines ambiguous transactions after an unclean shutdown instead of risking duplicate refunds; use the documented operator inspection and reconciliation commands.
 
@@ -126,7 +126,7 @@ Create Tiers is intended to be progression-friendly without forcing a specific p
 
 ## Documentation and Support
 
-* [Pack-author guide and KubeJS API reference](https://github.com/UpperMoon0/Create-Tiers/blob/main/README.md)
+* [Pack-author guide and KubeJS API reference](https://github.com/UpperMoon0/Create-Tiers/blob/main/docs/README.md)
 * [Changelog](https://github.com/UpperMoon0/Create-Tiers/blob/main/CHANGELOG.md)
 * [Report a bug or request a feature](https://github.com/UpperMoon0/Create-Tiers/issues)
 
