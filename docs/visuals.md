@@ -1,6 +1,6 @@
 # Textures and models
 
-[All guides](README.md) · [Project home](../README.md)
+[All guides](README.md) Â· [Project home](../README.md)
 
 ## Change one part
 
@@ -58,17 +58,31 @@ still controls which block families exist.
 
 ### Find a part in your pack
 
-1. Use F3+H and hover the item for its ID, such as `create:hose_pulley`.
-2. Add `-Dcreatetiers.dumpVisualRoles=true` to the client JVM arguments.
-   Launch the game and press F3+T. Open `createtiers_dump/visual-roles.json`
-   in that instance's game directory.
-3. Search for `hose_pulley` under `$createPartials`. Copy the entire model ID
-   into `visuals.components['create:hose_pulley']`. Under `materials`, use
-   the **key** on the left, including numeric strings. The value on the right
-   identifies the texture. You can also use exact names from `elements`.
-4. Look under `$components` for an authorized block's `inventory` and `body`.
-   They may have different slots. For shared shafts or gears, look under your
-   tier's `movingParts.parts`. Restart after editing the startup script.
+In a world, run **`/createtiers visuals open`**. The client exports the
+current models and asks your operating system to open Part Finder. Both commands
+run locally without operator permissions or a separate download.
+
+1. Press F3+H and hover an item to find its ID, for example `create:hose_pulley`.
+2. Search for `hose_pulley`, select `create:block/hose_pulley/hose_coil`,
+   and choose a slot or named element. Verify the block ID or enter it if blank.
+3. Pick a color and copy the snippet into your tier’s `visuals.components`.
+   If the block already has an entry, merge the part into that entry.
+   Restart after editing the startup script.
+
+Use **`/createtiers visuals export`** to write the same two files without
+opening the browser. Both commands replace the following files in your game directory.
+
+- `createtiers/part-finder.html` works offline and includes the catalog.
+  Open it manually if the system browser does not launch.
+- `createtiers/visual-roles.json` is the raw catalog. Under `$createPartials`,
+  use the full model ID as the part key. Material keys on the left, including
+  numeric strings, identify the slots. Values on the right identify the textures.
+  Exact names from `elements` also work.
+  Check `$components` for authorized blocks’ `inventory` and `body` entries,
+  and `$movingParts.parts` for shared shafts and gears.
+
+After changing resource packs, press F3+T and let the reload finish.
+Run either command again to refresh the snapshot. Part Finder never edits scripts.
 
 [Crushing wheel and hose example](../examples/kubejs/crusher_and_hose.js)
 
@@ -122,7 +136,7 @@ CreateTiers.registerTiers([
 ])
 ```
 
-To discover the roles in your pack, add the client JVM option
+For the previous automatic JSON dump on every resource reload, add the client JVM option
 `-Dcreatetiers.dumpVisualRoles=true` and reload resources with F3+T.
 Open `createtiers_dump/visual-roles.json` in the game directory. Under each
 tier name, each model role lists the generated resource, its parent when
@@ -172,4 +186,4 @@ Standard Create encasings are discovered from Create's own encasing registry rat
 
 ---
 
-[Next guide · Java addon adapters](addons.md)
+[Next guide Â· Java addon adapters](addons.md)

@@ -61,6 +61,13 @@ final class PartModels {
 
     // This optional discovery pass lists assets, not a claim that every renderer uses a partial.
     static void describeSources(JsonObject catalog, ResourceManager resources) {
+        var moving = new JsonObject();
+        moving.add("parts", describe(SHARED, resources));
+        VisualPartRegistry.components().forEach((block, slots) ->
+                moving.add(block.toString(), describe(slots, resources)));
+        // Keep the old per-tier layout for existing readers, including the JVM flag.
+        catalog.entrySet().forEach(entry -> entry.getValue().getAsJsonObject().add("movingParts", moving));
+        catalog.add("$movingParts", moving);
         var paths = new java.util.TreeMap<String, ResourceLocation>();
         for (var field : com.simibubi.create.AllPartialModels.class.getFields()) {
             if (field.getType() != PartialModel.class || !java.lang.reflect.Modifier.isStatic(field.getModifiers())) continue;
@@ -91,18 +98,10 @@ final class PartModels {
         return Compat.rl(owner.getNamespace(), (item ? "item/" : "block/") + path);
     }
 
-    static void generate(Tier tier, Map<ResourceLocation, JsonElement> output, ResourceManager resources,
-            JsonObject catalog) {
+    static void generate(Tier tier, Map<ResourceLocation, JsonElement> output, ResourceManager resources) {
         var visuals = tier.getVisuals();
-        if (!visuals.hasParts() && catalog == null) return;
-        var registered = VisualPartRegistry.components();
-        if (catalog != null) {
-            var entries = new JsonObject();
-            entries.add("parts", describe(SHARED, resources));
-            registered.forEach((block, slots) -> entries.add(block.toString(), describe(slots, resources)));
-            catalog.add("movingParts", entries);
-        }
         if (!visuals.hasParts()) return;
+        var registered = VisualPartRegistry.components();
         var generator = new PartModels.Builder(tier, resources, output);
         visuals.parts().forEach((name, style) -> generator.add(null, name, SHARED.get(name), style));
         visuals.components().forEach((owner, parts) -> {

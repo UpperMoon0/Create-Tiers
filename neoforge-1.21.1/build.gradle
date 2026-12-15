@@ -328,7 +328,6 @@ if (providers.gradleProperty('rendererProbe').isPresent()) {
             systemProperty 'ct.acceptance.seedTier', 'true'
             systemProperty 'ct.acceptance.resultDir', runDir.absolutePath
             systemProperty 'ct.acceptance.renderer', mode
-            systemProperty 'createtiers.dumpVisualRoles', 'true'
         }
     }
     tasks.named('runClient').configure {

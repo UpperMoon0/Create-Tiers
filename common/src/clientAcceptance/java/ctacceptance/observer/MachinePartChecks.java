@@ -58,6 +58,7 @@ public final class MachinePartChecks {
         mc.player.setYRot(0);
         mc.player.setXRot(-22);
         if (READS.containsAll(REQUIRED)) {
+            verifyExport(mc);
             BodyChecks.verify(mc, mixer);
             verifyItem(mc);
             return true;
@@ -70,6 +71,24 @@ public final class MachinePartChecks {
     public static void reset() {
         READS.clear();
         deadline = 0;
+    }
+
+    private static void verifyExport(Minecraft mc) {
+        var directory = mc.gameDirectory.toPath().resolve("createtiers");
+        try {
+            var page = directory.resolve("part-finder.html");
+            if (mc.player.connection.getCommands().findNode(java.util.List.of("createtiers", "visuals", "open")) == null)
+                throw new AssertionError("Missing Part Finder open command");
+            java.nio.file.Files.deleteIfExists(page);
+            mc.player.connection.sendCommand("createtiers visuals export");
+            String html = java.nio.file.Files.readString(page);
+            String json = java.nio.file.Files.readString(directory.resolve("visual-roles.json"));
+            if (!html.contains(json) || !json.contains("create:block/hose_pulley/hose_coil")
+                    || !json.contains("parts_test") || html.contains("__CT_CATALOG__"))
+                throw new AssertionError("Part Finder export missing current assets");
+        } catch (java.io.IOException error) {
+            throw new AssertionError("Client command did not export Part Finder", error);
+        }
     }
 
     private static void verifyItem(Minecraft mc) {

@@ -264,7 +264,6 @@ if (providers.gradleProperty('forgePartsProbe').isPresent()) {
         property 'ct.acceptance.renderer', mode
         property 'ct.forgeAcceptance.head', revision
         property 'ct.forgeAcceptance.resultDir', probeDir.absolutePath
-        property 'createtiers.dumpVisualRoles', 'true'
         args '--mixin', 'ct_parts.mixins.json'
         mods { ct_forge_production_observer { source forgeAcceptance } }
     }

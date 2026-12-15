@@ -13,7 +13,7 @@
 - [Pack-author quick start](getting-started.md) — Register tiers and craft your first upgraded wheel.
 - [Tier configuration and KubeJS API](tiers.md) — Set speed and stress limits, choose component families and look up API signatures.
 - [Upgrades and recipes](upgrades.md) — Choose eligible blocks, design progression and preserve item data.
-- [Textures and models](visuals.md) — Customize shafts, cogwheels, partial models and generated resources.
+- [Textures and models](visuals.md) — Use `/createtiers visuals open` to find parts, customize shafts and cogwheels, and inspect generated resources.
 
 Use the [KubeJS example scripts](../examples/kubejs) together in a test instance. They are separate from the mod JAR.
 
