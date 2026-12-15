@@ -41,6 +41,15 @@ final class TierSchematicEscrow {
     // successful spawn may remove its receipt after this queue indexed it.
     private final Map<UUID, Set<UUID>> indexedReceipts = new HashMap<>();
     private final Map<UUID, UUID> collisions = new java.util.TreeMap<>();
+    // Visible to reentrant admissions during an attached delivery, but never
+    // serialized as a second owner. The cannon still owns this payment.
+    private record Attached(ServerLevel level, BlockPos origin, UUID parent, CompoundTag payload) {
+        void dispute(UUID receipt) {
+            TierSchematicJournal.get(level).conflict(level, parent, origin, origin,
+                    "Conflicting receipt ownership " + receipt);
+        }
+    }
+    private final Map<UUID, Attached> attached = new HashMap<>();
     private final Map<UUID, String> originals = new HashMap<>();
     private long lastPruned = -1;
 
@@ -59,6 +68,15 @@ final class TierSchematicEscrow {
         boolean disputed = false;
         for (Tag raw : receipts(entry)) {
             UUID id = ((CompoundTag) raw).getUUID(RECEIPT);
+            var live = attached.get(id);
+            // A cannon removed in the spawn callback hands off the very
+            // same mutable flight. A copy is a distinct competing claim.
+            if (live != null && !(live.payload() == entry.get("Flight")
+                    && live.payload().getBoolean("CreateTiersDetached") && live.parent().equals(transaction(entry)))) {
+                live.dispute(id);
+                collisions.putIfAbsent(entryId(entry), id);
+                disputed = true;
+            }
             var owners = receiptOwners.computeIfAbsent(id,
                     ignored -> java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>()));
             if (!owners.isEmpty()) {
@@ -91,7 +109,47 @@ final class TierSchematicEscrow {
         entryIds.remove(entryId(entry));
     }
 
-    void retireTransferred(CompoundTag payload, UUID receipt) {
+    boolean refundAttached(ServerLevel level, BlockPos origin, CompoundTag payload, Runnable dirty, Runnable queueDirty) {
+        UUID parent = transaction(payload);
+        var payment = payload.getList("CreateTiersPayment", Tag.TAG_COMPOUND);
+        if (assignReceiptIds(payment, parent)) dirty.run();
+        var claim = new Attached(level, origin, parent, payload);
+        Set<UUID> reserved = new HashSet<>();
+        boolean disputed = false;
+        try {
+            for (Tag raw : payment) {
+                UUID id = ((CompoundTag) raw).getUUID(RECEIPT);
+                if (!reserved.add(id)) continue; // duplicate checked by deliveryProblem
+                var other = attached.putIfAbsent(id, claim);
+                if (other != null) {
+                    if (other.payload() == payload) return false;
+                    other.dispute(id);
+                    claim.dispute(id);
+                    disputed = true;
+                }
+                var owners = receiptOwners.get(id);
+                if (owners == null) continue;
+                for (var owner : owners) {
+                    collisions.putIfAbsent(entryId(owner), id);
+                    dispute(owner);
+                }
+                queueDirty.run();
+                claim.dispute(id);
+                disputed = true;
+            }
+            if (disputed) return false;
+            return deliver(level, origin, payment, parent, parent, dirty,
+                    () -> !payload.getBoolean("CreateTiersDetached"), id -> {
+                        attached.remove(id, claim);
+                        if (payload.getBoolean("CreateTiersDetached")) retireTransferred(payload, id);
+                    });
+        } finally {
+            // Identity matters when a reentrant flight has identical NBT.
+            for (UUID id : reserved) if (attached.get(id) == claim) attached.remove(id);
+        }
+    }
+
+    private void retireTransferred(CompoundTag payload, UUID receipt) {
         var owners = receiptOwners.get(receipt);
         if (owners == null) return;
         for (var entry : owners) {
@@ -102,7 +160,7 @@ final class TierSchematicEscrow {
         }
     }
 
-    boolean ownsReceipt(UUID id) { return receiptOwners.containsKey(id); }
+    boolean ownsReceipt(UUID id) { return receiptOwners.containsKey(id) || attached.containsKey(id); }
 
     private static UUID entryId(CompoundTag entry) { return entry.getUUID(ENTRY); }
 
@@ -433,11 +491,46 @@ final class TierSchematicEscrow {
             journal.conflict(level, parent, origin, origin, problem);
             return false;
         }
+        // Validate even the unpaid receipts beyond this tick's spawn budget.
+        // Never decode historical payments that already match the journal.
+        // Only keep decoded stacks for this batch, and leave raw evidence intact.
         int attempts = Math.min(receipts.size(), STACKS_PER_RECORD);
+        ItemStack[] decoded = new ItemStack[attempts];
+        CompoundTag[] checked = new CompoundTag[attempts];
+        for (int i = 0; i < receipts.size(); i++) {
+            CompoundTag raw = receipts.getCompound(i);
+            UUID id = raw.getUUID(RECEIPT);
+            if (i < attempts) checked[i] = raw.copy();
+            if (journal.delivered(id)) continue;
+            CompoundTag copy = raw.copy();
+            copy.remove(RECEIPT);
+            ItemStack stack;
+            try {
+                // Native readers can silently drop a malformed item data container.
+                if ((copy.contains("tag") && !copy.contains("tag", Tag.TAG_COMPOUND))
+                        || (copy.contains("components") && !copy.contains("components", Tag.TAG_COMPOUND))) {
+                    journal.conflict(level, parent, origin, origin, "Malformed refund receipt " + id);
+                    return false;
+                }
+                stack = TierSchematicRecovery.read(level, copy);
+            } catch (RuntimeException invalid) {
+                journal.conflict(level, parent, origin, origin, "Invalid refund receipt " + id);
+                return false;
+            }
+            if (stack.isEmpty()) {
+                journal.conflict(level, parent, origin, origin, "Undecodable refund receipt " + id);
+                return false;
+            }
+            if (i < attempts) decoded[i] = stack;
+        }
         for (int i = 0; i < attempts; i++) {
             if (!owned.getAsBoolean() || journal.isAmbiguous(parent) || journal.isDiscarded(parent)
                     || journal.blockedAt(level, origin)) return false;
             CompoundTag receipt = receipts.getCompound(0);
+            if (!receipt.equals(checked[i])) {
+                journal.conflict(level, parent, origin, origin, "Receipt changed after validation " + checked[i].getUUID(RECEIPT));
+                return false;
+            }
             UUID receiptId = receipt.getUUID("CreateTiersReceipt");
             CompoundTag stackTag = receipt.copy();
             stackTag.remove(RECEIPT);
@@ -451,12 +544,8 @@ final class TierSchematicEscrow {
                 dirty.run();
                 continue;
             }
-            ItemStack stack = TierSchematicRecovery.read(level, stackTag);
-            // Keep undecodable receipts for recovery; never invent substitutes.
-            if (stack.isEmpty()) {
-                journal.conflict(level, parent, origin, origin, "Undecodable refund receipt " + receiptId);
-                return false;
-            }
+            ItemStack stack = decoded[i];
+            if (stack == null) return false;
             ItemEntity item = new ItemEntity(level, origin.getX() + .5, origin.getY() + 1.1,
                     origin.getZ() + .5, stack);
             item.setUUID(receiptId);

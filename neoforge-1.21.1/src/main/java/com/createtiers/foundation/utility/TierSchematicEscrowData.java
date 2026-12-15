@@ -66,8 +66,8 @@ public final class TierSchematicEscrowData extends SavedData {
 
     String details(java.util.UUID id, CompoundTag evidence) { return recovery.details(id, evidence); }
 
-    void retireTransferred(CompoundTag payload, java.util.UUID receipt) {
-        recovery.retireTransferred(payload, receipt);
+    boolean refundAttached(ServerLevel level, BlockPos origin, CompoundTag payload, Runnable dirty) {
+        return recovery.refundAttached(level, origin, payload, dirty, this::setDirty);
     }
 
     boolean ownsReceipt(java.util.UUID id) { return recovery.ownsReceipt(id); }

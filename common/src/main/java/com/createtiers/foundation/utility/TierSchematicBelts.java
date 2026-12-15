@@ -560,13 +560,8 @@ public final class TierSchematicBelts {
         BlockPos origin = origin(flight);
         // Missing escrow is not permission to synthesize items.
         if (origin == null || !flight.data.contains(PAID, Tag.TAG_LIST)) return false;
-        var id = TierSchematicEscrow.transaction(flight.data);
-        boolean complete = TierSchematicEscrow.deliver(world, origin,
-                flight.data.getList(PAID, Tag.TAG_COMPOUND), id, id,
-                () -> markDirty(world, flight), () -> !flight.data.getBoolean(DETACHED), receipt -> {
-                    if (flight.data.getBoolean(DETACHED))
-                        TierSchematicEscrowData.get(world).retireTransferred(flight.data, receipt);
-                });
+        boolean complete = TierSchematicEscrowData.get(world).refundAttached(world, origin, flight.data,
+                () -> markDirty(world, flight));
         if (complete) updateStatus(world, flight, "schematicErrored", true);
         return complete || flight.data.getBoolean(DETACHED);
     }
