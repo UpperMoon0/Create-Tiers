@@ -94,7 +94,10 @@ final class BatchRegistrationSchema {
         if (!(raw instanceof Map<?, ?> entries)) throw new IllegalArgumentException(path + " must be an object");
         Map<String, PartStyle> result = new LinkedHashMap<>();
         for (var entry : entries.entrySet()) {
-            if (!(entry.getKey() instanceof String key) || !(entry.getValue() instanceof Map<?, ?> values))
+            // Rhino exposes canonical array-index property names as integers, even quoted "2".
+            Object rawKey = entry.getKey();
+            if (material && rawKey instanceof Integer slot && slot >= 0) rawKey = slot.toString();
+            if (!(rawKey instanceof String key) || !(entry.getValue() instanceof Map<?, ?> values))
                 throw new IllegalArgumentException(path + " requires named part objects");
             String field = path + "." + key;
             var allowed = material ? Set.of("model", "texture", "color", "tint")

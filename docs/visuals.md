@@ -56,6 +56,33 @@ still controls which block families exist.
   Unknown names and missing source assets log a warning. Check this first
   if a part retains its original appearance.
 
+### Find a part in your pack
+
+1. Use F3+H and hover the item for its ID, such as `create:hose_pulley`.
+2. Add `-Dcreatetiers.dumpVisualRoles=true` to the client JVM arguments.
+   Launch the game and press F3+T. Open `createtiers_dump/visual-roles.json`
+   in that instance's game directory.
+3. Search for `hose_pulley` under `$createPartials`. Copy the entire model ID
+   into `visuals.components['create:hose_pulley']`. Under `materials`, use
+   the **key** on the left, including numeric strings. The value on the right
+   identifies the texture. You can also use exact names from `elements`.
+4. Look under `$components` for an authorized block's `inventory` and `body`.
+   They may have different slots. For shared shafts or gears, look under your
+   tier's `movingParts.parts`. Restart after editing the startup script.
+
+[Crushing wheel and hose example](../examples/kubejs/crusher_and_hose.js)
+
+| Block | Moving model | Material keys |
+| --- | --- | --- |
+| Crushing wheel | `create:block/crushing_wheel/block` | `plates`, `insert`, `axis`, `axis_top`, `spruce_log_top` |
+| Hose pulley | `create:block/hose_pulley/hose_coil` | `'2'` |
+| Hanging hose | `create:block/hose_pulley/rope` and `create:block/hose_pulley/rope_half` | `'5'` or element `rope` |
+| Hose end | `create:block/hose_pulley/pulley_magnet` and `create:block/hose_pulley/rope_half_magnet` | `'0'` |
+
+Search by texture name if a model ID doesn't resemble the item ID. The catalog
+cannot infer which block calls every partial. A missing entry may be a shared
+model, an addon asset, or geometry drawn by custom code.
+
 ### Coverage
 
 Substitutions use Create's cached buffers and Flywheel partial models. The

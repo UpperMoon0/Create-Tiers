@@ -87,7 +87,7 @@ final class PartModels {
     private static ResourceLocation staticSource(ResourceLocation owner, boolean item) {
         String path = owner.getPath();
         if (!item && owner.getNamespace().equals("create") &&
-                (path.equals("mechanical_mixer") || path.equals("water_wheel"))) path += "/block";
+                (path.equals("mechanical_mixer") || path.equals("water_wheel") || path.equals("hose_pulley"))) path += "/block";
         return Compat.rl(owner.getNamespace(), (item ? "item/" : "block/") + path);
     }
 

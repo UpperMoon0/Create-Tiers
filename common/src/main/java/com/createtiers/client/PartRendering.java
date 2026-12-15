@@ -52,10 +52,16 @@ public final class PartRendering {
         return id;
     }
 
-    public static PartialModel shaft(net.minecraft.world.level.block.state.BlockState state) {
-        if (!active() || !com.simibubi.create.AllBlocks.SHAFT.has(state)) return null;
+    // Create's fallback renderer requests these axis-aligned models by blockstate.
+    public static PartialModel axisModel(net.minecraft.world.level.block.state.BlockState state) {
+        if (!active()) return null;
         var be = CURRENT.get();
-        return be == null ? null : find(be, com.simibubi.create.AllPartialModels.SHAFT.modelLocation());
+        if (be == null) return null;
+        if (com.simibubi.create.AllBlocks.SHAFT.has(state))
+            return find(be, com.simibubi.create.AllPartialModels.SHAFT.modelLocation());
+        if (com.simibubi.create.AllBlocks.CRUSHING_WHEEL.has(state))
+            return find(be, com.simibubi.create.AllPartialModels.CRUSHING_WHEEL.modelLocation());
+        return null;
     }
 
     public static PartialModel select(PartialModel original) {

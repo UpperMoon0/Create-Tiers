@@ -16,7 +16,9 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class MachinePartChecks {
     private static final Set<String> READS = ConcurrentHashMap.newKeySet();
     private static final Set<String> REQUIRED = Set.of("mechanical_mixer/blade", "mechanical_mixer/pole",
-            "shared/cogwheel", "water_wheel/wheel", "large_water_wheel/wheel");
+            "shared/cogwheel", "water_wheel/wheel", "large_water_wheel/wheel",
+            "hose_pulley/partial/create/block/hose_pulley/hose_coil",
+            "crushing_wheel/partial/create/block/crushing_wheel/block");
     private static long deadline;
     private static BlockPos mixer;
 
@@ -34,8 +36,9 @@ public final class MachinePartChecks {
             var attach = Class.forName("com.createtiers.api.IAttachedTierBlockEntity")
                     .getMethod("setAttachedTier", Class.forName("com.createtiers.api.Tier"));
             int offset = -3;
-            for (String name : new String[]{"mechanical_mixer", "water_wheel", "large_water_wheel"}) {
-                var pos = origin.east(offset);
+            for (String name : new String[]{"mechanical_mixer", "water_wheel", "large_water_wheel",
+                    "crushing_wheel", "hose_pulley"}) {
+                var pos = offset < 6 ? origin.east(offset) : origin.above(3).east(offset - 7);
                 if (offset == -3) mixer = pos;
                 offset += 3;
                 var state = BuiltInRegistries.BLOCK.get(ResourceLocation.tryParse("create:" + name)).defaultBlockState();
@@ -71,6 +74,14 @@ public final class MachinePartChecks {
 
     private static void verifyItem(Minecraft mc) {
         try {
+            for (String key : new String[]{"create:crushing_wheel", "create:hose_pulley"}) {
+                var special = (ItemStack) Class.forName("com.createtiers.integration.kubejs.CreateTiersBinding")
+                        .getMethod("tieredItem", String.class, String.class).invoke(null, key, "parts_test");
+                String expected = key.equals("create:crushing_wheel")
+                        ? "ff7733/create/block/crushing_wheel_plates" : "44ccff/create/block/hose_pulley_coil";
+                if (!sprites(mc, special).contains("createtiers:block/parts/" + expected))
+                    throw new AssertionError("Missing custom inventory material for " + key);
+            }
             var stack = (ItemStack) Class.forName("com.createtiers.integration.kubejs.CreateTiersBinding")
                     .getMethod("tieredItem", String.class, String.class)
                     .invoke(null, "create:mechanical_mixer", "parts_test");

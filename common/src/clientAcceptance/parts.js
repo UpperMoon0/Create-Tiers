@@ -9,6 +9,16 @@ CreateTiers.registerTiers([{
       cogwheel: { texture: 'minecraft:block/gold_block', tint: false }
     },
     components: {
+      'create:crushing_wheel': {
+        'create:block/crushing_wheel/block': {materials:{plates:{color:0xff7733}}},
+        inventory: {materials:{plates:{color:0xff7733}}}
+      },
+      'create:hose_pulley': {
+        'create:block/hose_pulley/hose_coil': {materials:{'2':{color:0x44ccff}}},
+        'create:block/hose_pulley/rope': {materials:{'5':{color:0x44ccff}}},
+        'create:block/hose_pulley/rope_half': {materials:{'5':{color:0x44ccff}}},
+        inventory: {materials:{'2':{color:0x44ccff}}}
+      },
       'create:mechanical_mixer': {
         body: { materials: { Top: { texture: 'minecraft:block/lapis_block' } } },
         blade: { color: 0xff6600, materials: { MixerCenter: { tint: false } } },
@@ -22,3 +32,6 @@ CreateTiers.registerTiers([{
 CreateTiers.registerTierUpgrade('create:mechanical_mixer', 'parts_test', false)
 CreateTiers.registerTierUpgrade('create:water_wheel', 'parts_test', false)
 CreateTiers.registerTierUpgrade('create:large_water_wheel', 'parts_test', false)
+
+CreateTiers.registerTierUpgrade('create:crushing_wheel','parts_test',false)
+CreateTiers.registerTierUpgrade('create:hose_pulley','parts_test',false)

@@ -58,6 +58,19 @@ class CreateTiersBindingTest {
     }
 
     @Test
+    void rhinoIndexPropertiesAreAcceptedOnlyAsMaterialNames() {
+        var slot = Map.of(2, Map.of("color", 0x44ccff));
+        var coil = "create:block/hose_pulley/hose_coil";
+        var hose = "create:hose_pulley";
+        CreateTiersBinding.registerTiers(List.of(Map.of("name", "teal", "maxRPM", 64, "maxSU", 2048,
+                "visuals", Map.of("components", Map.of(hose, Map.of(coil, Map.of("materials", slot)))))));
+        var style = CreateTiersBinding.getTier("teal").getVisuals().part(ResourceLocation.tryParse(hose), coil);
+        assertEquals(0x44ccff, style.materials().get("2").color());
+        assertThrows(IllegalArgumentException.class, () -> CreateTiersBinding.registerTiers(List.of(
+                Map.of("name", "bad", "maxRPM", 64, "maxSU", 2048, "visuals", Map.of("parts", slot)))));
+    }
+
+    @Test
     void invalidStylesRejectTheWholeBatch() {
         for (var invalid : List.of(Map.of("colour", 1), Map.of("color", -1), Map.of("color", 0x1000000),
                 Map.of("color", 1.5), Map.of("tint", "false"), Map.of("model", "pack:block/../bad"),

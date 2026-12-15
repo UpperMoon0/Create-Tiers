@@ -19,10 +19,10 @@ abstract class FallbackPartsMixin {
     @Inject(method = "block(Lnet/createmod/catnip/render/SuperByteBufferCache$Compartment;"
             + "Lnet/minecraft/world/level/block/state/BlockState;)Lnet/createmod/catnip/render/SuperByteBuffer;",
             at = @At("HEAD"), cancellable = true)
-    private static void createtiers$shaft(SuperByteBufferCache.Compartment<BlockState> cache, BlockState state,
+    private static void createtiers$axisModel(SuperByteBufferCache.Compartment<BlockState> cache, BlockState state,
             CallbackInfoReturnable<SuperByteBuffer> result) {
-        var shaft = PartRendering.shaft(state);
-        if (shaft != null) result.setReturnValue(CachedBuffers.partialFacingVertical(shaft, state,
+        var model = PartRendering.axisModel(state);
+        if (model != null) result.setReturnValue(CachedBuffers.partialFacingVertical(model, state,
                 Direction.get(Direction.AxisDirection.POSITIVE, state.getValue(BlockStateProperties.AXIS))));
     }
 
