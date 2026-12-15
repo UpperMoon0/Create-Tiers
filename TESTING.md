@@ -528,6 +528,36 @@ Every run uses a newly created disposable world; never supply a live server
 directory. Read the Minecraft EULA before passing the explicit acceptance flag.
 Use the pinned Gradle distribution and loader-appropriate Java toolchains.
 
+### Additional checks in the existing cases
+
+The two healthy client observers open Create's native value board on an ordinary
+motor and rotation speed controller. They use the signed editor on the upgraded
+pair, reject 1025 RPM, preserve pending edits across resize and confirm 16
+submitted values on the integrated server. The observer supplies the hit and
+key events programmatically. It writes `observations/signed-rpm.txt` only
+after the real packet round trips. This covers the actual screens and network
+handler, without measuring physical mouse or keyboard input.
+
+The native cannon GameTest logs `CT_SPARSE_DISCOVERY` for a virtual inventory
+of 131072 slots with one extractable stack in its last slot. It checks exact
+read and simulation counts, duplicate handler references and zero consumption.
+The heap delta samples the whole JVM and can include garbage collection.
+Treat it as diagnostic data. The counted operations enforce the work bound.
+
+The `benchmark` case places 256 shafts in four chunks at each registry size.
+It waits for actual eviction, forces the chunks again and compares both active
+and saved tier identities, including 64 ordinary controls. Compare the two
+`CT_WORLD_BULK_BENCHMARK` records alongside the median lookup times. The two
+placement samples include JVM warmup effects and have no timing threshold.
+
+The `network` case also unloads the receiver while keeping the generator
+resident, reloads the receiver, removes the generator and checks for remaining
+capacity. Two native millstones then process wheat into flour at 64 and 512 RPM.
+The `clean` recovery boot uses a spawned bearing contraption, sets its final
+position and angle, and disassembles it through the bearing. It checks rotated
+powered shaft recovery, exactly one paid shaft at an obstruction and zero
+items with block drops disabled. The pose is deterministic within one tick.
+
 Plan the required persisted-world matrix without launching:
 
 ```sh
@@ -595,7 +625,9 @@ python3 tools/handshake_acceptance.py --target neoforge-1.21.1 --output build/ha
 
 The server and clients use isolated loopback launches and matching code
 checkouts; the negative client deliberately omits a registered tier. A
-generic connection error is not a registry-mismatch result. The handshake
+generic connection error is not a registry-mismatch result. The client closes
+the network connection before returning to the title screen. Both server joins
+must be distinct and a duplicate-login kick fails verification. The handshake
 runner is additional to, not a replacement for, the packaged client and
 native production artifact acceptance described earlier.
 
@@ -604,6 +636,14 @@ To test an installed modpack, create a profile lock with
 pack/loader versions and relative candidate/Create JAR paths. Verify it with
 the `verify` subcommand and run `smoke` with a fresh output directory and
 the profile's actual local server launcher command after the arguments.
+For the four catalog profiles use `tools/pack_matrix.py matrix`, then
+`seal`, `verify` and `run` with the same reviewed base lock. Include both
+native loader argument files when staging a Windows run. The Windows launcher
+requires the sealed `win_args.txt` beside `unix_args.txt`. A successful run
+must produce the world registry manifest. When KubeJS is present the smoke
+test also requires the two scripted shaft block and item IDs and the successful
+upgrade registration marker.
+
 The smoke runner verifies file hashes and metadata, copies locked inputs,
 boots a disposable server, requires completion of a real datapack reload,
 and shuts down. Exact installed profiles and their receipts are required
