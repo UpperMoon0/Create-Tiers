@@ -29,7 +29,7 @@ class PortableRuntime(unittest.TestCase):
             legacy.write_text(str(jar))
             args.write_text(f"-Dct.worldAcceptanceDir={case}\n-Dct.worldAcceptanceLaunchFile={capture}\n-DlegacyClassPath.file={legacy}\n")
             capture.write_text(json.dumps({"schema": 1, "target": "forge-1.20.1", "cwd": str(case),
-                "command": ["/jdk/bin/java", "@" + str(args), "-cp", str(classes)],
+                "command": [str(root / "jdk/bin/java"), "@" + str(args), "-cp", str(classes)],
                 "environment": {"MOD_CLASSES": "createtiers%%" + str(classes)}}))
             with patch.object(runtime, "toolchain", return_value={"jdk": "test"}), \
                     patch.object(runtime.subprocess, "check_output", return_value="a"*40):
@@ -41,9 +41,9 @@ class PortableRuntime(unittest.TestCase):
                 self.assertNotIn(str(gradle), json.dumps(manifest))
                 output = root / "receiving machine"
                 spec = runtime.materialize(bundle, output, target="forge-1.20.1", revision="a"*40,
-                                           java=Path("/new-jdk/bin/java"))
+                                           java=root / "new-jdk/bin/java")
                 restored = json.loads(spec.read_text())
-                self.assertEqual(restored["command"][0], "/new-jdk/bin/java")
+                self.assertEqual(restored["command"][0], str(root / "new-jdk/bin/java"))
                 self.assertEqual((output / "files/source/legacyClasspath.txt").read_text(),
                                  str(output / "files/gradle/create.jar"))
                 self.assertNotIn("ct.worldAcceptanceLaunchFile", (output / "files/capture/0.args").read_text())
@@ -53,8 +53,8 @@ class PortableRuntime(unittest.TestCase):
                 self.assertEqual(env["MOD_CLASSES"], "createtiers%%" + str(output / "files/source/build/classes"))
                 with self.assertRaisesRegex(ValueError, "stale"):
                     runtime.materialize(bundle, root / "stale", target="forge-1.20.1", revision="b"*40,
-                                        java=Path("/new-jdk/bin/java"))
+                                        java=root / "new-jdk/bin/java")
                 (bundle / "files/gradle/create.jar").write_bytes(b"tampered")
                 with self.assertRaisesRegex(ValueError, "digest mismatch"):
                     runtime.materialize(bundle, root / "bad", target="forge-1.20.1", revision="a"*40,
-                                        java=Path("/new-jdk/bin/java"))
+                                        java=root / "new-jdk/bin/java")

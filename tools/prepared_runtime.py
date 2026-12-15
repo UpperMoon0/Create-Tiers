@@ -34,7 +34,9 @@ MAX_FILES = 30000
 def toolchain(java: Path) -> dict:
     java = java.resolve(strict=True)
     root = java.parent.parent
-    return {name: digest(root / name) for name in ("release", "bin/java", "lib/server/libjvm.so")}
+    inputs = ("release", "bin/java.exe", "bin/server/jvm.dll") if os.name == "nt" else (
+        "release", "bin/java", "lib/server/libjvm.so")
+    return {name: digest(root / name) for name in inputs}
 
 
 def strip_capture(text: str) -> str:
@@ -95,11 +97,18 @@ class Exporter:
         return f"{RUNTIME}/{relative}"
 
     def normalize(self, text: str) -> str:
-        text = text.replace(str(self.origin), CASE)
+        if os.name == "nt":
+            # Gradle may quote backslashes in @files or use slash-separated
+            # paths. Only canonicalize paths rooted in this producer's inputs.
+            for base in (self.origin, *self.roots.values()):
+                for prefix in (str(base).replace("\\", "\\\\"), str(base)):
+                    text = re.sub(re.escape(prefix) + r"""[^\s"':;,<>|(){}\[\]]*""",
+                                  lambda m: Path(m.group()).as_posix(), text)
+        text = text.replace(self.origin.as_posix(), CASE)
         # Resolve the most specific declared root first. The capture path is
         # inside its own root and must not be confused with the world.
         for name, root in sorted(self.roots.items(), key=lambda item: -len(str(item[1]))):
-            pattern = re.compile(re.escape(str(root)) + PATH_SUFFIX)
+            pattern = re.compile(re.escape(root.as_posix()) + PATH_SUFFIX)
             text = pattern.sub(lambda match: self.copy(Path(match.group()), name), text)
         return text
 
@@ -179,6 +188,9 @@ def materialize(bundle: Path, output: Path, *, target: str, revision: str, java:
     origin = (output / "placeholder-world").resolve()
 
     def expand(value: str) -> str:
+        if os.name == "nt":
+            value = re.sub(re.escape(RUNTIME) + PATH_SUFFIX,
+                           lambda m: str(runtime / relative(m.group(1)[1:])), value)
         return value.replace(RUNTIME, str(runtime)).replace(CASE, str(origin)).replace(JAVA, str(java.resolve()))
 
     for name in data["directories"]:
