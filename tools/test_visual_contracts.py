@@ -12,6 +12,25 @@ BELT_PULLEY_BODY = ROOT / "common/src/main/resources/assets/createtiers/models/b
 
 
 class VisualContractTests(unittest.TestCase):
+    def test_transmission_sleeve_clears_hub_at_full_retraction(self):
+        directory = BELT_PULLEY_BODY.parent / "transmission"
+
+        def parts(model, name):
+            data = json.loads((directory / (model + ".json")).read_text(encoding="utf-8"))
+            return [e for e in data["elements"] if e["name"] == name]
+
+        renderer = (VISUAL_POLICY.parent / "TransmissionRenderer.java").read_text(encoding="utf-8")
+        self.assertIn("pose.translate(-2.6 * be.slide(partial)", renderer)
+        hub = parts("input_shaft", "input_hub")
+        sleeve = parts("input_gear", "sliding_sleeve")
+        # Both rotate around X. Minimum axial clearance occurs at maximum slide.
+        gap = min(e["from"][0] for e in sleeve) - 2.6 - max(e["to"][0] for e in hub)
+        self.assertGreater(gap, 0)
+        for e in hub:
+            for face in ("up", "down", "north", "south"):
+                uv = e["faces"][face]["uv"]
+                self.assertAlmostEqual(uv[2] - uv[0], e["to"][0] - e["from"][0])
+
     def test_mixed_material_belt_pulley_is_not_whole_model_tinted(self):
         policy = VISUAL_POLICY.read_text(encoding="utf-8")
         self.assertIn("blockEntity instanceof BeltBlockEntity", policy)
