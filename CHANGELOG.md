@@ -15,6 +15,7 @@
 
 ### Fixed
 
+- Forge now rejects mismatched tier and upgrade definitions during login, before the player enters the world (#19).
 - Validate the native rotation speed controller and adapter source without reading Create server configuration during NeoForge client startup (#18, #27).
 - Persist uncapped kinetic generation, individual member contributions and unloaded limiting tiers across chunk eviction, save/reload and restart (#11).
 - Preserve inactive tier/source identity and prevent unintentional removal of generated registry IDs from existing worlds (#12).

@@ -38,6 +38,8 @@ CreateTiers.registerTierUpgrades([
 
 Tier and upgrade declarations belong in **`kubejs/startup_scripts`** because they affect registries and generated resources. Changing them requires a **full game/server restart**; `/reload` is not sufficient. Ship the same startup declarations to the modpack client and dedicated server so both sides build the same tier registry and generated block/item set.
 
+Forge 1.20.1 checks the tier IDs, names, limits, specialization, generated components and upgrade declarations during login. A `createtiers:registry` channel rejection means the two sides need compatible builds and matching startup definitions. Compare the client and server startup scripts and addon versions, then restart both. Registration order, colors and client resource packs do not affect this check.
+
 If `defaultRecipe: false` is used, put the actual crafting or machine recipes in **`kubejs/server_scripts`**. Recipe scripts are separate from startup registration; they do not create tiers or authorize new item+tier variants.
 
 The checked-in examples mirror this layout:
