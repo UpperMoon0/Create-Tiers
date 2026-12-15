@@ -51,6 +51,7 @@ public final class EscrowRecoveryGameTest {
         malformedSaved(level, origin, true);
         malformedSaved(level, origin, false);
         for (Resume action : Resume.values()) resumeSaved(level, origin, action);
+        System.out.println("CT_REFUND_SET_PASS:retry-handoff-order-replay");
         System.out.println("CT_REFUND_RELOAD_PASS:malformed-retry-handoff-competitor");
         System.out.println("CT_ESCROW_OWNERSHIP_PASS:completion-and-live-collision");
         System.out.println("CT_ESCROW_REENTRY_PASS:spawn-retirement-queue-stale-ack");
@@ -206,7 +207,10 @@ public final class EscrowRecoveryGameTest {
                 "Cannot clear malformed saved fixture");
     }
 
-    private enum Resume { RETRY, DETACH, COMPETE }
+    private enum Resume {
+        RETRY, DETACH, COMPETE, EXTRA, EXTRA_DETACH, MISSING, CHANGED, MOVED,
+        RIVAL_FIRST, RIVAL_LAST, IDENTICAL, PAID, PAID_DETACH
+    }
 
     private static void resumeSaved(ServerLevel level, BlockPos origin, Resume action) {
         var journal = TierSchematicJournal.get(level);
@@ -214,13 +218,62 @@ public final class EscrowRecoveryGameTest {
         var queue = new TierSchematicEscrow();
         queue.initialize(level);
         var data = flight(level, parent, 17);
+        var original = data.getList("CreateTiersPayment", Tag.TAG_COMPOUND);
+        TierSchematicEscrow.assignReceiptIds(original, parent);
+        var paid = original.getCompound(0).copy();
         journal.admit(level, parent, origin, origin, "refund", "reload").durable().join();
         check(!queue.refundAttached(level, origin, data, () -> {}, () -> {}), "Expected another batch");
         data = data.copy();
         UUID id = data.getList("CreateTiersPayment", Tag.TAG_COMPOUND).getCompound(0).getUUID("CreateTiersReceipt");
-        var restored = TierSchematicEscrow.load(queue.save(new CompoundTag()));
+        var saved = queue.save(new CompoundTag());
+        var reservations = saved.getList("AttachedReceipts", Tag.TAG_COMPOUND);
+        check(reservations.size() == 1, "Expected one outstanding reservation");
+        UUID rivalParent = UUID.randomUUID();
+        boolean rivalRow = action == Resume.RIVAL_FIRST || action == Resume.RIVAL_LAST;
+        if (rivalRow || action == Resume.IDENTICAL) {
+            var duplicate = reservations.getCompound(0).copy();
+            if (rivalRow) duplicate.putUUID("CreateTiersTransaction", rivalParent);
+            reservations.add(action == Resume.RIVAL_FIRST ? 0 : 1, duplicate);
+        }
+        var restored = TierSchematicEscrow.load(saved);
         restored.initialize(level);
         check(restored.ownsReceipt(id), "Lost reservation on reload");
+        var remaining = data.getList("CreateTiersPayment", Tag.TAG_COMPOUND);
+        UUID extra = UUID.randomUUID();
+        if (action == Resume.EXTRA || action == Resume.EXTRA_DETACH) {
+            var gold = TierSchematicRecovery.save(level, new ItemStack(Items.GOLD_INGOT, 3));
+            gold.putUUID("CreateTiersReceipt", extra);
+            remaining.add(gold);
+        }
+        if (action == Resume.MISSING) remaining.clear();
+        if (action == Resume.CHANGED) remaining.getCompound(0).putString("id", "minecraft:gold_ingot");
+        if (action == Resume.MOVED) origin = origin.above();
+        if (rivalRow || action == Resume.EXTRA || action == Resume.EXTRA_DETACH || action == Resume.MISSING
+                || action == Resume.CHANGED || action == Resume.MOVED) {
+            var before = remaining.copy();
+            if (action == Resume.EXTRA_DETACH) {
+                data.putBoolean("CreateTiersDetached", true);
+                restored.holdFlight(level, origin, data);
+                restored.tick(level, () -> {});
+                check(restored.inspectConflict(parent) != null, "Changed handoff lost its evidence");
+            } else check(!restored.refundAttached(level, origin, data, () -> {}, () -> {}), "Unsafe retry " + action);
+            check(journal.isAmbiguous(parent) && before.equals(remaining) && restored.ownsReceipt(id)
+                    && !journal.delivered(id) && level.getEntity(id) == null
+                    && !journal.delivered(extra) && level.getEntity(extra) == null, "Unsafe payment " + action);
+            if (rivalRow) {
+                check(restored.conflictsAt(origin) == 2 && journal.isAmbiguous(rivalParent),
+                        "Saved row order selected a winner");
+                check(journal.acknowledge(rivalParent, TierSchematicJournal.confirmation(journal.inspect(rivalParent)),
+                        "test"), "Cannot clear rival");
+            } else {
+                check(reservations.equals(restored.save(new CompoundTag()).get("AttachedReceipts")),
+                        "Rejected retry changed reservations");
+            }
+            check(journal.acknowledge(parent, TierSchematicJournal.confirmation(journal.inspect(parent)), "test"),
+                    "Cannot clear blocked retry");
+            return;
+        }
+        if (action == Resume.PAID || action == Resume.PAID_DETACH) remaining.add(0, paid);
         if (action == Resume.COMPETE) {
             UUID other = UUID.randomUUID();
             var rival = flight(level, other, 1);
@@ -233,7 +286,7 @@ public final class EscrowRecoveryGameTest {
                     "Cannot clear reloaded fixture");
             return;
         }
-        if (action == Resume.DETACH) {
+        if (action == Resume.DETACH || action == Resume.PAID_DETACH) {
             data.putBoolean("CreateTiersDetached", true);
             restored.holdFlight(level, origin, data);
             restored.tick(level, () -> {});

@@ -23,6 +23,73 @@ class TierSchematicIdentityTest {
         assertNotEquals(TierSchematicIdentity.fingerprint(a), TierSchematicIdentity.fingerprint(b));
     }
 
+    private static CompoundTag reservation(UUID receipt, UUID parent) {
+        var row = new CompoundTag();
+        row.putUUID("CreateTiersReceipt", receipt);
+        row.putUUID("CreateTiersTransaction", parent);
+        row.putLong("Origin", 42L);
+        row.putString("Fingerprint", "a".repeat(64));
+        return row;
+    }
+
+    private static CompoundTag roundTripReservations(CompoundTag saved) {
+        var queue = TierSchematicEscrow.load(saved);
+        queue.initialize("minecraft:overworld", (owner, entry) -> {});
+        return queue.save(new CompoundTag());
+    }
+
+    @Test void divergentReservationsPreserveEveryVariantRegardlessOfOrder() {
+        UUID receipt = UUID.randomUUID();
+        var original = reservation(receipt, UUID.randomUUID());
+        for (String field : new String[]{"parent", "origin", "fingerprint", "missing-parent"}) {
+            var rival = original.copy();
+            switch (field) {
+                case "parent" -> rival.putUUID("CreateTiersTransaction", UUID.randomUUID());
+                case "origin" -> rival.putLong("Origin", 53L);
+                case "fingerprint" -> rival.putString("Fingerprint", "b".repeat(64));
+                case "missing-parent" -> rival.remove("CreateTiersTransaction");
+            }
+            CompoundTag first = null;
+            for (boolean reverse : new boolean[]{false, true}) {
+                var rows = new ListTag();
+                rows.add(reverse ? rival : original);
+                rows.add(reverse ? original : rival);
+                rows.add(original.copy());
+                var input = new CompoundTag();
+                input.put("AttachedReceipts", rows);
+                var saved = roundTripReservations(input);
+                assertFalse(saved.contains("AttachedReceipts"));
+                var conflicts = saved.getList("Conflicts", Tag.TAG_COMPOUND);
+                assertEquals(2, conflicts.size());
+                assertEquals(java.util.Set.of(original, rival), java.util.Set.of(
+                        conflicts.getCompound(0).getCompound("CreateTiersReservationEvidence"),
+                        conflicts.getCompound(1).getCompound("CreateTiersReservationEvidence")));
+                assertEquals(saved, roundTripReservations(saved));
+                if (first != null) assertEquals(first, saved);
+                first = saved;
+            }
+        }
+    }
+
+    @Test void malformedReservationFieldsAreInspectableAndNeverActive() {
+        for (String field : new String[]{"CreateTiersReceipt", "CreateTiersTransaction", "Origin", "Fingerprint"}) {
+            for (boolean missing : new boolean[]{true, false}) {
+                var row = reservation(UUID.randomUUID(), UUID.randomUUID());
+                if (missing) row.remove(field);
+                else row.putString(field, "invalid");
+                var input = new CompoundTag();
+                var rows = new ListTag();
+                rows.add(row);
+                input.put("AttachedReceipts", rows);
+                var saved = roundTripReservations(input);
+                assertFalse(saved.contains("AttachedReceipts"));
+                assertEquals(row, saved.getList("Conflicts", Tag.TAG_COMPOUND).getCompound(0)
+                        .getCompound("CreateTiersReservationEvidence"));
+                assertEquals(saved, roundTripReservations(saved));
+            }
+        }
+    }
+
     @Test void onlyGenuinelyEmptyPaymentListsCanDrainWithoutReceipts() {
         for (boolean belt : new boolean[]{true, false}) {
             for (boolean malformed : new boolean[]{true, false}) {

@@ -49,6 +49,8 @@ final class TierSchematicEscrow {
                     "Conflicting receipt ownership " + receipt);
         }
     }
+    private static final String RESERVATION = "CreateTiersReservationEvidence";
+    private boolean normalizedReservations;
     private final Map<UUID, Attached> attached = new HashMap<>();
     private final Map<UUID, CompoundTag> delivering = new HashMap<>();
     private long lastAttachedPrune = -1;
@@ -117,11 +119,16 @@ final class TierSchematicEscrow {
             pruneAttached(level, queueDirty);
             var payment = payload.getList("CreateTiersPayment", Tag.TAG_COMPOUND);
             if (assignReceiptIds(payment, parent)) dirty.run();
+            var journal = TierSchematicJournal.get(level);
+            if (journal.isAmbiguous(parent) || !matchesOutstanding(level, origin, parent, payment)) return false;
             Set<UUID> reserved = new HashSet<>();
             boolean disputed = false;
             for (Tag raw : payment) {
                 UUID id = ((CompoundTag) raw).getUUID(RECEIPT);
                 if (!reserved.add(id)) continue; // duplicate checked by deliveryProblem
+                // A proven historical replay needs no new ownership reservation.
+                // The delivery preflight still rejects a different owner or stack.
+                if (journal.delivered(id) && !attached.containsKey(id) && !receiptOwners.containsKey(id)) continue;
                 var claim = new Attached(origin.immutable(), parent, TierSchematicIdentity.fingerprint(raw));
                 var other = attached.putIfAbsent(id, claim);
                 if (other == null) queueDirty.run();
@@ -140,7 +147,7 @@ final class TierSchematicEscrow {
                 claim.dispute(level, id);
                 disputed = true;
             }
-            if (disputed || !allPresent(level, parent, reserved)) return false;
+            if (disputed) return false;
             return deliver(level, origin, payment, parent, parent, dirty,
                     () -> !payload.getBoolean("CreateTiersDetached"), id -> {
                         if (attached.remove(id) != null) queueDirty.run();
@@ -151,14 +158,33 @@ final class TierSchematicEscrow {
         }
     }
 
-    private boolean allPresent(ServerLevel level, UUID parent, Set<UUID> ids) {
-        for (var entry : attached.entrySet()) {
-            if (entry.getValue().parent().equals(parent) && !ids.contains(entry.getKey())) {
-                entry.getValue().dispute(level, entry.getKey());
-                return false;
+    // Compare before either registering a retry or relinquishing ownership.
+    // A replay may include a retired prefix only with exact journal proof.
+    private boolean matchesOutstanding(ServerLevel level, BlockPos origin, UUID parent, ListTag payment) {
+        var expected = new HashMap<UUID, Attached>();
+        attached.forEach((id, claim) -> {
+            if (claim.parent().equals(parent)) expected.put(id, claim);
+        });
+        if (expected.isEmpty()) return true;
+        var journal = TierSchematicJournal.get(level);
+        String problem = deliveryProblem(journal, parent, parent, payment);
+        if (problem == null) {
+            for (Tag raw : payment) {
+                UUID id = ((CompoundTag) raw).getUUID(RECEIPT);
+                var claim = expected.remove(id);
+                if (claim == null && journal.delivered(id)) continue;
+                if (claim == null || !claim.origin().equals(origin)
+                        || !claim.fingerprint().equals(TierSchematicIdentity.fingerprint(raw))) {
+                    problem = "Unreserved or changed refund receipt " + id;
+                    break;
+                }
             }
+            if (problem == null && !expected.isEmpty())
+                problem = "Missing reserved refund receipt " + expected.keySet().iterator().next();
         }
-        return true;
+        if (problem == null) return true;
+        journal.conflict(level, parent, origin, origin, problem);
+        return false;
     }
 
     private void pruneAttached(ServerLevel level, Runnable dirty) {
@@ -180,7 +206,7 @@ final class TierSchematicEscrow {
             if (claim != null && !claim.equals(new Attached(origin, parent, TierSchematicIdentity.fingerprint(raw))))
                 return; // enqueue will quarantine the competing evidence
         }
-        if (allPresent(level, parent, ids)) ids.forEach(attached::remove);
+        ids.forEach(attached::remove);
     }
 
     private void retireTransferred(CompoundTag payload, UUID receipt) {
@@ -224,6 +250,13 @@ final class TierSchematicEscrow {
     }
 
     private static ListTag receipts(CompoundTag entry) {
+        if (entry.contains(RESERVATION)) {
+            // Index a disputed UUID without inventing an item or editing the raw row.
+            var list = new ListTag();
+            var row = entry.getCompound(RESERVATION);
+            if (row.hasUUID(RECEIPT)) list.add(row);
+            return list;
+        }
         if (entry.contains("Flight", Tag.TAG_COMPOUND))
             return entry.getCompound("Flight").getList("CreateTiersPayment", Tag.TAG_COMPOUND);
         return entry.getList("Items", Tag.TAG_COMPOUND);
@@ -254,7 +287,7 @@ final class TierSchematicEscrow {
 
     private void enqueue(CompoundTag entry, boolean quarantine,
             java.util.function.BiConsumer<UUID, UUID> retain) {
-        if (malformedEntry(entry)) {
+        if (malformedEntry(entry) || entry.contains(RESERVATION)) {
             if (!entry.contains(CONFLICT_REASON)) entry.putString(CONFLICT_REASON, INVALID_PAYMENT);
             quarantine = true;
         }
@@ -294,7 +327,16 @@ final class TierSchematicEscrow {
         var journal = TierSchematicJournal.get(level);
         boolean pruned = attached.values().removeIf(claim -> journal.isDiscarded(claim.parent()));
         boolean changed = initialize(level.dimension().location().toString(), journal::retainEscrow);
-        for (var entry : conflicts) reportMalformed(level, entry);
+        for (var entry : conflicts) {
+            if (entry.contains(RESERVATION)) {
+                // Without a parent there is no transaction to suspend. Keep
+                // the evidence and reserve any known receipt in escrow.
+                if (!entry.getCompound(RESERVATION).hasUUID(TRANSACTION)) continue;
+                var origin = BlockPos.of(entry.getLong("Origin"));
+                if (!journal.acknowledgedEntry(level, entryId(entry), TierSchematicIdentity.fingerprint(entry)))
+                    journal.conflict(level, transaction(entry), origin, origin, entry.getString(CONFLICT_REASON));
+            } else reportMalformed(level, entry);
+        }
         attached.forEach((id, claim) -> {
             if (receiptOwners.containsKey(id)) claim.dispute(level, id);
         });
@@ -390,7 +432,7 @@ final class TierSchematicEscrow {
                 enqueue(entry, blockedEntry, retain);
             }
         }
-        return changed || previousReasons != collisions.size();
+        return changed || normalizedReservations || previousReasons != collisions.size();
     }
 
     void holdLegacyItems(ServerLevel level, BlockPos origin, ListTag raw) {
@@ -426,7 +468,14 @@ final class TierSchematicEscrow {
         entry.putUUID(ENTRY, id);
         pruneAttached(level, () -> {}); // holdFlight always marks SavedData dirty
         assignReceiptIds(receipts(entry), id);
-        if (!malformedEntry(entry)) transfer(level, origin, payload, id, receipts(entry));
+        if (!malformedEntry(entry)) {
+            if (!matchesOutstanding(level, origin, id, receipts(entry))) {
+                entry.putString(CONFLICT_REASON, "Detached payment differs from reserved refund");
+                enqueue(level, entry, true);
+                return;
+            }
+            transfer(level, origin, payload, id, receipts(entry));
+        }
         enqueue(level, entry, false);
     }
 
@@ -691,13 +740,56 @@ final class TierSchematicEscrow {
         return output;
     }
 
+    private void loadReservations(Tag saved) {
+        if (saved == null) return;
+        if (malformed(saved)) {
+            quarantineReservation(saved, "Malformed attached reservation list");
+            return;
+        }
+        // Classify every distinct row first. No input order can select a winner.
+        var rows = new java.util.TreeMap<String, CompoundTag>();
+        var seen = new HashSet<UUID>();
+        var divergent = new HashSet<UUID>();
+        for (Tag raw : (ListTag) saved) {
+            var row = (CompoundTag) raw;
+            if (rows.putIfAbsent(TierSchematicIdentity.fingerprint(row), row) != null) {
+                normalizedReservations = true;
+                continue;
+            }
+            if (row.hasUUID(RECEIPT) && !seen.add(row.getUUID(RECEIPT))) divergent.add(row.getUUID(RECEIPT));
+        }
+        for (var row : rows.values()) {
+            if (!row.hasUUID(RECEIPT) || !row.hasUUID(TRANSACTION) || !row.contains("Origin", Tag.TAG_LONG)
+                    || !row.getString("Fingerprint").matches("[0-9a-f]{64}")) {
+                quarantineReservation(row, "Malformed attached reservation");
+                continue;
+            }
+            UUID id = row.getUUID(RECEIPT);
+            if (divergent.contains(id)) {
+                quarantineReservation(row, "Conflicting attached reservation");
+                continue;
+            }
+            attached.put(id, new Attached(BlockPos.of(row.getLong("Origin")),
+                    row.getUUID(TRANSACTION), row.getString("Fingerprint")));
+        }
+    }
+
+    private void quarantineReservation(Tag raw, String reason) {
+        normalizedReservations = true;
+        UUID id = TierSchematicIdentity.scoped("reservation-conflict", TierSchematicIdentity.fingerprint(raw));
+        var row = raw instanceof CompoundTag compound ? compound : new CompoundTag();
+        var entry = new CompoundTag();
+        entry.putUUID(ENTRY, id);
+        entry.putUUID(TRANSACTION, row.hasUUID(TRANSACTION) ? row.getUUID(TRANSACTION) : id);
+        entry.putLong("Origin", row.getLong("Origin"));
+        entry.put(RESERVATION, raw.copy());
+        entry.putString(CONFLICT_REASON, row.hasUUID(RECEIPT) ? reason + " " + row.getUUID(RECEIPT) : reason);
+        conflicts.add(entry);
+    }
+
     static TierSchematicEscrow load(CompoundTag tag) {
         TierSchematicEscrow recovery = new TierSchematicEscrow();
-        for (Tag raw : tag.getList("AttachedReceipts", Tag.TAG_COMPOUND)) {
-            var claim = (CompoundTag) raw;
-            recovery.attached.put(claim.getUUID(RECEIPT), new Attached(BlockPos.of(claim.getLong("Origin")),
-                    claim.getUUID(TRANSACTION), claim.getString("Fingerprint")));
-        }
+        recovery.loadReservations(tag.get("AttachedReceipts"));
         ListTag list = tag.getList("Pending", Tag.TAG_COMPOUND);
         for (int i = 0; i < list.size(); i++) {
             CompoundTag entry = list.getCompound(i).copy();

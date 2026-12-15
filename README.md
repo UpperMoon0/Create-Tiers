@@ -472,6 +472,15 @@ and receipt fingerprint. The cannon retains the items until delivery or
 handoff to detached escrow. A competing claim blocks delivery even before
 the cannon loads again. Resolving the competing escrow entry alone does
 not clear the attached parent's reservation.
+
+A retry or handoff must match the full set of outstanding reservations.
+Only exact receipts already recorded as paid may appear in addition to that
+set. Recovery skips those receipts without spawning another item. Loading
+identical reservation rows keeps one copy. Divergent rows for the same
+receipt and malformed rows appear as escrow conflicts with their original
+data under `CreateTiersReservationEvidence`. Inspect each entry and the
+affected parent transactions before acknowledging a conflict.
+
 A completed entry can be suppressed automatically only when its dimension,
 parent transaction, entry ID and original evidence match. The server retains
 the most recent 4,096 completion fingerprints for the session. A completed ID
