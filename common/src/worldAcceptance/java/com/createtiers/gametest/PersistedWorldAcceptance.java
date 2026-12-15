@@ -282,7 +282,13 @@ public final class PersistedWorldAcceptance {
             case "none" -> { }
             default -> throw new AssertionError("Unknown save ordering " + ordering);
         }
-        durableResult("crash", stage + " save=" + ordering + " " + snapshot(), transaction);
+        String resources = snapshot();
+        if ("all".equals(ordering) && ("refund-spawn".equals(stage) || "receipt-retirement".equals(stage))) {
+            try {
+                Files.writeString(run.resolve("saved-refund.txt"), resources, StandardOpenOption.CREATE_NEW);
+            } catch (IOException failure) { throw new IllegalStateException(failure); }
+        }
+        durableResult("crash", stage + " save=" + ordering + " " + resources, transaction);
         System.out.println("CT_WORLD_ACCEPTANCE_CRASH:" + stage + ":" + transaction);
         System.out.flush();
         // This abrupt termination exists solely in the separately compiled
@@ -317,6 +323,20 @@ public final class PersistedWorldAcceptance {
                 require(journal.isAmbiguous(transaction()) && journal.blockedAt(level, CANNON),
                         "Unclean paid transaction was not quarantined after native restart");
                 require(journal.inspect(transaction()) != null, "Lost journal ownership evidence");
+                // Chunk access is synchronous, but the saved ItemEntity arrives separately.
+                // An all-save must restore exactly the resources recorded at the fault.
+                if (phase.equals("recover-refund-spawn") || phase.equals("recover-receipt-retirement")) {
+                    if (!level.areEntitiesLoaded(new ChunkPos(CANNON).toLong())) {
+                        require(ticks < 200, "Refund entity chunk never loaded");
+                        return;
+                    }
+                    if ("all".equals(control.getProperty("save"))) {
+                        try {
+                            require(Files.readString(run.resolve("saved-refund.txt")).equals(snapshot()),
+                                    "Restored refund differs from the fully saved crash snapshot");
+                        } catch (IOException failure) { throw new IllegalStateException(failure); }
+                    }
+                }
                 before = snapshot();
                 String replay = replayKind();
                 if (replay != null) {
