@@ -47,7 +47,7 @@ public final class TierSchematicJournal {
     private final Set<EntryAck> entryAcknowledgements = new HashSet<>();
     private final Set<UUID> acknowledgedIds = new HashSet<>();
     private final Set<UUID> discarded = new HashSet<>();
-    private record Delivery(UUID parent, String fingerprint) {}
+    private record Delivery(UUID parent, UUID entry, String fingerprint) {}
     private final Map<UUID, Delivery> deliveredReceipts = new HashMap<>();
     private final Set<UUID> completedFlights = new HashSet<>();
     // The durable journal still owns the original intent until a native
@@ -93,6 +93,23 @@ public final class TierSchematicJournal {
         note(id, operation, detail);
         retireIfUnused(id);
     }
+
+    // Keep only recent proof in this server session. The existing UUID
+    // tombstones still prevent payout if the proof has aged out.
+    private record Completion(String dimension, UUID parent, String fingerprint) {}
+    private final java.util.LinkedHashMap<UUID, Completion> proofs = new java.util.LinkedHashMap<>();
+    private static final int MAX_COMPLETION_PROOFS = 4096;
+
+    void recordCompletion(String dimension, UUID parent, UUID entry, String fingerprint) {
+        proofs.putIfAbsent(entry, new Completion(dimension, parent, fingerprint));
+        if (proofs.size() > MAX_COMPLETION_PROOFS) proofs.remove(proofs.keySet().iterator().next());
+    }
+
+    boolean matchesCompletion(String dimension, UUID parent, UUID entry, String fingerprint) {
+        return new Completion(dimension, parent, fingerprint).equals(proofs.get(entry));
+    }
+
+    long acknowledgementCount() { return (long) discarded.size() + entryAcknowledgements.size(); }
 
     boolean escrowCompleted(UUID entry) { return completedEscrows.contains(entry); }
 
@@ -255,12 +272,16 @@ public final class TierSchematicJournal {
 
     public boolean delivered(UUID receipt) { return deliveredReceipts.containsKey(receipt); }
 
-    boolean matchesDelivery(UUID parent, UUID receipt, net.minecraft.nbt.CompoundTag stack) {
-        return new Delivery(parent, TierSchematicIdentity.fingerprint(stack)).equals(deliveredReceipts.get(receipt));
+    boolean matchesDelivery(UUID parent, UUID entry, UUID receipt, net.minecraft.nbt.CompoundTag stack) {
+        return new Delivery(parent, entry, TierSchematicIdentity.fingerprint(stack)).equals(deliveredReceipts.get(receipt));
     }
 
     public void delivered(UUID parent, UUID receipt, String evidence) {
-        if (deliveredReceipts.putIfAbsent(receipt, new Delivery(parent, evidence)) != null) return;
+        delivered(parent, parent, receipt, evidence);
+    }
+
+    void delivered(UUID parent, UUID entry, UUID receipt, String evidence) {
+        if (deliveredReceipts.putIfAbsent(receipt, new Delivery(parent, entry, evidence)) != null) return;
         Record intent = currentEvidence.get(parent);
         if (intent != null)
             record(new Record(Kind.DELIVERED, session, parent, intent.dimension(), intent.origin(),

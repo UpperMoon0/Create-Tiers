@@ -15,6 +15,25 @@ final class TierSchematicJournalLifecycleTest {
         return journal.admit("minecraft:overworld", id, 17, 23, operation, "inventory=".repeat(256));
     }
 
+    @Test void completionProofIsScopedAndEvictionCannotPermitPayout() throws Exception {
+        var journal = new TierSchematicJournal(directory.resolve("proofs.bin"));
+        try {
+            UUID parent = UUID.randomUUID(), entry = UUID.randomUUID();
+            journal.recordCompletion("overworld", parent, entry, "original");
+            journal.finishEscrow(parent, entry);
+            assertTrue(journal.matchesCompletion("overworld", parent, entry, "original"));
+            assertFalse(journal.matchesCompletion("nether", parent, entry, "original"));
+            assertFalse(journal.matchesCompletion("overworld", UUID.randomUUID(), entry, "original"));
+            assertFalse(journal.matchesCompletion("overworld", parent, entry, "partial"));
+            for (int i = 0; i < 4096; i++)
+                journal.recordCompletion("overworld", parent, UUID.randomUUID(), "other");
+            assertTrue(journal.escrowCompleted(entry));
+            assertFalse(journal.matchesCompletion("overworld", parent, entry, "original"));
+        } finally {
+            journal.closeUnclean();
+        }
+    }
+
     @Test void sustainedPrintingReleasesEvidenceAndTicketsButRetainsReplayProtection() throws Exception {
         Path path = directory.resolve("sustained.bin");
         UUID first = null;

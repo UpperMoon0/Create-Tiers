@@ -456,6 +456,12 @@ or a legacy entry acknowledgement without a valid fingerprint requires fresh
 inspection. If ownership changes during a refund, check the dispute snapshot
 against the remaining receipts and delivered items before reconciling.
 
+Live escrow claims that share a receipt ID are quarantined before payment.
+A completed entry can be suppressed automatically only when its dimension,
+parent transaction, entry ID and original evidence match. The server retains
+the most recent 4,096 completion fingerprints for the session. A completed ID
+whose proof has expired requires operator review if it reappears.
+
 Acknowledgement records an explicit operator decision and never creates an
 item refund. Back up the world, inspect the transaction and its evidence,
 and reconcile the actual inventory, placed blocks, and retained receipts

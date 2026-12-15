@@ -425,8 +425,14 @@ def merge_results(paths: list[Path], revision: str) -> dict:
                     raise ValueError(f"Missing clean exit evidence: {key}/{phase}")
                 if phase.startswith(("recover-", "replay-")) and receipt.get("transaction") != transaction:
                     raise ValueError(f"Recovery transaction mismatch: {key}/{phase}")
-                if phase == "clean-recover" and "CT_WORLD_ESCROW_COMMAND_PASS:canonical-id-permissions-fingerprint-sibling" not in log_text:
-                    raise ValueError(f"Missing native escrow command evidence: {key}/{phase}")
+                if phase == "clean-recover":
+                    lines = set(log_text.splitlines())
+                    for witness, label in (
+                            ("CT_WORLD_ESCROW_COMMAND_PASS:canonical-id-permissions-fingerprint-sibling", "escrow command"),
+                            ("CT_ESCROW_ACK_RESTART_PASS:exact-pruned-changed-retained", "ack restart"),
+                            ("CT_WORLD_MOVEMENT_PASS:powered-rotated-blocked-no-drops", "movement")):
+                        if witness not in lines:
+                            raise ValueError(f"Missing native {label} evidence: {key}/{phase}")
                 if f"replay-{spec.get('boundary')}" in spec["phases"]:
                     kind = "flight" if spec["boundary"] == "staging" else "refund"
                     if phase.startswith("recover-") and f"CT_WORLD_ACK_STALE_CAPTURE:{kind}:{transaction}" not in log_text:

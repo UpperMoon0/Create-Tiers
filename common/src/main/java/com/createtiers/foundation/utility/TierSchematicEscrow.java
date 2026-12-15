@@ -15,6 +15,9 @@ import java.util.UUID;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import java.util.Map;
+import java.util.HashMap;
 
 /** Dimension-owned recovery queue. No cannon or force-loaded chunk is required. */
 final class TierSchematicEscrow {
@@ -30,6 +33,50 @@ final class TierSchematicEscrow {
     private static final String RECEIPT = "CreateTiersReceipt";
     private static final String LEGACY_REASON = "Legacy receipt predates durable payment admission; verify persisted ownership";
     private static final String CONFLICT_REASON = "CreateTiersRecoveryReason";
+
+    // Never key a hash set by mutable NBT contents. Each owner is the
+    // actual queued object, including active and quarantined records.
+    private final Map<UUID, Set<CompoundTag>> receiptOwners = new HashMap<>();
+    private final Map<UUID, String> originals = new HashMap<>();
+    private long lastPruned = -1;
+
+    private void dispute(CompoundTag prior) {
+        if (entries.remove(prior)) {
+            conflicts.add(prior);
+            lastPruned = -1;
+        }
+        if (prior == active && !prior.contains(CONFLICT_REASON)) {
+            prior.put("CreateTiersDisputedSnapshot", prior.copy());
+            prior.putString(CONFLICT_REASON, "Disputed active escrow entry");
+        }
+    }
+
+    private boolean claimReceipts(CompoundTag entry) {
+        boolean disputed = false;
+        for (Tag raw : receipts(entry)) {
+            UUID id = ((CompoundTag) raw).getUUID(RECEIPT);
+            var owners = receiptOwners.computeIfAbsent(id,
+                    ignored -> java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>()));
+            if (!owners.isEmpty()) {
+                disputed = true;
+                for (var prior : owners) dispute(prior);
+            }
+            owners.add(entry);
+        }
+        return disputed;
+    }
+
+    private void releaseReceipt(CompoundTag entry, UUID receipt) {
+        var owners = receiptOwners.get(receipt);
+        if (owners != null && owners.remove(entry) && owners.isEmpty()) receiptOwners.remove(receipt);
+    }
+
+    private void release(CompoundTag entry) {
+        for (Tag raw : receipts(entry))
+            releaseReceipt(entry, ((CompoundTag) raw).getUUID(RECEIPT));
+        originals.remove(entryId(entry));
+        entryIds.remove(entryId(entry));
+    }
 
     private static UUID entryId(CompoundTag entry) { return entry.getUUID(ENTRY); }
 
@@ -66,13 +113,7 @@ final class TierSchematicEscrow {
                             .filter(e -> entryId(e).equals(id)).findFirst().orElseThrow();
             boolean identical = prior.equals(entry);
             if (identical && !quarantine) return;
-            if (entries.remove(prior)) conflicts.add(prior);
-            if (prior == active && !prior.contains(CONFLICT_REASON)) {
-                // The spawn callback can save immediately, before delivery
-                // retires the receipt whose item has already entered the world.
-                prior.put("CreateTiersDisputedSnapshot", prior.copy());
-                prior.putString(CONFLICT_REASON, "Disputed active escrow entry");
-            }
+            dispute(prior);
             if (identical) return;
             entry.putUUID("CreateTiersOriginalEntry", id);
             entry.putUUID(ENTRY, TierSchematicIdentity.scoped("disputed-entry", id.toString(),
@@ -81,8 +122,11 @@ final class TierSchematicEscrow {
             return;
         }
         retain.accept(transaction(entry), entryId(entry));
-        if (quarantine) conflicts.add(entry);
-        else entries.addLast(entry);
+        boolean collision = claimReceipts(entry);
+        if (quarantine || collision) {
+            conflicts.add(entry);
+            lastPruned = -1;
+        } else entries.addLast(entry);
     }
 
     /**
@@ -258,7 +302,15 @@ final class TierSchematicEscrow {
                     continue;
                 }
                 if (entry.contains(CONFLICT_REASON)) continue;
-                if (journal.isDiscarded(id) || journal.escrowCompleted(entryId(entry))) {
+                if (journal.escrowCompleted(entryId(entry))) {
+                    if (!journal.matchesCompletion(level.dimension().location().toString(), id, entryId(entry),
+                            TierSchematicIdentity.fingerprint(entry)))
+                        entry.putString(CONFLICT_REASON, "Completed escrow identity with changed or unverifiable evidence");
+                    else acknowledged = true;
+                    complete = true;
+                    continue;
+                }
+                if (journal.isDiscarded(id)) {
                     complete = true;
                     continue;
                 }
@@ -268,15 +320,24 @@ final class TierSchematicEscrow {
                 }
                 if (!journal.isAdmitted(id) && !journal.admit(level, id, origin, origin, "resume-escrow", entry.toString()).ready())
                     continue;
+                // Capture once, before the first rollback or receipt removal.
+                if (!originals.containsKey(entryId(entry))) {
+                    if (hasDisputedDelivery(journal, entry)) {
+                        entry.putString(CONFLICT_REASON, "Receipt was already paid under different ownership or evidence");
+                        continue;
+                    }
+                    originals.put(entryId(entry), TierSchematicIdentity.fingerprint(entry));
+                }
+                Consumer<UUID> retire = receipt -> releaseReceipt(entry, receipt);
                 if (entry.contains("Flight", Tag.TAG_COMPOUND))
                     entry.getCompound("Flight").putUUID("CreateTiersTransaction", id);
                 BooleanSupplier owned = () -> !entry.contains(CONFLICT_REASON)
                         && !journal.isAmbiguous(id) && !journal.isDiscarded(id)
                         && !journal.blockedAt(level, origin);
                 complete = entry.contains("Flight", Tag.TAG_COMPOUND)
-                        ? TierSchematicBelts.recoverDetached(level, origin, entry.getCompound("Flight"), dirty, owned)
+                        ? TierSchematicBelts.recoverDetached(level, origin, entry.getCompound("Flight"), entryId(entry), dirty, owned, retire)
                         : entry.contains("Items", Tag.TAG_LIST)
-                            && deliver(level, origin, entry.getList("Items", Tag.TAG_COMPOUND), id, dirty, owned);
+                            && deliver(level, origin, entry.getList("Items", Tag.TAG_COMPOUND), id, entryId(entry), dirty, owned, retire);
             } catch (RuntimeException failure) {
                 entry.putString(CONFLICT_REASON, "Native recovery threw: " + failure);
                 TierSchematicJournal.get(level).conflict(level, transaction(entry), origin, origin,
@@ -287,7 +348,9 @@ final class TierSchematicEscrow {
                     CompoundTag flight = entry.getCompound("Flight");
                     if (!acknowledged && (flight.contains(TierSchematicBelts.CONFLICT, Tag.TAG_COMPOUND)
                             || entry.contains(CONFLICT_REASON))) {
+                        originals.remove(entryId(entry));
                         conflicts.add(entry);
+                        lastPruned = -1;
                         CompoundTag detail = flight.getCompound(TierSchematicBelts.CONFLICT);
                         CreateTiers.LOGGER.warn("Schematic recovery conflict at {} (cannon {}): {}. "
                                         + "Payment retained in createtiers_schematic_recovery Conflicts; no automatic refund.",
@@ -296,9 +359,13 @@ final class TierSchematicEscrow {
                     } else {
                         UUID parent = transaction(entry);
                         var journal = TierSchematicJournal.get(level);
-                        if (!acknowledged && entry.contains("Flight", Tag.TAG_COMPOUND)) journal.completeFlight(parent);
+                        if (!acknowledged && originals.containsKey(entryId(entry))) {
+                            journal.recordCompletion(level.dimension().location().toString(), parent, entryId(entry),
+                                    originals.get(entryId(entry)));
+                            if (entry.contains("Flight", Tag.TAG_COMPOUND)) journal.completeFlight(parent);
+                        }
                         journal.finishEscrow(parent, entryId(entry));
-                        entryIds.remove(entryId(entry));
+                        release(entry);
                     }
                     dirty.run();
                 } else entries.addLast(entry);
@@ -307,8 +374,20 @@ final class TierSchematicEscrow {
         }
     }
 
-    static boolean deliver(ServerLevel level, BlockPos origin, ListTag receipts, UUID parent, Runnable dirty,
-                           BooleanSupplier owned) {
+    private static boolean hasDisputedDelivery(TierSchematicJournal journal, CompoundTag entry) {
+        for (Tag raw : receipts(entry)) {
+            var receipt = (CompoundTag) raw;
+            UUID id = receipt.getUUID(RECEIPT);
+            if (!journal.delivered(id)) continue;
+            var stack = receipt.copy();
+            stack.remove(RECEIPT);
+            if (!journal.matchesDelivery(transaction(entry), entryId(entry), id, stack)) return true;
+        }
+        return false;
+    }
+
+    static boolean deliver(ServerLevel level, BlockPos origin, ListTag receipts, UUID parent, UUID owner, Runnable dirty,
+                           BooleanSupplier owned, Consumer<UUID> retire) {
         var journal = TierSchematicJournal.get(level);
         if (!owned.getAsBoolean()) return false;
         if (journal.isDiscarded(parent)) return true;
@@ -326,11 +405,12 @@ final class TierSchematicEscrow {
             CompoundTag stackTag = receipt.copy();
             stackTag.remove(RECEIPT);
             if (journal.delivered(receiptId)) {
-                if (!journal.matchesDelivery(parent, receiptId, stackTag)) {
+                if (!journal.matchesDelivery(parent, owner, receiptId, stackTag)) {
                     journal.conflict(level, parent, origin, origin, "Disputed refund receipt " + receiptId);
                     return false;
                 }
                 receipts.remove(0);
+                retire.accept(receiptId);
                 dirty.run();
                 continue;
             }
@@ -348,8 +428,9 @@ final class TierSchematicEscrow {
             // Always account for a successful spawn, even when a callback
             // revokes ownership. The next receipt requires a fresh check.
             journal.boundary("refund-spawn", parent);
-            journal.delivered(parent, receiptId, TierSchematicIdentity.fingerprint(stackTag));
+            journal.delivered(parent, owner, receiptId, TierSchematicIdentity.fingerprint(stackTag));
             receipts.remove(0);
+            retire.accept(receiptId);
             dirty.run();
             journal.boundary("receipt-retirement", parent);
         }
@@ -428,7 +509,7 @@ final class TierSchematicEscrow {
             if (!journal.acknowledgeEscrow(level, id, origin, fingerprint, operator)) return false;
             iterator.remove();
             journal.finishEscrow(transaction(entry), id);
-            entryIds.remove(id);
+            release(entry);
             dirty.run();
             return true;
         }
@@ -438,13 +519,17 @@ final class TierSchematicEscrow {
 
     void pruneAcknowledged(ServerLevel level, Runnable dirty) {
         TierSchematicJournal journal = TierSchematicJournal.get(level);
+        // Quarantined records are inert. Reconcile on load, new conflict
+        // or durable acknowledgement, not every tick of an unchanged queue.
+        if (lastPruned == journal.acknowledgementCount()) return;
+        lastPruned = journal.acknowledgementCount();
         boolean changed = conflicts.removeIf(entry -> {
             if (journal.hasEntryAcknowledgement(entryId(entry))) {
                 if (!journal.acknowledgedEntry(level, entryId(entry), TierSchematicIdentity.fingerprint(entry)))
                     return false;
             } else if (!journal.isDiscarded(transaction(entry))) return false;
             journal.finishEscrow(transaction(entry), entryId(entry));
-            entryIds.remove(entryId(entry));
+            release(entry);
             return true;
         });
         if (changed) dirty.run();

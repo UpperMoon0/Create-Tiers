@@ -36,6 +36,8 @@ def write_matrix(root: Path, sha: str):
                             output.write(marker + "\n")
                     if phase == "clean-recover":
                         with log.open("a") as output:
+                            output.write("CT_ESCROW_ACK_RESTART_PASS:exact-pruned-changed-retained\n")
+                            output.write("CT_WORLD_MOVEMENT_PASS:powered-rotated-blocked-no-drops\n")
                             output.write("CT_WORLD_ESCROW_COMMAND_PASS:canonical-id-permissions-fingerprint-sibling\n")
                     if f"replay-{spec.get('boundary')}" in spec["phases"]:
                         kind = "flight" if spec["boundary"] == "staging" else "refund"
@@ -156,20 +158,23 @@ class WorldAcceptanceTest(unittest.TestCase):
         for case, phase, prefix, error in (
                 ("staging-all", "replay-staging", "CT_WORLD_ACK_REPLAY_PASS:", "acknowledged-world replay"),
                 ("escrow-publication-all", "recover-escrow-publication", "CT_WORLD_ACK_STALE_CAPTURE:", "stale-world capture"),
+                ("clean", "clean-recover", "CT_ESCROW_ACK_RESTART_PASS:", "ack restart"),
+                ("clean", "clean-recover", "CT_WORLD_MOVEMENT_PASS:", "movement"),
                 ("clean", "clean-recover", "CT_WORLD_ESCROW_COMMAND_PASS:", "escrow command")):
-            with self.subTest(case=case, phase=phase), tempfile.TemporaryDirectory() as temp:
-                sha = "a" * 40
-                paths = write_matrix(Path(temp), sha)
-                reports, cases = index_matrix(paths)
-                path, item = cases[acceptance.TARGETS[0], case]
-                receipt = next(r for r in item["receipts"] if r["phase"] == phase)
-                log = path.parent / case / "evidence" / (phase + ".log")
-                log.write_text("\n".join(line for line in log.read_text().splitlines()
-                                         if not line.startswith(prefix)) + "\n")
-                receipt["log_sha256"] = acceptance.digest(log)
-                rewrite_case(path, reports[path], item)
-                with self.assertRaisesRegex(ValueError, error):
-                    acceptance.merge_results(paths, sha)
+            for target in acceptance.TARGETS:
+                with self.subTest(case=case, phase=phase, target=target), tempfile.TemporaryDirectory() as temp:
+                    sha = "a" * 40
+                    paths = write_matrix(Path(temp), sha)
+                    reports, cases = index_matrix(paths)
+                    path, item = cases[target, case]
+                    receipt = next(r for r in item["receipts"] if r["phase"] == phase)
+                    log = path.parent / case / "evidence" / (phase + ".log")
+                    log.write_text("\n".join(line for line in log.read_text().splitlines()
+                                             if not line.startswith(prefix)) + "\n")
+                    receipt["log_sha256"] = acceptance.digest(log)
+                    rewrite_case(path, reports[path], item)
+                    with self.assertRaisesRegex(ValueError, error):
+                        acceptance.merge_results(paths, sha)
 
     def test_third_boot_must_be_present_and_bind_the_same_transaction(self):
         for mutation in ("omit", "wrong-transaction"):
