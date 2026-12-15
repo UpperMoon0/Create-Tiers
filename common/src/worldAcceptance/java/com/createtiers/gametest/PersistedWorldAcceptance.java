@@ -613,6 +613,12 @@ public final class PersistedWorldAcceptance {
     }
 
     private void runBenchmark() {
+        // Let the server finish ticket transitions and pending chunk writes before
+        // shutdown. Stopping inside the same tick as a re-force can strand unloads.
+        if (step == 4) {
+            if (elapsed(60)) pass(measurements.toString());
+            return;
+        }
         int count = BULK_CHUNKS * PER_CHUNK;
         if (step == 0 || step == 2) {
             if (step == 0) small = benchmarkLookups();
@@ -626,6 +632,7 @@ public final class PersistedWorldAcceptance {
             next();
             return;
         }
+        if (!elapsed(40)) return;
         for (int i = 0; i < count; i += PER_CHUNK)
             if (level.isLoaded(samplePos(i))) return;
 
@@ -646,8 +653,7 @@ public final class PersistedWorldAcceptance {
         System.out.println("CT_WORLD_BULK_BENCHMARK:" + sample);
         measurements.append(sample);
         for (int i = 0; i < count; i += PER_CHUNK) force(samplePos(i), false);
-        if (step == 1) next();
-        else pass(measurements.toString());
+        next();
     }
 
     private void expandRegistry() {
