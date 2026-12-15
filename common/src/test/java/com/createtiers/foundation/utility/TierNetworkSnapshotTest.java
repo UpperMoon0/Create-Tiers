@@ -10,6 +10,29 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class TierNetworkSnapshotTest {
     @Test
+    void revocationSurvivesRestartUntilNewSourceOrAuthorization() {
+        var data = new TierNetworkData();
+        var snapshot = new TierNetworkSnapshot(UUID.randomUUID(), 8192, 3, Map.of(512, 1));
+        data.record(42, snapshot, 32);
+        data.invalidate(42);
+        data.invalidate(42);
+        var restored = new TierNetworkData();
+        restored.readAuthority(data.writeAuthority(new CompoundTag()));
+        assertTrue(restored.revoked(42));
+        assertNull(restored.seed(42, null));
+        assertEquals(0f, restored.seed(42, snapshot).rawCapacity());
+        assertFalse(restored.revoked(43));
+        restored.newSource(42);
+        assertFalse(restored.revoked(42));
+        assertFalse(restored.matches(42, snapshot.generation()));
+        restored.record(42, snapshot, 32);
+        restored.invalidate(42);
+        restored.record(42, snapshot, 32);
+        assertFalse(restored.revoked(42));
+        assertEquals(snapshot, restored.seed(42, snapshot));
+    }
+
+    @Test
     void nativeOnlyMemberUsesCurrentConstraintsAndIndependentStress() {
         var data = new TierNetworkData();
         assertNull(data.seed(42, null));

@@ -67,6 +67,7 @@ public abstract class KineticNetworkMemberMixin implements TierNetworkMemberAcce
             var authority = TierNetworkData.get(server);
             seed = authority.seed(network.id, seed);
             if (seed != null) stress = authority.stress(network.id, stress);
+            else if (authority.revoked(network.id)) capacity = 0;
         }
         if (seed != null) {
             ((TierNetworkPersistenceAccess) network).createtiers$seed(seed);

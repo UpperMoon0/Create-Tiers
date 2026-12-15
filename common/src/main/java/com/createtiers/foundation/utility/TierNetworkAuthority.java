@@ -61,9 +61,23 @@ public abstract class TierNetworkAuthority extends SavedData {
 
     public void invalidate(long id) {
         String key = Long.toString(id);
-        if (!generations.contains(key)) return;
-        generations.remove(key);
+        if (!generations.hasUUID(key)) return;
+        // A native-only save from before the first tier has no UUID to
+        // reject. Keep a negative entry even if the last live member left.
+        generations.putBoolean(key, false);
         constraints.remove(key);
+        setDirty();
+    }
+
+    public boolean revoked(long id) {
+        return generations.contains(Long.toString(id), Tag.TAG_BYTE);
+    }
+
+    // Native add (not addSilently) establishes a new source at a reused ID.
+    // A new tiered generation also replaces the marker through record().
+    public void newSource(long id) {
+        if (!revoked(id)) return;
+        generations.remove(Long.toString(id));
         setDirty();
     }
 

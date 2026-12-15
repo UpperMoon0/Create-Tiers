@@ -40,6 +40,9 @@ public abstract class KineticNetworkMixin implements TierNetworkPersistenceAcces
 
     @Unique private final Map<Integer, Integer> createtiers$unloadedLimits = new HashMap<>();
     @Unique private final Map<BlockPos, TierNetworkSnapshot.Member> createtiers$suspended = new HashMap<>();
+    // Native networks discard departed entities on the next calculation.
+    // Retain only their positions and demand until the first tier is added.
+    @Unique private final Map<BlockPos, Float> createtiers$preTier = new HashMap<>();
     @Unique private TierNetworkSnapshot createtiers$snapshot;
     @Unique private UUID createtiers$generation = UUID.randomUUID();
     @Unique private boolean createtiers$snapshotDirty = true;
@@ -79,6 +82,15 @@ public abstract class KineticNetworkMixin implements TierNetworkPersistenceAcces
             if (be.isRemoved()) continue;
             liveStress += getActualStressOf(be);
             TierNetworkSnapshot.addLimit(limits, TierNetworkSnapshot.limitOf(be));
+        }
+        if (!limits.isEmpty() && !createtiers$preTier.isEmpty()) {
+            // A capacity calculation need not have been preceded by the
+            // native stress pass which prunes unloaded member references.
+            members.keySet().removeIf(be -> be.isRemoved() && createtiers$preTier.containsKey(be.getBlockPos()));
+            unloadedMembers += createtiers$preTier.size();
+            for (float demand : createtiers$preTier.values())
+                unloadedStress = TierNetworkSnapshot.nonNegative(unloadedStress + demand);
+            createtiers$preTier.clear();
         }
         TierNetworkSnapshot previous = createtiers$snapshot;
         // Compare actual generation, including speed changes and changes hidden
@@ -146,6 +158,9 @@ public abstract class KineticNetworkMixin implements TierNetworkPersistenceAcces
     @Inject(method = "add", at = @At("HEAD"))
     private void createtiers$topologyAddition(KineticBlockEntity be, CallbackInfo ci) {
         if (members.containsKey(be)) return;
+        createtiers$preTier.remove(be.getBlockPos());
+        if (id != null && be.isSource() && be.getLevel() instanceof ServerLevel level)
+            TierNetworkData.get(level).newSource(id);
         // A true topology edit invalidates an old unloaded-membership seed.
         // Never credit a disconnected generator from an unverified old topology.
         if (createtiers$isManaged()) createtiers$revokeOfflinePower(be);
@@ -170,6 +185,7 @@ public abstract class KineticNetworkMixin implements TierNetworkPersistenceAcces
             nativeRestore.run();
             return;
         }
+        createtiers$preTier.remove(be.getBlockPos());
         int before = unloadedMembers;
         float rawBefore = unloadedCapacity;
         float stressBefore = unloadedStress;
@@ -199,11 +215,13 @@ public abstract class KineticNetworkMixin implements TierNetworkPersistenceAcces
             } else {
                 unloadedCapacity = Math.max(0f, rawBefore - old.rawCapacity());
                 TierNetworkSnapshot.removeLimit(createtiers$unloadedLimits, old.limit());
+                // A count from an older save may omit pre-tier members.
+                // Only the matching limiter receipt can retire a restriction.
                 if (unloadedMembers == 0) {
                     unloadedCapacity = 0;
-                    unloadedStress = 0;
-                    createtiers$unloadedLimits.clear();
-                    createtiers$suspended.clear();
+                    if (createtiers$unloadedLimits.isEmpty()) unloadedStress = 0;
+                    else unloadedMembers = createtiers$unloadedLimits.values().stream()
+                            .mapToInt(Integer::intValue).sum();
                 }
             }
         }
@@ -229,7 +247,11 @@ public abstract class KineticNetworkMixin implements TierNetworkPersistenceAcces
     @Override
     public void createtiers$suspend(KineticBlockEntity be) {
         TierNetworkSnapshot.Stored stored = createtiers$snapshotFor(be);
-        if (stored == null) return; // ordinary Create networks retain native behavior
+        if (stored == null) {
+            if (members.containsKey(be))
+                createtiers$preTier.put(be.getBlockPos().immutable(), getActualStressOf(be));
+            return;
+        }
         TierNetworkSnapshot.Member member = stored.member();
         float stress = getActualStressOf(be);
         members.remove(be);
