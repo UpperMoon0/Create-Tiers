@@ -114,16 +114,7 @@ public final class TierUpgradeRegistry {
                     "Tier upgrade item '" + itemId + "' must have a block entity");
         }
 
-        // The native controller reads Create's server config in addBehaviours.
-        // NeoForge has no server config during client common setup. Validate the
-        // exact registered controller against its declared type without building
-        // a live instance. Addons and other blocks still undergo the full probe.
-        if (block == AllBlocks.ROTATION_SPEED_CONTROLLER.get()
-                && block instanceof IBE<?> provider
-                && provider.getBlockEntityClass() == SpeedControllerBlockEntity.class
-                && provider.getBlockEntityType().isValid(block.defaultBlockState())) {
-            return;
-        }
+        if (isNativeSpeedController(block)) return;
         BlockEntity blockEntity = entityBlock.newBlockEntity(BlockPos.ZERO, block.defaultBlockState());
         if (!(blockEntity instanceof KineticBlockEntity kinetic)) {
             throw new IllegalArgumentException(
@@ -133,6 +124,18 @@ public final class TierUpgradeRegistry {
             throw new IllegalArgumentException(
                     "Tier upgrade item '" + itemId + "' already has an intrinsic Create Tiers tier");
         }
+    }
+
+    // The native controller reads Create's server config in addBehaviours.
+    // NeoForge has no server config during client common setup. Both upgrade
+    // and adapter validation must avoid constructing that exact native type.
+    static boolean isNativeSpeedController(Block block) {
+        if (block != AllBlocks.ROTATION_SPEED_CONTROLLER.get()) return false;
+        if (!(block instanceof IBE<?> provider)
+                || provider.getBlockEntityClass() != SpeedControllerBlockEntity.class
+                || !provider.getBlockEntityType().isValid(block.defaultBlockState()))
+            throw new IllegalArgumentException("Invalid native rotation speed controller type");
+        return true;
     }
 
     /**

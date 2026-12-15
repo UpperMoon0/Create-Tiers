@@ -110,6 +110,8 @@ public final class TierComponentAdapters {
 
     private static Block requireKinetic(ResourceLocation id) {
         Block block = BuiltInRegistries.BLOCK.get(id);
+        if (id.equals(BuiltInRegistries.BLOCK.getKey(block)) && TierUpgradeRegistry.isNativeSpeedController(block))
+            return block;
         if (!id.equals(BuiltInRegistries.BLOCK.getKey(block))
                 || block instanceof GaugeBlock || block instanceof TieredNativeKineticBlock
                 || !(block instanceof EntityBlock entity)
