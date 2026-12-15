@@ -21,6 +21,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class KineticNetworkMemberMixin implements TierNetworkMemberAccess {
     @Unique private TierNetworkSnapshot.Stored createtiers$fromDisk;
     @Unique private TierNetworkSnapshot.Stored createtiers$onSuspend;
+    @Unique private Long createtiers$nativeReceipt;
+
+    @Override
+    public boolean createtiers$hasNativeReceipt(long networkId) {
+        return createtiers$nativeReceipt != null && createtiers$nativeReceipt == networkId;
+    }
 
     @Override
     public TierNetworkSnapshot.Stored createtiers$storedNetwork() { return createtiers$fromDisk; }
@@ -33,6 +39,7 @@ public abstract class KineticNetworkMemberMixin implements TierNetworkMemberAcce
         if (clientPacket) return;
         KineticBlockEntity self = (KineticBlockEntity) (Object) this;
         createtiers$onSuspend = null;
+        createtiers$nativeReceipt = self.hasNetwork() && !tag.contains("CreateTiersNetwork") ? self.network : null;
         createtiers$fromDisk = self.hasNetwork() ? TierNetworkSnapshot.read(tag) : null;
     }
 
@@ -54,20 +61,20 @@ public abstract class KineticNetworkMemberMixin implements TierNetworkMemberAcce
     private void createtiers$restoreRawCapacity(KineticNetwork network, float capacity, float stress,
             int size, Operation<Void> nativeInit) {
         TierNetworkSnapshot.Stored stored = createtiers$fromDisk;
-        if (stored != null && network.id != null && network.id.longValue() == stored.networkId()) {
-            var self = (KineticBlockEntity) (Object) this;
-            if (self.getLevel() instanceof net.minecraft.server.level.ServerLevel server) {
-                var seed = TierNetworkData.get(server).seed(stored.networkId(), stored.snapshot());
-                stored = new TierNetworkSnapshot.Stored(stored.networkId(), seed, stored.member());
-                createtiers$fromDisk = stored;
-            }
-            ((TierNetworkPersistenceAccess) network).createtiers$seed(stored.snapshot());
-            nativeInit.call(network, stored.snapshot().rawCapacity(), stress, stored.snapshot().size());
-        } else {
-            // Legacy saves have only Create's effective capacity. Do not
-            // invent missing raw generation; restore native behavior as members return.
-            nativeInit.call(network, capacity, stress, size);
+        TierNetworkSnapshot seed = stored != null && network.id != null && network.id == stored.networkId()
+                ? stored.snapshot() : null;
+        var self = (KineticBlockEntity) (Object) this;
+        if (network.id != null && self.getLevel() instanceof net.minecraft.server.level.ServerLevel server) {
+            var authority = TierNetworkData.get(server);
+            seed = authority.seed(network.id, seed);
+            if (seed != null) stress = authority.stress(network.id, stress);
         }
+        if (seed != null) {
+            ((TierNetworkPersistenceAccess) network).createtiers$seed(seed);
+            capacity = seed.rawCapacity();
+            size = seed.size();
+        }
+        nativeInit.call(network, capacity, stress, size);
     }
 
     @WrapOperation(method = "initialize", at = @At(value = "INVOKE",
@@ -76,6 +83,7 @@ public abstract class KineticNetworkMemberMixin implements TierNetworkMemberAcce
             float lastCapacity, float lastStress, Operation<Void> nativeAdd) {
         ((TierNetworkPersistenceAccess) network).createtiers$restoreMember(member,
                 () -> nativeAdd.call(network, member, lastCapacity, lastStress));
+        createtiers$nativeReceipt = null;
         createtiers$fromDisk = null;
         createtiers$onSuspend = null;
     }

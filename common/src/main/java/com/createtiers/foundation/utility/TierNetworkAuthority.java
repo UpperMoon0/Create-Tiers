@@ -1,6 +1,7 @@
 package com.createtiers.foundation.utility;
 
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.world.level.saveddata.SavedData;
 
 import java.util.UUID;
@@ -26,14 +27,36 @@ public abstract class TierNetworkAuthority extends SavedData {
         return generations.hasUUID(key) && generations.getUUID(key).equals(generation);
     }
 
-    public void record(long id, TierNetworkSnapshot snapshot) {
+    public void record(long id, TierNetworkSnapshot snapshot, float stress) {
         String key = Long.toString(id);
-        if (matches(id, snapshot.generation()) && constraints.contains(key)) return;
+        if (matches(id, snapshot.generation()) && constraints.contains(key)) {
+            recordStress(id, snapshot.generation(), stress);
+            return;
+        }
         CompoundTag counts = new CompoundTag();
         snapshot.writeConstraints(counts);
+        counts.putFloat("Stress", TierNetworkSnapshot.nonNegative(stress));
         constraints.put(key, counts);
         generations.putUUID(key, snapshot.generation());
         setDirty();
+    }
+
+    // Demand can change independently of generation and tier limits.
+    public void recordStress(long id, UUID generation, float stress) {
+        if (!matches(id, generation)) return;
+        CompoundTag counts = constraints.getCompound(Long.toString(id));
+        if (counts.isEmpty()) return;
+        float demand = TierNetworkSnapshot.nonNegative(stress);
+        if (counts.contains("Stress", Tag.TAG_FLOAT) && counts.getFloat("Stress") == demand) return;
+        counts.putFloat("Stress", demand);
+        setDirty();
+    }
+
+    public float stress(long id, float fallback) {
+        CompoundTag counts = constraints.getCompound(Long.toString(id));
+        float demand = counts.getFloat("Stress");
+        return counts.contains("Stress", Tag.TAG_FLOAT) && Float.isFinite(demand) && demand >= 0
+                ? demand : fallback;
     }
 
     public void invalidate(long id) {
@@ -45,11 +68,12 @@ public abstract class TierNetworkAuthority extends SavedData {
     }
 
     public TierNetworkSnapshot seed(long id, TierNetworkSnapshot stored) {
-        if (matches(id, stored.generation())) return stored;
+        if (stored != null && matches(id, stored.generation())) return stored;
         // Reject offline power and retire the stale generation. Older dimension
         // saves have no separate counts, so preserve their known restrictions.
         CompoundTag counts = constraints.getCompound(Long.toString(id));
         var limits = TierNetworkSnapshot.readLimits(counts);
+        if (limits == null && stored == null) return null;
         return new TierNetworkSnapshot(UUID.randomUUID(), 0,
                 limits == null ? stored.size() : counts.getInt("Size"),
                 limits == null ? stored.limits() : limits);

@@ -10,12 +10,36 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class TierNetworkSnapshotTest {
     @Test
+    void nativeOnlyMemberUsesCurrentConstraintsAndIndependentStress() {
+        var data = new TierNetworkData();
+        assertNull(data.seed(42, null));
+        assertEquals(25f, data.stress(42, 25));
+        var current = new TierNetworkSnapshot(UUID.randomUUID(), 8192, 3, Map.of(512, 1));
+        data.record(42, current, 25);
+        for (float demand : new float[]{128, 0}) {
+            data.recordStress(42, current.generation(), demand);
+            data.recordStress(42, UUID.randomUUID(), 999);
+            var restored = new TierNetworkData();
+            restored.readAuthority(data.writeAuthority(new CompoundTag()));
+            var seed = restored.seed(42, null);
+            assertEquals(0f, seed.rawCapacity());
+            assertEquals(current.limits(), seed.limits());
+            assertEquals(current.size(), seed.size());
+            assertEquals(demand, restored.stress(42, 25));
+            assertEquals(current, restored.seed(42, current));
+        }
+        data.invalidate(42);
+        assertNull(data.seed(42, null));
+        assertEquals(25f, data.stress(42, 25));
+    }
+
+    @Test
     void staleConsumerRestoresNewMembershipWithoutCreditingOfflineGeneration() {
         var stale = new TierNetworkSnapshot(UUID.randomUUID(), 8192, 2, Map.of(4096, 1));
         var current = new TierNetworkSnapshot(UUID.randomUUID(), 8192, 3, Map.of(4096, 1, 512, 1));
         var data = new TierNetworkData();
-        data.record(42, stale);
-        data.record(42, current);
+        data.record(42, stale, 0);
+        data.record(42, current, 0);
         var restored = new TierNetworkData();
         restored.readAuthority(data.writeAuthority(new CompoundTag()));
         assertEquals(current, restored.seed(42, current));

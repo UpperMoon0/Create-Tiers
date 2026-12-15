@@ -4,5 +4,6 @@ import com.createtiers.foundation.utility.TierNetworkSnapshot;
 
 public interface TierNetworkMemberAccess {
     TierNetworkSnapshot.Stored createtiers$storedNetwork();
+    boolean createtiers$hasNativeReceipt(long networkId);
     void createtiers$recordSuspension(TierNetworkSnapshot.Stored stored);
 }

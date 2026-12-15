@@ -63,11 +63,21 @@ public abstract class KineticNetworkMixin implements TierNetworkPersistenceAcces
         if (createtiers$snapshot != null) cir.setReturnValue(createtiers$snapshot.effectiveCapacity());
     }
 
+    // updateStressFor can run without a capacity recalculation.
+    @Inject(method = "calculateStress", at = @At("RETURN"))
+    private void createtiers$trackStress(CallbackInfoReturnable<Float> cir) {
+        if (createtiers$snapshot != null && id != null && !members.isEmpty()
+                && members.keySet().iterator().next().getLevel() instanceof ServerLevel level)
+            TierNetworkData.get(level).recordStress(id, createtiers$generation, cir.getReturnValue());
+    }
+
     @Unique
     private void createtiers$refreshSnapshot(float raw, boolean notifyPersistence) {
+        float liveStress = 0;
         Map<Integer, Integer> limits = new HashMap<>(createtiers$unloadedLimits);
         for (KineticBlockEntity be : members.keySet()) {
             if (be.isRemoved()) continue;
+            liveStress += getActualStressOf(be);
             TierNetworkSnapshot.addLimit(limits, TierNetworkSnapshot.limitOf(be));
         }
         TierNetworkSnapshot previous = createtiers$snapshot;
@@ -86,7 +96,7 @@ public abstract class KineticNetworkMixin implements TierNetworkPersistenceAcces
                 && id != null && !members.isEmpty()
                 && members.keySet().iterator().next().getLevel() instanceof ServerLevel level) {
             TierNetworkData data = TierNetworkData.get(level);
-            if (createtiers$snapshot != null) data.record(id, createtiers$snapshot);
+            if (createtiers$snapshot != null) data.record(id, createtiers$snapshot, liveStress + unloadedStress);
             else if (previous != null) data.invalidate(id);
         }
         // No comparator notification or chunk request from this metadata-only
@@ -172,6 +182,12 @@ public abstract class KineticNetworkMixin implements TierNetworkPersistenceAcces
             // edits or capacity changes. They can only subtract offline power.
             if (stored != null && id != null && id.longValue() == stored.networkId())
                 old = stored.member();
+            else if (id != null && persisted.createtiers$hasNativeReceipt(id)) {
+                // A pre-tier save can retire its native count and stress, but
+                // has no receipt for removing a limit or crediting generation.
+                old = new TierNetworkSnapshot.Member(0, TierNetworkSnapshot.UNTIERED);
+                if (be.isSource()) rawBefore = 0;
+            }
         }
         nativeRestore.run();
         if (managed && before > 0) {

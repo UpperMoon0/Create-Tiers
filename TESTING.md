@@ -3,7 +3,7 @@
 Create Tiers uses layered verification. Cheap contract checks fail first; Minecraft
 boots are reserved for behavior that cannot be certified by source or JVM tests.
 A pull request is mergeable only when the complete verification contract has
-passed for its exact final head through central Jenkins; see [CI status](#ci-status).
+passed for its exact final head; see [CI status](#ci-status).
 
 ## Layers
 
@@ -88,7 +88,7 @@ embedded dependency metadata.
 The five graphical cases use the actual published NeoForge 6.0.10 release JAR,
 whose SHA-256 is
 `ef87fe5709f1ba1f5b8bb20a2925b5afb4669e178fd6d8bf10c167759eefe37a`.
-The local and protected central harnesses verify its pinned SHA-512 before use
+The verification harnesses verify its pinned SHA-512 before use
 and record its SHA-256 in each case's result. Its embedded companions were
 checked directly against the downloaded binary:
 
@@ -133,7 +133,7 @@ factory and tier fixture, then clear the tier registry and partial-model map, so
 execution order cannot supply missing test state. These checks do not certify
 pixel-perfect animation or a complete FTB/ATM/Craftoria profile.
 Production Forge boot/join/survival drops and the seven schematic, transformed-drop,
-alias and belt-editing cases are required parts of the current central contract.
+alias and belt-editing cases are required parts of the current test suite.
 
 Installation and each launch are bounded. Unrelated setup errors, absent historical reproduction, missing frames/screenshots or incomplete reload observations fail the gate. Healthy reloads call Minecraft's real `reloadResourcePacks()` (the same path as F3+T). Test-only mods are built under `build/client-acceptance`, not `build/libs`, and never ship in the main JAR.
 
@@ -166,7 +166,7 @@ On Linux/macOS:
 ./gradlew verify
 ~~~
 
-On on-prem-1 Windows, run Gradle with JDK 21 (Forge compilation still uses its
+On Windows, run Gradle with JDK 21 (Forge compilation still uses its
 Java 17 toolchain):
 
 ~~~powershell
@@ -189,32 +189,15 @@ The direct loader commands remain available:
 `verify` aggregates the harness, both loader builds (including their JVM tests)
 and direct GameTest tasks. It does not launch the graphical client harness or
 write and validate the exact-head runtime receipts. Use the runtime wrapper
-commands and native-client procedure above when reproducing the full central
-contract; an aggregate Gradle success alone is partial evidence.
+commands and native-client procedure above when reproducing the full
+test suite; an aggregate Gradle success alone is partial evidence.
 
 ## CI status
 
-The central owner-PR route reports one combined GitHub status,
-`jenkins/create-tiers/pr-<number>`. Canonical main reports
-`jenkins/create-tiers`. The combined result is posted after the protected
-artifact broker checks the current source revision and uploads and reads back
-the numbered build evidence. Separate Jenkins stages named
-`Required core verification`, `Required native Forge production verification`,
-`Required native NeoForge client verification` and `Required runtime verification` are internal stages, not additional
-GitHub status contexts.
-
-The internal contract runs source/central-control validation, the Python harness
-and reviewed matrix, both loader JVM/build targets, packaged Forge boot/drop acceptance, the graphical
-NeoForge regression, and both loader GameTests with all 44 exact-head scenario receipts. Canonical main
-also runs `Exact verified release bundle` once its central packaging dependency
-is deployed. A green stage, an old commit's success, or a skipped native stage
-does not satisfy the combined contract for the current candidate.
-
-Central Jenkins is the only configured build and acceptance route. The
-legacy GitHub Actions workflows have been removed; their historical check
-results are not acceptance for a new revision. Repository Actions must remain
-disabled. Publisher activation is a separate protected operation and requires
-an independently verified, unchanged-version cleaned main baseline.
+Compare the revision in each test report with `git rev-parse HEAD`. Run the
+commands above from a clean checkout. Record the loader, Create version and
+test results for that revision. Report any skipped graphical or dedicated-server
+checks separately.
 
 ### Create-native transformation tier preservation
 
@@ -316,42 +299,14 @@ JAR. The `--verify-only` mode rechecks archived raw logs, survival observations,
 screen digest and both pinned/candidate artifact identities. Passing helper tests
 alone does not constitute a successful native production run.
 
-## Central Jenkins operations and cutover
+## Verify test evidence
 
-### Jobs and activation prerequisites
-
-| Source | Canonical Jenkins job | GitHub status |
-| --- | --- | --- |
-| Reviewed owner PR | `UpperMoon0-main/Create-Tiers-owner-pr` | `jenkins/create-tiers/pr-<number>` |
-| Canonical main | `UpperMoon0-main/Create-Tiers/main` | `jenkins/create-tiers` |
-
-Owner-PR orchestration comes from the deployed central
-[NsTut-CICD project contract](https://github.com/UpperMoon0/NsTut-CICD/tree/main/jenkins/minecraft-mods/create-tiers),
-not from a PR-supplied Jenkinsfile. Admission binds canonical repository ID
-`1183233144`, the current owner-PR head, a signed delivery and its worker lease.
-External fork PRs cannot run on these private workers. Import reviewed changes
-into a trusted branch and verify that replacement PR's own revision; its result
-does not mark the original fork revision as tested.
-
-The canonical-main migration, incorporated from PR #10 into product PR #5, depends on the bundle/publisher support
-in [NsTut-CICD PR #1470](https://github.com/UpperMoon0/NsTut-CICD/pull/1470), plus
-the production Forge/identity acceptance in [PR #1482](https://github.com/UpperMoon0/NsTut-CICD/pull/1482)
-and the inherited Forge remap validation and exact historical control in
-[PR #1490](https://github.com/UpperMoon0/NsTut-CICD/pull/1490).
-That support must be reviewed and deployed before the main Jenkinsfile calls
-`packageRelease()` and `finishVerification(true)`. These instructions describe
-the intended complete contract, not proof that rollout or publisher activation
-has already occurred. The old main JVM-only route cannot authorize a release.
-
-### Find and verify the evidence
-
-Use the artifacts of the exact numbered Jenkins build. Workspaces and disposable
-Gradle/client installations are cleaned after execution and are not the evidence
-store.
+Keep the logs and reports from each run. The paths below use the standard
+build directories. Substitute your chosen output directory for custom runs.
 
 | Evidence | Archived path / identity |
 | --- | --- |
-| Owner-PR production JARs | `forge-1.20.1/build/libs/create-tiers-forge-1.20.1-<version>.jar` and `neoforge-1.21.1/build/libs/create-tiers-neoforge-1.21.1-<version>.jar` |
+| Production JARs | `forge-1.20.1/build/libs/create-tiers-forge-1.20.1-<version>.jar` and `neoforge-1.21.1/build/libs/create-tiers-neoforge-1.21.1-<version>.jar` |
 | JVM tests | `**/build/test-results/test/*.xml` and `**/build/reports/tests/**`; inspect nonempty successful reports for both loaders |
 | Reviewed runtime matrix | `build/runtime-matrix.json`; both targets and the complete reviewed scenario set |
 | GameTest execution | `build/runtime-evidence/<target>/result.json` and `process.log`; `commit`, target, exit status and observed scenarios must match |
@@ -362,125 +317,11 @@ store.
 | Native GPU qualification and framebuffer identity | `build/client-acceptance/<case>/observations/gpu-qualification.json`, `build/forge-production-acceptance/<case>/observations/gpu-qualification.json`; rendered cases retain `observations/hardware-frame.json` and `screen.png`. Both summaries must declare `windows-gpu` for extended acceptance. |
 | Persisted-world shards | `build/world-shards/<shard>/result.json`, `build/world-shards/<shard>/<case>/.ct-acceptance`, `build/world-shards/<shard>/<case>/evidence/<phase>.json`, `<phase>.log` and `<phase>.startup.js`; exact SHA, unique nonce, observed save order, transaction and all required phases. |
 | Dedicated handshake | `build/handshake/<target>/result.json`, `build/handshake/<target>/<case>/.ct-acceptance`, `result.properties`, `kubejs/startup_scripts/ct_acceptance.js` and `evidence/*.log`; require matching/reconnect and exact mismatch witnesses for both loaders. |
-| Canonical-main bundle, after activation | `release-output/create-tiers-forge-1.20.1-<version>.jar`, `release-output/create-tiers-neoforge-1.21.1-<version>.jar`, `release-output/SHA256SUMS` and `release-output/provenance.json` |
-| Protected immutable readback | Broker success for the same job/build and its `ci-build.json` repository, source SHA, job/build identity and file hashes |
-
-For an owner PR, compare the build's `SOURCE_SHA` and `PR_NUMBER` with the
-current GitHub PR head, and `CONTROL_SHA` with the admitted central revision and
-actual central checkout shown in the console. Record the loaded shared-library
-revision as well. Require the source checkout to equal `SOURCE_SHA`; a synthetic
-merge commit is not exact-head PR evidence. Do not substitute whatever central
-`main` points to later for the control revision that actually ran.
-
-For canonical main, compare the source checkout and admission identity with the
-bundle's `source_sha`, `control_sha`, `job`, `build`, `version` and
-`targets` fields. Verify both JAR hashes and sizes against `provenance.json`
-and `SHA256SUMS`, then compare the protected immutable readback to that same
-numbered run. The broker independently checks this evidence; a worker-generated
-manifest alone does not authorize publishing. Production bytes are reused after
-validation rather than rebuilt by the publisher.
-
-### Retry a source failure or recover infrastructure
-
-- **Source, compiler, test or artifact-verifier failure:** fix the same PR and
-  push the correction normally. A supported `synchronize` delivery requests
-  verification of the new exact head through central admission. Inspect the
-  new build and combined status; an earlier passing SHA cannot
-  satisfy it. Do not create an empty commit merely to retrigger infrastructure.
-- **Queue/capacity delay:** inspect the admitted delivery, queue and allocation
-  state. A waiting stage has not failed its tests. Preserve its identity and
-  resource budget while normal scheduling/recovery proceeds.
-- **Infrastructure or delivery failure with unchanged source:** record the
-  signed delivery ID, repository/PR and source SHA, control SHA, Jenkins job/build
-  or queue ID, and failure classification. After a route repair, authenticated
-  redelivery can re-evaluate a delivery that was previously ignored. An event
-  already admitted to a terminal build remains deduplicated: replaying that
-  event does not rerun the build. There is no generic same-source owner-PR build
-  retry implied by this redelivery path. Ask the central maintainer to identify
-  an implemented recovery operation for the specific failure; report a missing
-  retry capability explicitly. Do not substitute arbitrary `Build with Parameters`
-  values, unsigned events, edited queue/lease records or an empty source commit.
-- **Ambiguous trigger timeout:** first reconcile whether the delivery already
-  has a queue item or build. Resume/recover that identity before any retrigger,
-  so an accepted POST cannot create a duplicate run. If the PR advanced, the
-  old delivery cannot be used as current-head evidence.
-- **Publication interruption:** preserve the original successful build and
-  durable provider receipts. Reconcile which CurseForge files or GitHub assets
-  already exist, then resume only missing writes. Do not rebuild, move a
-  published tag, overwrite a released version or repeat an ambiguous upload.
-
-The central operator owns dispatch and publisher recovery. Source jobs have no
-publisher/status credentials and must not reconstruct signed delivery envelopes
-or call provider upload APIs themselves.
-
-### Single-publisher cutover and the next release
-
-1. Deploy the reviewed central owner-PR, canonical-main/bundle and production
-   client contracts. Pass owner-PR verification on the final consolidated PR #5
-   head, including the product fixes and incorporated PR #10 migration. Require
-   the separately identified production-dependency and packaged-runtime evidence.
-2. Land that consolidated source without a version bump only after acceptance;
-   close PR #10 as incorporated. Require a successful canonical-main build,
-   the complete two-JAR bundle and immutable readback. Confirm the signed main
-   predecessor/head pair is retained and an unchanged version causes no release.
-3. Complete the protected publisher dry run with external writes disabled.
-   Keep release versions frozen while reconciling any active or queued legacy
-   release and any incomplete provider receipt.
-4. Disable Actions for this repository and read back that setting. Remove
-   `pr-tests.yml`, `runtime-tests.yml` and `release.yml` in the reviewed
-   cleanup change, without changing the version. Verify the Jenkins-only
-   cleanup head and canonical main, with zero release writes.
-5. Record that exact successful cleaned main revision as the protected
-   publisher's `cutover_sha`; activate the central release policy only after
-   the old publisher is disabled. Confirm one active release authority and
-   that replaying the unchanged baseline cannot publish. Retire obsolete
-   repository credentials only after checking for other consumers.
-6. For a genuinely intended release, make a new stable, monotonic
-   `mod_version` increase in root `gradle.properties`. Move the applicable
-   Unreleased notes into exactly one nonempty `## <version>` section in
-   `CHANGELOG.md`, matching the version value without a `v` prefix.
-   Run the complete contract on that exact main source. The publisher must
-   use its already tested Forge and NeoForge JARs; do not replay published
-   0.3.0 or create a throwaway release to test automation.
-7. Verify both CurseForge file identities and downloaded hashes, the GitHub
-   `v<version>` tag's source, both release assets and completed durable
-   receipts. CI cutover, publisher activation and a real release are separate
-   outcomes; a successful dry run does not claim live publication.
-
-Workflow retirement does not itself authorize a version change, provider
-upload or issue closure. Only the verified single-publisher policy may
-publish the exact tested canonical-main bundle for a subsequent version increase.
 
 ### CurseForge project description and license
 
-The canonical description source is the lowercase repository file
-`curseforge.md`. Description synchronization is separate from JAR publication:
-after the reviewed `create-tiers` enrollment is deployed, the protected central
-service reads that file from exact canonical `main`, validates repository ID
-`1183233144` and CurseForge project `1487875`, and skips an unchanged content
-digest. A documentation-only main change can update the description without a
-mod-version bump. PR content is not a provider description source.
-
-Create Tiers enrollment must be present in all three central boundaries:
-`mod-releases.json`, `curseforge_description_sync.py`'s approved source map,
-and the dispatch description-source route. Until that reviewed enrollment is
-deployed and verified, the file's existence does not imply automatic updates.
-The retained Cloud description timer is the sole writer, with a five-minute
-fallback; do not start a second controller-side writer.
-
-For an accepted update, inspect the service result and
-`/opt/nstut-jenkins/curseforge-descriptions/create-tiers.json`.
-Its `identity` must identify the approved repository/project/path, and its
-`digest` must equal the UTF-8 file's SHA-256. `source_sha` records the commit
-used for the last accepted write; when identical description bytes exist on a
-newer main commit, an unchanged result need not rewrite that stored SHA.
-Check the visible project description too before declaring provider readback
-complete. A superseded-source result or failed provider response is not success.
-
-This route updates Markdown description text only. It does not update
-CurseForge's separate **License** field/tab. Repository `LICENSE`, packaged
-license text, the description's MIT paragraph, and the provider's selected
-license must agree, but the provider license is a separate owner-admin change.
+Compare the published description with `curseforge.md` and check the project
+license separately against `LICENSE` and the license included in each JAR.
 
 ### Schematic payment failure and addon allocation
 
@@ -585,7 +426,12 @@ The clean recovery case exercises the real escrow list/inspect/acknowledge
 commands, wrong fingerprint and permission rejection, and sibling isolation.
 To reproduce a single crash case, append
 `--family crash --boundary extraction --save all`; to reproduce the network
-case, use `--family network`. Other boundary and save-order names are shown by
+case, use `--family network`. The network test starts with both tiered and
+untiered shafts, unloads the receivers, adds a 512 SU limit, and reloads the
+receivers before the motors. It checks zero offline power and the 512 SU cap
+while the limiter remains unloaded. Two additional networks add and remove
+fans while their motors are unloaded. The first restart must reflect both
+changes in stress before the fan chunks return. Other boundary and save-order names are shown by
 `--help`.
 
 For distributed execution, give each isolated executor a unique output directory
@@ -606,8 +452,7 @@ python3 tools/world_acceptance.py --merge-results build/world-*/result.json --re
 ```
 The merge rejects missing/duplicate cases, stale revisions, invalid phase
 order, wrong crash exits, mismatched recovery transaction IDs and changed
-evidence hashes. The reviewed central contract must use its own pinned copy
-of this validator rather than trusting an application-supplied merge result.
+evidence hashes. Run the merge command against the original shard outputs.
 
 A phase marker alone is not sufficient: the runner requires the
 expected actual child exit and validates the persisted recovery phase before
@@ -659,40 +504,17 @@ Report the precise tested loader/Create build and profile hash.
 
 ## Sharded CI and native Windows graphics
 
-The shared CI-only contract from [NsTut-CICD #1510](https://github.com/UpperMoon0/NsTut-CICD/pull/1510)
-and [Create-Tiers #33](https://github.com/UpperMoon0/Create-Tiers/pull/33) is
-already merged and integrated into [0.3.2 #32](https://github.com/UpperMoon0/Create-Tiers/pull/32).
-Central control revision `9fa31f08b48a5ba1c66c18ba02a9ddbcc0018257` was deployed;
-that source activation is not a successful native acceptance receipt. Qualify
-each exact candidate with the admitted reviewed control revision and numbered
-Jenkins result. A newer central evidence contract must be deployed before
-running a candidate whose required phase roster it changes. The CI-only merge
-did not publish a new mod release.
+Run the loader builds, GameTests, world shards and handshake checks on the
+same revision. Use the resulting production JARs and test observers for the
+Windows graphics checks. Keep a copy of each JAR's SHA-256 digest with the
+results so the tested artifacts can be identified.
 
-- Linux: exact source/matrix setup, two independent loader JVM/build/native
-  GameTest lanes, shared runtime preparation and capacity-based world shards
-  for the extended (0.3.2+) fixture roster, networking/handshake verification
-  and final receipt aggregation.
-- Windows: only the two platform-specific client preparations and seven
-  independent graphical cases, using the existing interactive graphics/GPU
-  capability selector. Use the Linux-built production JAR and test-only
-  observers; never rebuild the candidate on the graphics runner. Prepare and
-  seal the real launcher installation and its Python dependencies once per
-  loader, then verify those exact bytes on every consumer.
-- The native GPU harness captures the actual Minecraft render target from
-  its render thread on the private CI desktop, verifies the GPU context and
-  frame digest/nonblank image, and stops only its own processes. No silent
-  software-rendering fallback. The older Xvfb route is retained for local
-  diagnostics and historical release sources.
-- All required parallel groups use the fleet-wide fail-fast contract. The
-  first required failure aborts siblings and prevents dependent work and
-  release packaging. Preparation executors are released before fan-out.
+The graphical cases require a hardware GPU and an interactive Windows desktop.
+Check the render target capture, GPU identity and frame digest for each case.
+Keep software-rendered diagnostic results separate from hardware acceptance.
 
-The 0.3.1 baseline retains its complete historical acceptance; extended
-0.3.2+ candidates require the world, handshake, visual, escrow command and
-acknowledgement replay witnesses. This does not implement cross-commit PR/main
-task reuse or artifact promotion (KAN-576).
-
+The 0.3.2+ suite includes world, handshake, visual, escrow command and
+acknowledgement replay checks.
 
 The native GameTest startup fixture includes a specialized attached-only tier,
 a shaft-only tier, a cogwheel-only tier, and a gearbox/control-only tier.

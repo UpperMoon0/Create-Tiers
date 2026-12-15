@@ -126,7 +126,7 @@ class RecoveryAndAcceptanceDocumentationContracts(unittest.TestCase):
         self.assertIn("source.hasPermission(4)", RECOVERY_COMMANDS)
         self.assertIn('Commands.argument("fingerprint"', RECOVERY_COMMANDS)
 
-    def test_distributed_evidence_paths_and_integration_status_are_documented(self):
+    def test_distributed_evidence_paths_and_local_reproduction_are_documented(self):
         for path in (
                 "build/client-acceptance/<case>/observations/gpu-qualification.json",
                 "build/forge-production-acceptance/<case>/observations/gpu-qualification.json",
@@ -137,7 +137,12 @@ class RecoveryAndAcceptanceDocumentationContracts(unittest.TestCase):
                 "build/handshake/<target>/result.json",
                 "build/handshake/<target>/<case>/.ct-acceptance"):
             self.assertIn(path, TESTING)
-        self.assertIn("already merged and integrated", TESTING)
+        self.assertIn("--family network", TESTING)
+        self.assertIn("git rev-parse HEAD", TESTING)
+        for doc in [ROOT / "TESTING.md", *sorted((ROOT / "docs").rglob("*.md"))]:
+            text = doc.read_text(encoding="utf-8")
+            self.assertNotRegex(text, r"(?i)github\.com/UpperMoon0/(?:[^/]+-CICD|MC-Modding-Src)/")
+            self.assertNotRegex(text, r"on-prem-\d+|/root/|/opt/")
         self.assertIn("X11/Xvfb capture is available only for local diagnostics", TESTING)
         self.assertIn("third boot per", TESTING)
         self.assertIn("staging-all", TESTING)
