@@ -241,6 +241,10 @@ final class TierSchematicEscrow {
     }
 
     private static void reportMalformed(ServerLevel level, CompoundTag entry) {
+        // A reason-only conflict is already quarantined. It has no payment
+        // to validate and its entry ACK must not create a second parent hold.
+        if (!entry.contains("Flight") && !entry.contains("Items")
+                && !INVALID_PAYMENT.equals(entry.getString(CONFLICT_REASON))) return;
         if (!malformedEntry(entry)) return;
         BlockPos origin = BlockPos.of(entry.getLong("Origin"));
         var journal = TierSchematicJournal.get(level);
