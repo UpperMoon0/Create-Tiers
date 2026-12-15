@@ -875,6 +875,11 @@ public final class PersistedWorldAcceptance {
     private static final BlockPos UNTIERED_RECEIVER = STALE_RECEIVER.south(3);
     private static final BlockPos MORE_DEMAND = STALE_RECEIVER.south(6);
     private static final BlockPos LESS_DEMAND = STALE_RECEIVER.south(9);
+    private static final BlockPos REVOKED_SOURCE = LATE_SOURCE.south(12);
+    private static final BlockPos REVOKED_RECEIVER = STALE_RECEIVER.south(12);
+    private static final int LONG_SPAN = 4 * NETWORK_SPAN;
+    private static final BlockPos FAR_FAN = UNTIERED_SOURCE.east(LONG_SPAN + 1);
+    private float revokedCapacity;
     private UUID removalGeneration, capacityGeneration;
 
     private KineticNetwork networkAt(BlockPos pos) {
@@ -906,14 +911,16 @@ public final class PersistedWorldAcceptance {
 
     private void setupRestartNetworks() {
         // Both receivers unload before the middle shafts acquire a low tier.
-        for (int x = 0; x <= 2 * NETWORK_SPAN; x += 16) force(LATE_SOURCE.east(x), true);
-        for (var source : new BlockPos[]{LATE_SOURCE, UNTIERED_SOURCE}) {
+        for (int x = 0; x <= LONG_SPAN; x += 16) force(LATE_SOURCE.east(x), true);
+        for (var source : new BlockPos[]{LATE_SOURCE, UNTIERED_SOURCE, REVOKED_SOURCE}) {
             level.setBlock(source, AllBlocks.CREATIVE_MOTOR.getDefaultState()
                     .setValue(CreativeMotorBlock.FACING, Direction.EAST), 3);
-            for (int x = 1; x <= 2 * NETWORK_SPAN; x++)
+            for (int x = 1; x <= (source.equals(UNTIERED_SOURCE) ? LONG_SPAN : 2 * NETWORK_SPAN); x++)
                 placeShaft(source.east(x), source.equals(LATE_SOURCE) && x == 2 * NETWORK_SPAN
                         ? tier(TIER) : null, Direction.Axis.X);
         }
+        level.setBlock(FAR_FAN, AllBlocks.ENCASED_FAN.getDefaultState()
+                .setValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.FACING, Direction.EAST), 3);
         // Reverse these networks so their fans can change while the motors are unloaded.
         for (var motor : new BlockPos[]{MORE_DEMAND, LESS_DEMAND}) {
             level.setBlock(motor, AllBlocks.CREATIVE_MOTOR.getDefaultState()
@@ -932,7 +939,20 @@ public final class PersistedWorldAcceptance {
     }
 
     private void runNetwork() {
-        if (phase.equals("network-disconnected")) {
+        if (phase.equals("network-repeat")) {
+            if (step == 0) {
+                force(STALE_RECEIVER, true);
+                next();
+            } else if (step == 1 && elapsed(30)) {
+                require(!level.isLoaded(REVOKED_SOURCE), "Source loaded before consumer");
+                revokedCapacity = networkAt(REVOKED_RECEIVER).calculateCapacity();
+                force(LATE_SOURCE, true);
+                next();
+            } else if (step == 2 && elapsed(40)) {
+                step = 4;
+                stepTick = ticks;
+            } else if (step >= 4) runPreTierReturns(true);
+        } else if (phase.equals("network-disconnected")) {
             runDisconnectedRestart();
         } else if (phase.equals("network-seed")) {
             if (step == 0) {
@@ -1023,7 +1043,9 @@ public final class PersistedWorldAcceptance {
                                 (KineticBlockEntity) level.getBlockEntity(UNTIERED_RECEIVER)) == null,
                         "Expected an entirely untiered network");
                 assertDemand(false);
-                for (int x = NETWORK_SPAN + 16; x <= 2 * NETWORK_SPAN; x += 16) force(LATE_SOURCE.east(x), false);
+                require(networkAt(REVOKED_RECEIVER).calculateCapacity() > 0
+                        && networkAt(FAR_FAN) == untiered && untiered.calculateStress() > 0, "Invalid pre-tier load");
+                for (int x = NETWORK_SPAN + 16; x <= LONG_SPAN; x += 16) force(LATE_SOURCE.east(x), false);
                 removalGeneration = authorizedGeneration(REMOVED_SOURCE);
                 capacityGeneration = authorizedGeneration(REDUCED_SOURCE);
                 for (int x = 16; x <= NETWORK_SPAN; x += 16) {
@@ -1031,13 +1053,14 @@ public final class PersistedWorldAcceptance {
                     force(REMOVED_SOURCE.east(x), false);
                 }
                 next();
-            } else if (step == 6 && !level.isLoaded(STALE_RECEIVER) && !level.isLoaded(RECEIVER) && !level.isLoaded(REMOVED_SOURCE.east(NETWORK_SPAN))) {
+            } else if (step == 6 && !level.isLoaded(FAR_FAN) && !level.isLoaded(STALE_RECEIVER) && !level.isLoaded(RECEIVER) && !level.isLoaded(REMOVED_SOURCE.east(NETWORK_SPAN))) {
                 var motor = (KineticBlockEntity) level.getBlockEntity(MOTOR);
                 require(networkAt(MOTOR).calculateCapacity() == tier(LOW).getMaxSU(), "Lost remote cap");
                 var data = TierNetworkData.get(level);
                 ((IAttachedTierBlockEntity) level.getBlockEntity(LATE_LIMITER)).setAttachedTier(tier(LOW));
                 ((IAttachedTierBlockEntity) level.getBlockEntity(UNTIERED_SOURCE.east(NETWORK_SPAN)))
                         .setAttachedTier(tier(LOW));
+                ((IAttachedTierBlockEntity) level.getBlockEntity(REVOKED_SOURCE.east())).setAttachedTier(tier(LOW));
                 addFan(MORE_DEMAND);
                 require(level.destroyBlock(fanAt(LESS_DEMAND), false), "Could not remove remote fan");
                 long removalId = networkAt(REMOVED_SOURCE).id;
@@ -1070,6 +1093,13 @@ public final class PersistedWorldAcceptance {
                 require(networkAt(UNTIERED_SOURCE).calculateCapacity() == tier(LOW).getMaxSU(), "First tier not applied");
                 require(networkAt(fanAt(MORE_DEMAND)).calculateStress() > 0
                         && networkAt(fanAt(LESS_DEMAND).east()).calculateStress() == 0, "Remote fan edit failed");
+                var doomed = networkAt(REVOKED_SOURCE);
+                require(doomed.calculateCapacity() == tier(LOW).getMaxSU(), "Missing tier before source removal");
+                require(level.destroyBlock(REVOKED_SOURCE, false) && doomed.members.isEmpty(),
+                        "Expected no live members after generator removal, got " + doomed.members.size());
+                var partial = networkAt(UNTIERED_SOURCE);
+                System.out.println("CT_WORLD_PRETIER_SAVE:size=" + partial.getSize() + " live=" + partial.members.size()
+                        + " stress=" + partial.calculateStress() + " expectedSize=" + (LONG_SPAN + 2));
                 for (int x = 0; x <= NETWORK_SPAN; x += 16) force(LATE_SOURCE.east(x), false);
                 next();
             } else if (step == 8 && elapsed(40)) {
@@ -1096,6 +1126,8 @@ public final class PersistedWorldAcceptance {
             require(!level.isLoaded(LATE_SOURCE) && !level.isLoaded(LATE_LIMITER)
                     && networkAt(STALE_RECEIVER).calculateCapacity() == 0, "Stale consumer credited offline power");
             require(networkAt(UNTIERED_RECEIVER).calculateCapacity() == 0, "Native-only consumer credited power");
+            revokedCapacity = networkAt(REVOKED_RECEIVER).calculateCapacity();
+            System.out.println("CT_WORLD_REVOKED:capacity=" + revokedCapacity);
             assertDemand(true);
             System.out.println("CT_WORLD_NETWORK_DEMAND_PASS:added-and-removed-fans");
             force(LATE_SOURCE, true);
@@ -1131,7 +1163,52 @@ public final class PersistedWorldAcceptance {
             verifyMill(MOTOR.south(4), 64);
             verifyMill(MOTOR.south(8), 512);
             System.out.println("CT_WORLD_FACTORY_PASS:millstone-64-512");
-            pass("consumer-first restart after generator removal and milling");
+            next();
+        } else if (step >= 4) {
+            runPreTierReturns(false);
+        }
+    }
+
+    private void runPreTierReturns(boolean reverse) {
+        if (!elapsed(5)) return;
+        int index = step - 4;
+        int chunks = 2 * NETWORK_SPAN / 16;
+        if (index > chunks && !reverse) {
+            if (elapsed(60)) pass("verified native-only returns with limiter unloaded");
+            return;
+        }
+        var network = networkAt(UNTIERED_SOURCE);
+        if (index <= chunks) {
+            float capacity = network.calculateCapacity();
+            System.out.println("CT_WORLD_PRETIER_RETURN:index=" + index + " size=" + network.getSize()
+                    + " live=" + network.members.size() + " capacity=" + capacity + " stress=" + network.calculateStress());
+            require(!level.isLoaded(LATE_LIMITER) && capacity == tier(LOW).getMaxSU(),
+                    "Lost offline tier during partial return at " + index + ", revoked capacity=" + revokedCapacity);
+            if (index < chunks) {
+                int offset = reverse ? LONG_SPAN - 16 * index : 2 * NETWORK_SPAN + 16 * (index + 1);
+                force(UNTIERED_SOURCE.east(offset), true);
+                next();
+                return;
+            }
+            require(revokedCapacity == 0, "Removed generator restored " + revokedCapacity + " SU");
+            require(network.getSize() == LONG_SPAN + 2, "Incorrect partial membership");
+            float demand = network.getActualStressOf((KineticBlockEntity) level.getBlockEntity(FAR_FAN));
+            require(demand > 0 && network.calculateStress() == demand, "Incorrect partial fan debit");
+            if (!reverse) {
+                for (int x = 0; x <= LONG_SPAN; x += 16) force(LATE_SOURCE.east(x), false);
+            } else {
+                for (int x = 0; x <= 2 * NETWORK_SPAN; x += 16) force(LATE_SOURCE.east(x), true);
+            }
+            next();
+        } else if (elapsed(60)) {
+            require(network.members.size() == LONG_SPAN + 2 && network.getSize() == network.members.size(),
+                    "Wrong final membership");
+            float demand = network.getActualStressOf((KineticBlockEntity) level.getBlockEntity(FAR_FAN));
+            require(demand > 0 && network.calculateStress() == demand, "Wrong final stress");
+            ((IAttachedTierBlockEntity) level.getBlockEntity(UNTIERED_SOURCE.east(NETWORK_SPAN))).clearAttachedTier();
+            require(network.calculateCapacity() > tier(LOW).getMaxSU(), "Phantom limiter after full return");
+            System.out.println("CT_WORLD_NETWORK_REPEAT_PASS:reverse-order");
+            pass("reverse reload, exact counts and limiter retirement");
         }
     }
 
