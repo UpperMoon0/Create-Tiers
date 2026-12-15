@@ -1,6 +1,9 @@
 package com.createtiers;
 
 import com.createtiers.api.TierUpgradeRegistry;
+import com.createtiers.api.TierRegistry;
+import net.minecraftforge.network.NetworkRegistry;
+import java.util.function.Predicate;
 import com.createtiers.foundation.utility.TierSchematicEscrowData;
 import net.minecraft.server.level.ServerLevel;
 import com.createtiers.registry.ModBlocks;
@@ -42,6 +45,20 @@ public class CreateTiersForge {
     }
 
     private void commonSetup(FMLCommonSetupEvent event) {
-        event.enqueueWork(TierUpgradeRegistry::validateTargets);
+        event.enqueueWork(() -> {
+            TierUpgradeRegistry.validateTargets();
+            // Forge can admit a player before recipe decoding sees a missing
+            // tier. Negotiate the frozen gameplay registry during FML login.
+            String version = TierRegistryProtocol.version(TierRegistry.getAllTierIds(),
+                    TierRegistry::get, TierUpgradeRegistry.getAll());
+            Predicate<String> matches = remote -> {
+                if (version.equals(remote)) return true;
+                CreateTiers.LOGGER.warn("createtiers:registry mismatch. Match the Create Tiers build, "
+                        + "startup tier definitions and upgrades on both sides. Local protocol {}", version);
+                return false;
+            };
+            NetworkRegistry.newSimpleChannel(new ResourceLocation(CreateTiers.MOD_ID, "registry"),
+                    () -> version, matches, matches);
+        });
     }
 }
