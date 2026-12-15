@@ -5,6 +5,7 @@
 Ordinary tiers with shafts get reversible [mechanical transmissions](transmissions.md)
 automatically. Use `CreateTiers.configureTransformers({automatic: false})` to opt out,
 or `CreateTiers.registerTransformer({...})` after registering the two tiers to override a pair.
+Choose these settings [before opening a world](migration.md#transmissions-in-034).
 
 ## Registering tiers
 
@@ -84,8 +85,8 @@ For example, replace `{name: 'basic', level: 1, maxRPM: 64, maxSU: 2048}` with
 `{name: 'basic', maxRPM: 64, maxSU: 2048}`. Both resolve to `createtiers:basic`
 with 64 RPM and 2048 SU under the compatibility reader.
 
-This also works for packs upgrading through 0.3.2 if you remove the field **before**
-launching that version. The compatibility reader in this change accepts a legacy
+If you pass through 0.3.2 or 0.3.3, migrate the scripts **before** launching
+those versions. The compatibility reader in 0.3.4 accepts a legacy
 whole 32-bit number alongside modern entries, logs the entry index and name, and
 retains the number only for legacy lookup. It never sets rank or overrides limits.
 Strings such as `"1"`, fractions, unknown keys and invalid limits reject the whole

@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+## 0.3.4
+
+### Before opening a world
+
+Back up the world and startup scripts. Ordinary tiers with shafts now generate reversible transmission pairs and recipes by default. To keep only manually declared profiles, add `CreateTiers.configureTransformers({automatic: false})` to the startup script on both sides before the first launch. Removing generated IDs later can block world loading even if nobody placed the parts. See [world migration](docs/migration.md#transmissions-in-034).
+
+### Added
+
+- Connect separate kinetic networks with [mechanical transmissions](docs/transmissions.md). Configure ratios, SU limits, efficiency, reverse drive, redstone control and overload recovery.
+- Explore tiered parts, mixed-network limits and transmission assembly with [Ponder](docs/gameplay.md#ponder).
+- Customize individual moving parts, static bodies and inventory models. Use [Part Finder](docs/visuals.md#find-a-part-in-your-pack) to inspect the active resource pack and copy KubeJS snippets.
+
+### Fixed
+
+- Accept [legacy KubeJS levels and positional registrations](docs/tiers.md#migrating-startup-scripts-with-level) again. Level lookups remain available while RPM and SU determine progression.
+- Preserve brighter highlights on default shaft and cogwheel tints. Explicit texture overrides retain their own colors.
+- Defer server configuration access when validating Create hose pulley upgrades on the client.
+
 ## 0.3.3
 
 This release includes the changes prepared for 0.3.2, which was never published.

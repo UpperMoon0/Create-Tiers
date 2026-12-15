@@ -22,7 +22,9 @@ You can also drive an installed pair from the opposite end. Automatic profiles
 use the lower SU rating, 100% efficiency, redstone disconnect, and automatic
 overstress recovery. The speed ratio never increases available SU.
 
-Existing scripts gain these items and recipes on restart. For manual-only
+Existing scripts gain these items and recipes on restart. Choose settings
+[before opening the world](migration.md#transmissions-in-034). Removing registered
+parts later can block loading even if nobody placed them. For manual-only
 progression, use `CreateTiers.configureTransformers({automatic: false})`.
 Otherwise, call the following once after tier registration to adjust defaults.
 
@@ -73,8 +75,9 @@ profile for each ordered pair gets the cartridge recipe. Use custom recipes for
 additional ratios, or when the pack disables those shafts. Set `defaultRecipe: false`
 to opt out for a profile. A shared clutch can still get a recipe from another profile.
 
-The walkthrough uses each profile’s own settings. This test cartridge has a 64 RPM
-output cap and halves the input speed.
+The walkthrough uses each profile’s own settings. The test cartridge shown below
+has a 64 RPM output cap. The linked `mill_reducer` example caps output at 128 RPM.
+Both halve the input speed.
 
 ![Ponder showing 64 RPM in and 32 RPM out](images/transmission-ponder.png)
 
@@ -109,12 +112,17 @@ draws 128 SU there, so the input sees 160 SU at 80% efficiency. An idle output
 costs zero. Available output is bounded by spare input capacity times efficiency
 and the cartridge rating. Each network still obeys its own lowest SU limit and
 the RPM restrictions of its members. A higher ratio cannot create extra SU.
+For example, if a downstream shaft caps the network at 256 SU, a 512 SU load
+stalls even with a 1,024 SU cartridge. The stalled output draws zero SU from the
+input. A trip profile opens the clutch instead. Replacing a tripped cartridge
+with a different profile clears the old trip, even during an immediate swap.
 
 Use a single drive direction at a time. A missing or mismatched half reads
 `UNPAIRED`. A stopped input reads `IDLE`. If you see `CONFLICT`, check for a
-loop, another source on the output or a drive at the wrong end. Keep the pair
-and its upstream generator loaded. The transmission never requests chunk
-tickets to keep spinning. Borrowed capacity is excluded from offline saves.
+loop, another source on the output or a drive at the wrong end. Keep the upstream
+generator loaded and **both halves within block-ticking range**. A chunk can
+remain loaded outside simulation distance. If only one half ticks, the pair
+stops transferring power. Borrowed capacity is excluded from offline saves.
 
 ## Customize the assembly
 

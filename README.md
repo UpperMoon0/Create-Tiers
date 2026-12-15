@@ -8,6 +8,8 @@ Give Create machines and transmission components configurable speed and stress l
 
 ## Pack-author quick start
 
+**Updating a pack to 0.3.4?** Ordinary tiers with shafts gain reversible [transmissions](docs/transmissions.md) by default. Choose your pairings [before opening an existing world](docs/migration.md#transmissions-in-034).
+
 The mod ships without preset tiers. To try the examples in a fresh instance, copy [examples/kubejs](examples/kubejs) into your Minecraft instance as `kubejs`. Install matching startup scripts on the client and server and restart both.
 
 Craft a Create shaft with an iron ingot, then combine the Advanced shaft with a regular water wheel. See the [quick start](docs/getting-started.md) to define your own tiers.
@@ -28,6 +30,7 @@ The versions above are the configured dependency targets. See [TESTING.md](TESTI
 | I want to… | Start here |
 | --- | --- |
 | Understand tier limits in game | [Gameplay](docs/gameplay.md) |
+| Drive a second network at a different speed | [Mechanical transmissions](docs/transmissions.md) |
 | Build a progression system | [KubeJS API](docs/tiers.md) · [Upgrades and recipes](docs/upgrades.md) |
 | Customize models or integrate an addon | [Visual resources](docs/visuals.md) · [Java adapters](docs/addons.md) |
 | Maintain a world | [Migration](docs/migration.md) · [Schematicannon recovery](docs/recovery.md) |
