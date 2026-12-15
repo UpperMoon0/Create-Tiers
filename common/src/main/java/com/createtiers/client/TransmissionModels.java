@@ -21,6 +21,7 @@ final class TransmissionModels {
 
     static void generate(Map<ResourceLocation, JsonElement> models, Map<ResourceLocation, JsonObject> states,
                          ResourceManager resources) {
+        for (var tier : com.createtiers.api.TierRegistry.getAllTiers()) TierLesson.translate(tier);
         var baked = new HashMap<String, Map<String, PartialModel>>();
         for (var p : Transmission.all()) {
             TransmissionPonder.translate(p);

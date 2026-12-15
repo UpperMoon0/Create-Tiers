@@ -65,6 +65,7 @@ public final class MachinePartChecks {
         mc.player.setYRot(0);
         mc.player.setXRot(-22);
         if (READS.containsAll(REQUIRED)) {
+            verifyNativeScenes();
             verifyTransmission(mc);
             verifyExport(mc);
             BodyChecks.verify(mc, mixer);
@@ -96,6 +97,80 @@ public final class MachinePartChecks {
                 throw new AssertionError("Part Finder export missing current assets");
         } catch (java.io.IOException error) {
             throw new AssertionError("Client command did not export Part Finder", error);
+        }
+    }
+
+    private static void verifyNativeScenes() {
+        var registry = net.createmod.ponder.foundation.PonderIndex.getSceneAccess();
+        for (String path : new String[]{"shaft", "cogwheel", "large_cogwheel", "gearbox", "vertical_gearbox",
+                "clutch", "gearshift", "encased_chain_drive", "adjustable_chain_gearshift", "rotation_speed_controller",
+                "andesite_encased_shaft", "brass_encased_shaft", "andesite_encased_cogwheel",
+                "andesite_encased_large_cogwheel", "brass_encased_cogwheel", "brass_encased_large_cogwheel"}) {
+            var key = ResourceLocation.tryParse("createtiers:" + path + "_parts_test");
+            if (!BuiltInRegistries.ITEM.containsKey(key)) continue;
+            var scenes = registry.compile(key);
+            var base = ResourceLocation.tryParse("create:" + path);
+            boolean lesson = Set.of("shaft", "cogwheel", "large_cogwheel", "gearbox", "vertical_gearbox").contains(path);
+            if (registry.doScenesExistForId(base)) {
+                var originals = registry.compile(base);
+                if (scenes.size() != originals.size() + (lesson ? 1 : 0))
+                    throw new AssertionError("Unexpected scene count for " + key);
+                for (int i = 0; i < originals.size(); i++) {
+                    var original = originals.get(i);
+                    if (!original.getTitle().equals(scenes.get(i).getTitle()))
+                        throw new AssertionError("Lost original title for " + key);
+                    original.begin();
+                    if (original.getWorld().getBlockMap().values().stream().anyMatch(state ->
+                            BuiltInRegistries.BLOCK.getKey(state.getBlock()).getNamespace().equals("createtiers")))
+                        throw new AssertionError("Tier leaked into " + base);
+                }
+            }
+            if (scenes.isEmpty()) throw new AssertionError("Missing " + key);
+            Set<String> blocks = new HashSet<>();
+            for (var scene : scenes) {
+                scene.begin();
+                for (int tick = 0; tick < 2000 && !scene.isFinished(); tick++) {
+                    scene.tick();
+                    if (tick % 25 == 0) {
+                        for (var state : scene.getWorld().getBlockMap().values()) {
+                            var id = BuiltInRegistries.BLOCK.getKey(state.getBlock());
+                            if (id.getNamespace().equals("createtiers")) blocks.add(id.getPath());
+                        }
+                    }
+                }
+                if (!scene.isFinished()) throw new AssertionError("Unfinished " + key);
+                scene.begin();
+            }
+            String expected = path.equals("vertical_gearbox") ? "gearbox" : path;
+            if (!blocks.contains(expected + "_parts_test") || lesson && !blocks.containsAll(
+                    Set.of("shaft_old_call", "transmission_cartridge_test_reducer")))
+                throw new AssertionError("Missing tiered preview for " + path + " in " + blocks);
+        }
+        System.out.println("CT_NATIVE_PONDER_PASS");
+    }
+
+    private static void verifyAttachedScene(ItemStack stack) throws ReflectiveOperationException {
+        var plain = net.createmod.ponder.foundation.ui.PonderUI.of(new ItemStack(stack.getItem()));
+        plain.getActiveScene().begin();
+        for (var be : plain.getActiveScene().getWorld().getBlockEntities())
+            if (be.getBlockState().is(((net.minecraft.world.item.BlockItem) stack.getItem()).getBlock())
+                    && be.getClass().getMethod("getAttachedTierId").invoke(be) != null)
+                throw new AssertionError("Tier leaked into base mixer");
+        var ui = net.createmod.ponder.foundation.ui.PonderUI.of(stack);
+        var scene = ui.getActiveScene();
+        for (int replay = 0; replay < 2; replay++) {
+            scene.begin();
+            boolean found = false;
+            for (int tick = 0; tick < 1500 && !scene.isFinished(); tick++) {
+                scene.tick();
+                if (tick % 20 != 0) continue;
+                for (var be : scene.getWorld().getBlockEntities()) {
+                    if (!be.getBlockState().is(((net.minecraft.world.item.BlockItem) stack.getItem()).getBlock())) continue;
+                    var tier = be.getClass().getMethod("getAttachedTierId").invoke(be);
+                    if ("createtiers:parts_test".equals(String.valueOf(tier))) found = true;
+                }
+            }
+            if (!found) throw new AssertionError("Missing attached mixer preview " + scene.getTitle());
         }
     }
 
@@ -156,6 +231,7 @@ public final class MachinePartChecks {
             var stack = (ItemStack) Class.forName("com.createtiers.integration.kubejs.CreateTiersBinding")
                     .getMethod("tieredItem", String.class, String.class)
                     .invoke(null, "create:mechanical_mixer", "parts_test");
+            verifyAttachedScene(stack);
             var gear = new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.tryParse("createtiers:cogwheel_parts_test")));
             var gearSprites = sprites(mc, gear);
             if (!gearSprites.containsAll(Set.of("minecraft:block/iron_block", "minecraft:block/gold_block")))

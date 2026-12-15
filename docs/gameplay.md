@@ -2,6 +2,21 @@
 
 [All guides](README.md) · [Project home](../README.md)
 
+## Ponder
+
+Hold the Ponder key (W by default) over a tiered part. Create’s original
+lessons use the matching registered tier variants. Encased parts without a
+dedicated scene reuse their shaft or cogwheel lesson. An upgraded machine
+that keeps its Create item ID uses the tier stored on the hovered stack.
+
+Shafts, both cogwheel sizes and both gearbox orientations also have a
+**Speed and stress limits** lesson. It uses your pack’s ratings to show
+how a shared network stalls and recovers. When a matching [transmission](transmissions.md)
+is available, the lesson demonstrates splitting the line into two networks.
+The example load illustrates the limit and does not specify a fan’s stress cost.
+
+![A tiered gearbox and a lower-rated shaft sharing a 256 SU limit](images/tier-ponder.png)
+
 ## What it does
 
 Create Tiers provides a generated native tier family for Create's transmission/control infrastructure and can attach the same limits to existing item-backed Create kinetic blocks without replacing their upstream block classes.
