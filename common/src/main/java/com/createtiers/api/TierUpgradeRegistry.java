@@ -13,6 +13,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntityType;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -54,6 +55,7 @@ public final class TierUpgradeRegistry {
     private static final Map<Key, Registration> UPGRADES = new LinkedHashMap<>();
     private static boolean frozen;
     private static boolean targetsStable;
+    private static volatile Map<Item, BlockEntityType<?>> validatedTypes = Map.of();
     private static volatile Map<Block, Set<ResourceLocation>> frozenAliases;
 
     private TierUpgradeRegistry() {
@@ -99,10 +101,25 @@ public final class TierUpgradeRegistry {
      * Resolve and validate one upgrade target. Call only after item/block registries are stable.
      */
     public static void validateTarget(ResourceLocation itemId) {
+        resolveKineticType(requireItem(itemId));
+    }
+
+    private static Item requireItem(ResourceLocation itemId) {
         Item item = BuiltInRegistries.ITEM.get(itemId);
         if (!itemId.equals(BuiltInRegistries.ITEM.getKey(item))) {
             throw new IllegalArgumentException("Unknown tier upgrade item '" + itemId + "'");
         }
+        return item;
+    }
+
+    /** Recipe previews run before a client has loaded the world's server config. */
+    public static BlockEntityType<?> requireKineticType(Item item) {
+        BlockEntityType<?> type = validatedTypes.get(item);
+        return type != null ? type : resolveKineticType(item);
+    }
+
+    private static BlockEntityType<?> resolveKineticType(Item item) {
+        ResourceLocation itemId = BuiltInRegistries.ITEM.getKey(item);
         if (!(item instanceof BlockItem blockItem)) {
             throw new IllegalArgumentException(
                     "Tier upgrade item '" + itemId + "' must be a block item");
@@ -122,7 +139,7 @@ public final class TierUpgradeRegistry {
                     "Tier upgrade item '" + itemId + "' must have a block entity");
         }
 
-        if (isNativeSpeedController(block)) return;
+        if (isNativeSpeedController(block)) return ((IBE<?>) block).getBlockEntityType();
         BlockEntity blockEntity = entityBlock.newBlockEntity(BlockPos.ZERO, block.defaultBlockState());
         if (!(blockEntity instanceof KineticBlockEntity kinetic)) {
             throw new IllegalArgumentException(
@@ -132,6 +149,7 @@ public final class TierUpgradeRegistry {
             throw new IllegalArgumentException(
                     "Tier upgrade item '" + itemId + "' already has an intrinsic Create Tiers tier");
         }
+        return kinetic.getType();
     }
 
     // The native controller reads Create's server config in addBehaviours.
@@ -153,11 +171,11 @@ public final class TierUpgradeRegistry {
      */
     public static synchronized void validateTargets() {
         TierComponentAdapters.finalizeAdapters();
-        Set<ResourceLocation> validated = new HashSet<>();
+        Map<Item, BlockEntityType<?>> validated = new IdentityHashMap<>();
         for (Registration registration : UPGRADES.values()) {
-            if (!validated.add(registration.itemId())) continue;
-            validateTarget(registration.itemId());
-            Item item = BuiltInRegistries.ITEM.get(registration.itemId());
+            Item item = requireItem(registration.itemId());
+            if (validated.containsKey(item)) continue;
+            validated.put(item, resolveKineticType(item));
             if (item instanceof BlockItem blockItem) {
                 ResourceLocation blockId = BuiltInRegistries.BLOCK.getKey(blockItem.getBlock());
                 if (blockId != null && !"create".equals(blockId.getNamespace())
@@ -167,6 +185,7 @@ public final class TierUpgradeRegistry {
                             registration.itemId());
             }
         }
+        validatedTypes = Collections.unmodifiableMap(validated);
         targetsStable = true;
         if (frozen) publishAliases();
     }
@@ -240,12 +259,14 @@ public final class TierUpgradeRegistry {
 
     /** Testing only. */
     public static synchronized void unfreeze() {
+        validatedTypes = Map.of();
         frozenAliases = null;
         frozen = false;
     }
 
     /** Testing only. */
     public static synchronized void clear() {
+        validatedTypes = Map.of();
         frozenAliases = null;
         targetsStable = false;
         UPGRADES.clear();

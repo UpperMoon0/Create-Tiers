@@ -14,6 +14,8 @@ CreateTiers.registerTierUpgrade(
     'gametest_native'
 )
 
+CreateTiers.registerTierUpgrade('create:rotation_speed_controller', 'gametest_native')
+
 // Native registry coverage for independent limits and selective component generation.
 CreateTiers.registerTiers([
     { name: 'gametest_attached_only', maxRPM: 128, maxSU: 8192, specialized: true, components: [] },

@@ -79,6 +79,12 @@ public final class TierUpgradeGameTests {
     @GameTest(template = GameTestSupport.TEMPLATE, timeoutTicks = 20)
     public static void tierUpgradeRecipeItemRoundTrip(GameTestHelper helper) {
         TierComponentRegistrationAssertions.verify(helper);
+        var controllerId = CreateTiers.asResource("tier_upgrade/createtiers/gametest_native/create/rotation_speed_controller");
+        var controller = helper.getLevel().getRecipeManager().byKey(controllerId).orElseThrow().value();
+        ItemStack preview = controller.getResultItem(helper.getLevel().registryAccess());
+        if (!preview.is(AllBlocks.ROTATION_SPEED_CONTROLLER.get().asItem())
+                || TierUpgradeItemData.getTier(preview) != TierRegistry.get(CreateTiers.asResource("gametest_native")))
+            helper.fail("Generated controller recipe lost its registered item or tier");
         Tier tier = GameTestSupport.ensureAttachmentTier();
         TierUpgradeRecipe recipe = new TierUpgradeRecipe(
                 GameTestSupport.ATTACHMENT_TIER_ID,
