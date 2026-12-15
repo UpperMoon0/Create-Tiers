@@ -8,6 +8,7 @@ import com.createtiers.api.VisualPartRegistry;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import dev.engine_room.flywheel.lib.model.baked.PartialModel;
+import net.minecraft.Util;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.ResourceManager;
 
@@ -68,8 +69,12 @@ final class TransmissionModels {
         }
         if (swapped) return Map.copyOf(baked);
         models.put(CreateTiers.asResource("models/item/" + id), item);
-        DynamicResourcePack.addTranslation("en_us", "block.createtiers." + id, label);
+        DynamicResourcePack.addTranslation("en_us", translationKey(id), label);
         return Map.copyOf(baked);
+    }
+
+    static String translationKey(String id) {
+        return Util.makeDescriptionId("block", CreateTiers.asResource(id));
     }
 
     private static JsonObject load(ResourceManager resources, Tier tier, String name) {

@@ -71,8 +71,9 @@ public final class TransmissionPonder implements PonderPlugin {
         };
     }
 
-    private static String sceneId(Transmission p) {
-        return p.cartridgeId() + (p.flipped() ? "_reverse_mount" : "");
+    static String sceneId(Transmission p) {
+        // A suffix could be part of an explicit cartridge name.
+        return p.flipped() ? "transmission_reverse_mount_" + p.name() : p.cartridgeId();
     }
 
     static void translate(Transmission p) {

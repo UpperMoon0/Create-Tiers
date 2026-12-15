@@ -204,7 +204,8 @@ public final class MachinePartChecks {
         if (automatic == 0) throw new AssertionError("No automatic cartridges");
         var mounted = BuiltInRegistries.ITEM.keySet().stream()
                 .filter(id -> id.getNamespace().equals("createtiers") && id.getPath().startsWith("transmission_input_"))
-                .flatMap(id -> scenes.compile(id).stream()).filter(s -> s.getId().getPath().endsWith("_reverse_mount")).findFirst().orElseThrow();
+                .flatMap(id -> scenes.compile(id).stream())
+                .filter(s -> s.getId().getPath().startsWith("transmission_reverse_mount_")).findFirst().orElseThrow();
         mounted.begin();
         for (int tick = 0; tick < 1000 && !mounted.isFinished(); tick++) mounted.tick();
         var state = mounted.getWorld().getBlockState(new BlockPos(1, 1, 2));
