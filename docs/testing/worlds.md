@@ -45,6 +45,42 @@ position and angle, and disassembles it through the bearing. It checks rotated
 powered shaft recovery, exactly one paid shaft at an obstruction and zero
 items with block drops disabled. The pose is deterministic within one tick.
 
+## Transmission checks
+
+The `mechanical-transmission` GameTest in [runtime verification](runtime.md)
+checks a loaded pair, including efficiency, a downstream SU bottleneck and
+recovery, redstone, manual trips, immediate cartridge replacement, reverse
+drive and zero borrowed capacity in offline snapshots. The [client probe](forge.md#machine-part-checks)
+prints `CT_TRANSMISSION_PONDER_PASS` after checking automatic cartridge scenes
+and the flipped mount. Neither check demonstrates a real simulation boundary.
+
+### Manual simulation-distance and restart check
+
+Run separately on each loader in a disposable dedicated world. Install the
+[mill reducer](../../examples/kubejs/transmission.js) on both sides. Set view
+distance above simulation distance, stay clear of spawn and forced chunks,
+and use one player so another ticket cannot keep the assembly ticking.
+
+1. Drive a clutch and cartridge at 64 RPM with a load of 4 SU per RPM.
+   Verify 32 RPM at the load and 160 SU of input draw with goggles.
+2. Place the clutch and cartridge across a chunk edge. Move toward the load
+   until the clutch is loaded outside block-ticking range while the cartridge
+   and load still tick. Verify the load stops and input billing clears.
+   Repeat with the drive reversed so the cartridge is the half outside range.
+   Driving the cartridge at 32 RPM should give 64 RPM and 320 SU of input
+   draw with the same load before the interruption.
+3. Place both halves together just outside the load’s chunk. Move until both
+   halves are loaded outside block-ticking range while the adjacent load
+   still ticks. Confirm the load stops and no borrowed SU remains available.
+4. Return to ticking range after each case. Verify the original speed and
+   draw resume once, without duplicate billing. Repeat after saving and
+   restarting with only the load in ticking range. It must stay stopped
+   until the pair and its source are active again.
+
+Record the build, chunk positions, server-side ticking status for each half,
+observed RPM and SU, and restart results. Seeing a chunk on screen alone
+does not establish that its block entities are ticking.
+
 ## Run the restart matrix
 
 Plan the required persisted-world matrix without launching:
@@ -178,9 +214,9 @@ python3 tools/world_acceptance.py --target forge-1.20.1 --output build/reuse-cle
 
 The independent addon test mod `ct_adapter_fixture` is loaded only by the
 native GameTest server; it is not included in either published JAR. Its
-42nd native test exercises the explicit addon adapter through real placement,
+native test exercises the explicit addon adapter through real placement,
 transformation, source identity, authored loot and rejection of an
 undeclared destination. Both loader logs must contain
-`CT_ADDON_ACCEPTANCE_PASS:explicit-adapter` in addition to the existing
-44 scenario markers. The separate fixture pack descriptors ensure real
+`CT_ADDON_ACCEPTANCE_PASS:explicit-adapter` in addition to all scenario markers
+in [the runtime harness](../../tools/runtime_verification.py). The separate fixture pack descriptors ensure real
 Minecraft loot-table loading rather than synthetic drops.

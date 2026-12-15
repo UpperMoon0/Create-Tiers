@@ -31,7 +31,7 @@ state. The observer also renders shaft and cogwheel inventory models into a sepa
 target and checks for highlights near the configured colors in `tints-0.png`
 through `tints-2.png`. It does not measure in-world animation frame angles.
 
-### Local verification
+### Historical local checks on 0.3.2 and 0.3.3 development builds
 
 On Minecraft 1.21.1, NeoForge 21.1.228, Create 6.0.10-280, Flywheel 1.0.6 and
 legacy fixture 1.0, both Create Tiers 0.3.2 (`c4020b7`) and the 0.3.3 development

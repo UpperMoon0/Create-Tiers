@@ -59,6 +59,11 @@ Untiered Create blocks receive no extra Create Tiers Jade lines.
 
 ## Kinetic network persistence
 
+A [mechanical transmission](transmissions.md) connects two networks. Its output
+borrows capacity only while the drive is active. Keep both halves within
+simulation distance. A visible but inactive chunk can interrupt transfer.
+The output cannot restore borrowed power from a save.
+
 Tiered networks save raw generator capacity separately from Create's effective,
 tier-clamped capacity. The dimension's `createtiers_networks` saved data records
 the generation UUID, member count, total stress and tier limits for each managed
