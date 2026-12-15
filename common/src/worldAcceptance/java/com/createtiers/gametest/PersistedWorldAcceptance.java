@@ -947,7 +947,17 @@ public final class PersistedWorldAcceptance {
                 next();
             } else if (step == 1 && elapsed(30)) {
                 require(!level.isLoaded(REVOKED_SOURCE), "Source loaded before consumer");
-                revokedCapacity = networkAt(REVOKED_RECEIVER).calculateCapacity();
+                // After a full eviction Create may already have disconnected
+                // this shaft. In that case it must also be stopped.
+                var receiver = (KineticBlockEntity) level.getBlockEntity(REVOKED_RECEIVER);
+                require(receiver != null, "Missing previously disconnected shaft");
+                if (receiver.hasNetwork()) {
+                    revokedCapacity = networkAt(REVOKED_RECEIVER).calculateCapacity();
+                } else {
+                    require(!receiver.hasSource() && receiver.getTheoreticalSpeed() == 0,
+                            "Detached shaft retained motion");
+                }
+                require(revokedCapacity == 0, "Revoked motor credited on repeat restart");
                 force(LATE_SOURCE, true);
                 next();
             } else if (step == 2 && elapsed(40)) {
@@ -1107,6 +1117,8 @@ public final class PersistedWorldAcceptance {
                 System.out.println("CT_WORLD_REMOVAL:remaining=" + doomed.members.size() + " resident="
                         + doomed.members.keySet().stream().filter(be -> level.isLoaded(be.getBlockPos())).count());
                 var partial = networkAt(UNTIERED_SOURCE);
+                require(partial.getSize() == LONG_SPAN + 2 && partial.calculateStress() > 0,
+                        "First tier omitted pre-tier demand or membership");
                 System.out.println("CT_WORLD_PRETIER_SAVE:size=" + partial.getSize() + " live=" + partial.members.size()
                         + " stress=" + partial.calculateStress() + " expectedSize=" + (LONG_SPAN + 2));
                 for (int x = 0; x <= NETWORK_SPAN; x += 16) force(LATE_SOURCE.east(x), false);
@@ -1118,7 +1130,8 @@ public final class PersistedWorldAcceptance {
                         && level.isLoaded(be.getBlockPos())).count();
                 System.out.println("CT_WORLD_REMOVAL:settled=" + doomed.members.size() + " resident=" + live
                         + " seed=" + TierNetworkData.get(level).seed(doomed.id, null));
-                require(live == 0, "Remaining live members " + live);
+                require(live == 0 && TierNetworkData.get(level).revoked(doomed.id),
+                        "Generator removal failed to retain revocation after eviction");
                 require(!level.isLoaded(RECEIVER) && !level.isLoaded(REMOVED_SOURCE.east(NETWORK_SPAN)),
                         "Receiver loaded before save");
                 pass("separate topology edit, generator removal and capacity reduction with receivers unloaded");
@@ -1197,6 +1210,8 @@ public final class PersistedWorldAcceptance {
             float capacity = network.calculateCapacity();
             System.out.println("CT_WORLD_PRETIER_RETURN:index=" + index + " size=" + network.getSize()
                     + " live=" + network.members.size() + " capacity=" + capacity + " stress=" + network.calculateStress());
+            require(network.getSize() == LONG_SPAN + 2 && network.calculateStress() > 0,
+                    "Lost pre-tier members or stress at " + index);
             require(!level.isLoaded(LATE_LIMITER) && capacity == tier(LOW).getMaxSU(),
                     "Lost offline tier during partial return at " + index + ", revoked capacity=" + revokedCapacity);
             if (index < chunks) {
@@ -1213,6 +1228,9 @@ public final class PersistedWorldAcceptance {
                 for (int x = 0; x <= LONG_SPAN; x += 16) force(LATE_SOURCE.east(x), false);
             } else {
                 for (int x = 0; x <= 2 * NETWORK_SPAN; x += 16) force(LATE_SOURCE.east(x), true);
+                require(level.isEmptyBlock(REVOKED_SOURCE), "Removed motor still present");
+                level.setBlock(REVOKED_SOURCE, AllBlocks.CREATIVE_MOTOR.getDefaultState()
+                        .setValue(CreativeMotorBlock.FACING, Direction.EAST), 3);
             }
             next();
         } else if (elapsed(60)) {
@@ -1222,6 +1240,10 @@ public final class PersistedWorldAcceptance {
             require(demand > 0 && network.calculateStress() == demand, "Wrong final stress");
             ((IAttachedTierBlockEntity) level.getBlockEntity(UNTIERED_SOURCE.east(NETWORK_SPAN))).clearAttachedTier();
             require(network.calculateCapacity() > tier(LOW).getMaxSU(), "Phantom limiter after full return");
+            var replacement = networkAt(REVOKED_SOURCE);
+            require(replacement.id == REVOKED_SOURCE.asLong() && !TierNetworkData.get(level).revoked(replacement.id)
+                    && replacement.calculateCapacity() > tier(LOW).getMaxSU(),
+                    "New untiered motor inherited old revocation or limit");
             System.out.println("CT_WORLD_NETWORK_REPEAT_PASS:reverse-order");
             pass("reverse reload, exact counts and limiter retirement");
         }

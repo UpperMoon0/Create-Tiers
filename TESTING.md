@@ -431,7 +431,14 @@ untiered shafts, unloads the receivers, adds a 512 SU limit, and reloads the
 receivers before the motors. It checks zero offline power and the 512 SU cap
 while the limiter remains unloaded. Two additional networks add and remove
 fans while their motors are unloaded. The first restart must reflect both
-changes in stress before the fan chunks return. Other boundary and save-order names are shown by
+changes in stress before the fan chunks return.
+
+The fourth network boot repeats the chunk loads in reverse order. Check
+`CT_WORLD_PRETIER_RETURN` for stable member counts, 32 SU of demand and a
+512 SU cap while the limiter is unloaded. After full restoration the test
+removes the limiter, verifies the fan contributes exactly once and checks that
+a replacement motor at the removed generator's position can supply power.
+Both loaders must emit `CT_WORLD_NETWORK_REPEAT_PASS:reverse-order`. Other boundary and save-order names are shown by
 `--help`.
 
 For distributed execution, give each isolated executor a unique output directory
