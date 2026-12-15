@@ -187,7 +187,12 @@ def materialize(bundle: Path, output: Path, *, target: str, revision: str, java:
     runtime = (output / "files").resolve()
     origin = (output / "placeholder-world").resolve()
 
-    def expand(value: str) -> str:
+    def expand(value: str, *, argfile: bool = False) -> str:
+        # Inside quoted Java @files, a single Windows backslash introduces
+        # escapes (including newline and tab). Keep argv and other files native.
+        if argfile:
+            return value.replace(RUNTIME, runtime.as_posix()).replace(CASE, origin.as_posix()).replace(
+                JAVA, java.resolve().as_posix())
         if os.name == "nt":
             value = re.sub(re.escape(RUNTIME) + PATH_SUFFIX,
                            lambda m: str(runtime / relative(m.group(1)[1:])), value)
@@ -199,7 +204,7 @@ def materialize(bundle: Path, output: Path, *, target: str, revision: str, java:
         dest = runtime / relative(name)
         dest.parent.mkdir(parents=True, exist_ok=True)
         if name in data["text"]:
-            dest.write_text(expand(src.read_text(encoding="utf-8")), encoding="utf-8")
+            dest.write_text(expand(src.read_text(encoding="utf-8"), argfile=name.endswith(".args")), encoding="utf-8")
         else:
             # The producer archive has been independently rehashed. Hardlinks
             # avoid duplicating immutable classpath bytes on this shard.

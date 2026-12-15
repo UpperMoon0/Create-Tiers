@@ -59,6 +59,41 @@ class TierSchematicIdentityTest {
         assertNotEquals(saved, anotherDimension.save(new CompoundTag()));
     }
 
+    @Test void disputedEvidenceCannotBecomePendingRegardlessOfOrderOrReload() {
+        for (boolean swap : new boolean[]{false, true}) {
+            for (boolean sameEntry : new boolean[]{false, true}) {
+                UUID parent = UUID.randomUUID(), receipt = UUID.randomUUID();
+                CompoundTag raw = new CompoundTag();
+                for (boolean pending : new boolean[]{true, false}) {
+                    CompoundTag entry = new CompoundTag(), item = new CompoundTag();
+                    entry.putUUID("CreateTiersTransaction", parent);
+                    entry.putUUID("CreateTiersEscrowEntry", sameEntry || pending ? parent : UUID.randomUUID());
+                    item.putUUID("CreateTiersReceipt", sameEntry ? UUID.randomUUID() : receipt);
+                    item.putString("id", pending == swap ? "create:shaft" : "minecraft:iron_ingot");
+                    ListTag items = new ListTag(), bucket = new ListTag();
+                    items.add(item);
+                    entry.put("Items", items);
+                    bucket.add(entry);
+                    raw.put(pending ? "Pending" : "Conflicts", bucket);
+                }
+                for (int boot = 0; boot < 3; boot++) {
+                    var escrow = TierSchematicEscrow.load(raw);
+                    escrow.initialize("minecraft:overworld", (owner, entryId) -> assertEquals(parent, owner));
+                    var saved = escrow.save(new CompoundTag());
+                    assertTrue(saved.getList("Pending", Tag.TAG_COMPOUND).isEmpty());
+                    var conflicts = saved.getList("Conflicts", Tag.TAG_COMPOUND);
+                    assertEquals(2, conflicts.size());
+                    assertNotEquals(conflicts.getCompound(0).getUUID("CreateTiersEscrowEntry"),
+                            conflicts.getCompound(1).getUUID("CreateTiersEscrowEntry"));
+                    assertTrue(saved.toString().contains("create:shaft"));
+                    assertTrue(saved.toString().contains("minecraft:iron_ingot"));
+                    if (boot > 0) assertEquals(raw, saved);
+                    raw = saved;
+                }
+            }
+        }
+    }
+
     @Test void existingTransactionGetsDistinctStableReceiptIdentityAcrossEntries() {
         UUID parent = UUID.randomUUID();
         CompoundTag raw = new CompoundTag(), entry = new CompoundTag(), item = new CompoundTag();

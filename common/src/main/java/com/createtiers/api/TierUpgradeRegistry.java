@@ -41,6 +41,13 @@ public final class TierUpgradeRegistry {
         }
     }
 
+    public static void validateDefaultRecipe(Registration upgrade, Tier tier) {
+        if (upgrade.defaultRecipe() && !tier.generates(TierComponentFamily.SHAFTS))
+            throw new IllegalArgumentException("Tier upgrade for '" + upgrade.itemId() + "' with tier '"
+                    + upgrade.tierId() + "' requires the shafts component for its default recipe. "
+                    + "Set defaultRecipe=false and supply a custom recipe.");
+    }
+
     private record Key(ResourceLocation itemId, ResourceLocation tierId) {
     }
 
@@ -73,6 +80,7 @@ public final class TierUpgradeRegistry {
                 throw new IllegalArgumentException(
                         "Tier upgrade references unknown tier '" + registration.tierId() + "'");
             }
+            validateDefaultRecipe(registration, TierRegistry.get(registration.tierId()));
             Key key = key(registration);
             if (!keys.add(key)) {
                 throw new IllegalArgumentException(

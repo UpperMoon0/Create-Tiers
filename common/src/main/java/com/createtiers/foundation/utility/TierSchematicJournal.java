@@ -43,8 +43,10 @@ public final class TierSchematicJournal {
     private final TierSchematicJournalFile file;
     private final Map<UUID, Record> ambiguous = new LinkedHashMap<>();
     private final Map<Origin, Set<UUID>> blocked = new HashMap<>();
+    private final Set<UUID> discardedEntries = new HashSet<>();
     private final Set<UUID> discarded = new HashSet<>();
-    private final Set<UUID> deliveredReceipts = new HashSet<>();
+    private record Delivery(UUID parent, String fingerprint) {}
+    private final Map<UUID, Delivery> deliveredReceipts = new HashMap<>();
     private final Set<UUID> completedFlights = new HashSet<>();
     // The durable journal still owns the original intent until a native
     // clean checkpoint. Only compact replay identities survive retirement
@@ -93,7 +95,7 @@ public final class TierSchematicJournal {
     boolean escrowCompleted(UUID entry) { return completedEscrows.contains(entry); }
 
     void retainEscrow(UUID parent, UUID entry) {
-        if (isDiscarded(parent) || isDiscarded(entry) || escrowCompleted(entry)) return;
+        if (isDiscarded(parent) || isEntryDiscarded(entry) || escrowCompleted(entry)) return;
         escrowOwners.computeIfAbsent(parent, ignored -> new HashSet<>()).add(entry);
     }
 
@@ -126,6 +128,7 @@ public final class TierSchematicJournal {
     TierSchematicJournal(Path path) throws IOException {
         file = new TierSchematicJournalFile(path);
         discarded.addAll(file.recovery().discarded());
+        discardedEntries.addAll(file.recovery().discardedEntries());
         for (Record record : file.recovery().ambiguous().values()) addConflict(record);
         if (!ambiguous.isEmpty())
             CreateTiers.LOGGER.warn("Retained {} ambiguous schematic transactions after an unclean server session. "
@@ -178,6 +181,7 @@ public final class TierSchematicJournal {
 
     public boolean isAmbiguous(UUID id) { return id != null && ambiguous.containsKey(id); }
 
+    public boolean isEntryDiscarded(UUID entry) { return discardedEntries.contains(entry); }
     public boolean isDiscarded(UUID id) { return id != null && discarded.contains(id); }
 
     public boolean blockedAt(ServerLevel level, BlockPos origin) {
@@ -240,10 +244,14 @@ public final class TierSchematicJournal {
         retireIfUnused(id);
     }
 
-    public boolean delivered(UUID receipt) { return deliveredReceipts.contains(receipt); }
+    public boolean delivered(UUID receipt) { return deliveredReceipts.containsKey(receipt); }
+
+    boolean matchesDelivery(UUID parent, UUID receipt, net.minecraft.nbt.CompoundTag stack) {
+        return new Delivery(parent, TierSchematicIdentity.fingerprint(stack)).equals(deliveredReceipts.get(receipt));
+    }
 
     public void delivered(UUID parent, UUID receipt, String evidence) {
-        if (!deliveredReceipts.add(receipt)) return;
+        if (deliveredReceipts.putIfAbsent(receipt, new Delivery(parent, evidence)) != null) return;
         Record intent = currentEvidence.get(parent);
         if (intent != null)
             record(new Record(Kind.DELIVERED, session, parent, intent.dimension(), intent.origin(),
@@ -289,21 +297,13 @@ public final class TierSchematicJournal {
     }
 
     boolean acknowledgeEscrow(ServerLevel level, UUID id, BlockPos origin, String fingerprint, String operator) {
-        if (isDiscarded(id)) return true;
+        if (isEntryDiscarded(id)) return true;
         // Caller has compared the complete current quarantined record against
         // the supplied dry-run fingerprint. A pending active receipt is never
         // eligible for this operation.
         record(new Record(Kind.ACK, session, id, dimension(level), origin.asLong(), origin.asLong(),
                 "operator-acknowledged-escrow", operator + "\nFingerprint: " + fingerprint)).join();
-        discarded.add(id);
-        retireIfUnused(id);
-        retiredAdmissions.remove(id);
-        Record resolved = ambiguous.remove(id);
-        if (resolved != null) {
-            Origin key = new Origin(resolved.dimension(), resolved.origin());
-            Set<UUID> ids = blocked.get(key);
-            if (ids != null && ids.remove(id) && ids.isEmpty()) blocked.remove(key);
-        }
+        discardedEntries.add(id);
         return true;
     }
 }

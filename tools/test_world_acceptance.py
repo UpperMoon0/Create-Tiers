@@ -281,7 +281,7 @@ class WorldAcceptanceTest(unittest.TestCase):
             self.assertEqual(executable, command[0])
             self.assertEqual("server.Main", command[-1])
             relocated = Path(command[1][1:]).read_text(encoding="utf-8")
-            self.assertIn(str(case), relocated)
+            self.assertIn(case.as_posix(), relocated)
             self.assertNotIn(str(original), relocated)
             self.assertIn("loader.jar", relocated)
             self.assertEqual(str(root / "classes"), environment["MOD_CLASSES"])

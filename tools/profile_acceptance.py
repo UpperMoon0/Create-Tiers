@@ -119,12 +119,20 @@ def copy_locked(root: Path, run: Path, lock: dict) -> None:
             raise ValueError(f"Source changed during profile copy: {name}")
     verify_lock(run, lock)
 
+RELOAD_ERROR = re.compile(
+    r"CT_PROFILE_RELOAD_FAILED_|failed to (?:execute )?reload|reload(?:ing)? (?:failed|failure)"
+    r"|(?:error|exception).*kubejs|kubejs.*(?:/error|error loading|exception|[1-9]\d* errors?\b)"
+    r"|error (?:parsing|loading) recipe", re.I)
+
+
 def wait_log(process, log: Path, start: int, pattern: str, timeout: int) -> int:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         with log.open("r", encoding="utf-8", errors="replace") as source:
             source.seek(start)
             for line in source:
+                if RELOAD_ERROR.search(line):
+                    raise RuntimeError(f"Profile error: {line.strip()}")
                 if re.search(pattern, line, re.I):
                     return log.stat().st_size
         if process.poll() is not None:
@@ -164,7 +172,10 @@ def smoke(root: Path, lock: dict, output: Path, command: list[str], timeout: int
                "coverage": ["dedicated-startup", "datapack-reload", "graceful-shutdown"]}
     with log.open("xb", buffering=0) as stream:
         flags = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
-        process = subprocess.Popen(command, cwd=run, stdin=subprocess.PIPE,
+        scripted = "kubejs/startup_scripts/ct_acceptance_profile.js" in lock["files"]
+        nonce = uuid.uuid4().hex
+        env = dict(os.environ, CT_PROFILE_RELOAD_NONCE=nonce, CT_PROFILE_SCRIPTED="1" if scripted else "0")
+        process = subprocess.Popen(command, cwd=run, stdin=subprocess.PIPE, env=env,
                                    stdout=stream, stderr=subprocess.STDOUT, **flags)
         def send(text: str) -> None:
             assert process.stdin is not None
@@ -173,26 +184,29 @@ def smoke(root: Path, lock: dict, output: Path, command: list[str], timeout: int
         try:
             wait_log(process, log, 0, r'Done \(.*\)! For help, type', timeout)
             start = log.stat().st_size
-            send("reload")
-            # The reload must complete, not merely acknowledge its command.
-            wait_log(process, log, start, r'Loaded [0-9]+ (?:recipes|advancements)', timeout)
-            marker = "CT_PROFILE_RELOAD_" + uuid.uuid4().hex
-            send("say " + marker)
-            wait_log(process, log, start, re.escape(marker), timeout)
+            send("ct_profile_reload")
+            marker = "CT_PROFILE_RELOAD_OK_" + nonce
+            wait_log(process, log, start, re.escape(marker) + r"\s*$", timeout)
             send("stop")
             code = process.wait(timeout=timeout)
             if code != 0:
                 raise RuntimeError(f"Profile server exited with {code}")
-            scripted = "kubejs/startup_scripts/ct_acceptance_profile.js" in lock["files"]
+            with log.open(encoding="utf-8", errors="replace") as source:
+                for line in source:
+                    if RELOAD_ERROR.search(line):
+                        raise RuntimeError(f"Profile error: {line.strip()}")
+            receipt["reload_witness"] = marker
             receipt["registry_sha256"] = verify_registration(run, log, scripted)
             receipt["coverage"].append("world-registry")
             if scripted:
-                receipt["coverage"].append("kubejs-profile-registration")
+                receipt["coverage"].extend(["kubejs-profile-registration", "active-upgrades-and-recipes"])
             receipt["pass"] = True
         except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
             receipt["error"] = str(exc)
         finally:
             stop_process(process)
+            if process.stdin is not None:
+                process.stdin.close()
             receipt["log_sha256"] = digest(log)
             (output/"result.json").write_text(json.dumps(receipt, indent=2)+"\n")
     return receipt

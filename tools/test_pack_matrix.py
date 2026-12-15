@@ -60,6 +60,14 @@ class PackMatrixTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "exactly one"):
                 matrix.verify_base(root, matrix.selected("atm10-8.7"))
 
+    def test_windows_only_loader_layout(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            win = "libraries/net/neoforged/neoforge/21.1.268/win_args.txt"
+            (root / win).parent.mkdir(parents=True)
+            (root / win).touch()
+            self.assertEqual(matrix.resolve_loader(root, matrix.selected("atm10-8.7")), ("21.1.268", win))
+
     def test_native_classpath_must_be_locked_for_the_host(self):
         unix = "libraries/loader/unix_args.txt"
         win = "libraries/loader/win_args.txt"

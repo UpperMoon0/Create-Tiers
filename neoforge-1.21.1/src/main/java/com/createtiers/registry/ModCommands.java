@@ -11,6 +11,8 @@ public class ModCommands {
 
     @SubscribeEvent
     public static void registerCommands(RegisterCommandsEvent event) {
+        com.createtiers.data.ProfileReload.register(event.getDispatcher(),
+                (server, id) -> server.getRecipeManager().byKey(id).map(holder -> holder.value()).orElse(null));
         event.getDispatcher().register(
             Commands.literal("createtiers")
                 .requires(source -> source.hasPermission(2))

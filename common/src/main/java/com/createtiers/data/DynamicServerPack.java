@@ -190,6 +190,7 @@ public class DynamicServerPack implements PackResources {
                 throw new IllegalStateException("Tier upgrade references missing finalized tier: " + upgrade.tierId());
             }
 
+            TierUpgradeRegistry.validateDefaultRecipe(upgrade, tier);
             JsonObject recipe = new JsonObject();
             recipe.addProperty("type", CreateTiers.MOD_ID + ":tier_upgrade");
             recipe.addProperty("tier", upgrade.tierId().toString());

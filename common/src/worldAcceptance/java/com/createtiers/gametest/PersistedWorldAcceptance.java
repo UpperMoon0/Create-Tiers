@@ -82,7 +82,9 @@ public final class PersistedWorldAcceptance {
     private final String phase;
     private int ticks, step, stepTick;
     private boolean finished;
-    private boolean clientPresent;
+    private UUID playerId;
+    private net.minecraft.server.level.ServerPlayer connected;
+    private boolean invalidSession;
     private int joins;
     private String before;
     private SchematicannonBlockEntity cannon;
@@ -403,7 +405,7 @@ public final class PersistedWorldAcceptance {
     }
 
     private void verifyEscrowCommands() {
-        UUID parent = UUID.randomUUID(), first = UUID.randomUUID(), sibling = UUID.randomUUID();
+        UUID parent = UUID.randomUUID(), first = parent, sibling = UUID.randomUUID();
         UUID pendingParent = UUID.randomUUID(), pending = UUID.randomUUID();
         ListTag conflicts = new ListTag(), waiting = new ListTag();
         for (UUID entryId : java.util.List.of(first, sibling, pending)) {
@@ -417,7 +419,12 @@ public final class PersistedWorldAcceptance {
             item.putInt("Count", 1);
             item.putInt("count", 1);
             items.add(item);
-            entry.put("Items", items);
+            if (entryId.equals(first)) {
+                var flight = new CompoundTag();
+                flight.putUUID("CreateTiersTransaction", parent);
+                flight.put("CreateTiersPayment", items);
+                entry.put("Flight", flight);
+            } else entry.put("Items", items);
             if (entryId.equals(pending)) waiting.add(entry);
             else {
                 entry.putString("CreateTiersRecoveryReason", "Acceptance fixture: reconciled ownership conflict");
@@ -464,10 +471,13 @@ public final class PersistedWorldAcceptance {
             } catch (com.mojang.brigadier.exceptions.CommandSyntaxException expected) { /* permission denied */ }
             require(dispatcher.execute("createtiers recovery acknowledge_escrow " + entry + " " + fingerprint, source) == 1,
                     "Valid displayed ID and fingerprint did not acknowledge escrow");
+            TierSchematicEscrowData.tick(level);
+            SchematicCannonPlatform.reloadRecovery(level);
+            TierSchematicEscrowData.tick(level);
             require(TierSchematicEscrowData.get(level).inspectConflict(first) == null
                     && TierSchematicEscrowData.get(level).inspectConflict(sibling) != null,
                     "Acknowledgement erased a sibling receipt");
-            require(TierSchematicJournal.get(level).isDiscarded(first)
+            require(TierSchematicJournal.get(level).isEntryDiscarded(first)
                     && !TierSchematicJournal.get(level).isDiscarded(parent),
                     "Entry acknowledgement incorrectly discarded its parent");
             System.out.println("CT_WORLD_ESCROW_COMMAND_PASS:canonical-id-permissions-fingerprint-sibling");
@@ -771,17 +781,27 @@ public final class PersistedWorldAcceptance {
         return new long[]{reverse[3], alias[3]};
     }
 
-    private void runHandshake() {
-        boolean present = !server.getPlayerList().getPlayers().isEmpty();
-        if (present && !clientPresent) {
+    // Sample the actual server events, including sessions shorter than a tick.
+    public void session(net.minecraft.world.entity.player.Player player, boolean login) {
+        if (!"handshake".equals(phase) || !(player instanceof net.minecraft.server.level.ServerPlayer client)
+                || client.getServer() != server) return;
+        if (login) {
+            if (connected != null || (playerId != null && !playerId.equals(client.getUUID()))) invalidSession = true;
+            playerId = client.getUUID();
+            connected = client;
             joins++;
-            System.out.println("CT_WORLD_ACCEPTANCE_JOIN:" + joins);
+        } else {
+            if (connected != client) invalidSession = true;
+            connected = null;
         }
-        clientPresent = present;
+        System.out.println("CT_WORLD_ACCEPTANCE_" + (login ? "JOIN:" : "LEAVE:") + joins + ":" + client.getUUID());
+    }
+
+    private void runHandshake() {
         // The runner only requests shutdown after both independently launched
         // clients have exited and their nonce-scoped receipts were verified.
         if (Files.exists(run.resolve("handshake-finished"))) {
-            require(joins == 2 && !clientPresent, "Expected exactly two matching client joins; observed " + joins);
+            require(joins == 2 && connected == null && !invalidSession && server.getPlayerList().getPlayers().isEmpty(), "Expected exactly two matching client joins; observed " + joins);
             pass("matching client joined/reconnected; mismatched registry did not join");
         }
     }

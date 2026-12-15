@@ -56,7 +56,24 @@ final class TierSchematicEscrow {
 
     private void enqueue(CompoundTag entry, boolean quarantine,
             java.util.function.BiConsumer<UUID, UUID> retain) {
-        if (!entryIds.add(entryId(entry))) return;
+        if (!entryIds.add(entryId(entry))) {
+            // A reentrant detach may hand us the very same flight again.
+            // Preserve any divergent evidence instead of choosing a winner.
+            UUID id = entryId(entry);
+            CompoundTag prior = active != null && entryId(active).equals(id) ? active :
+                    java.util.stream.Stream.concat(entries.stream(), conflicts.stream())
+                            .filter(e -> entryId(e).equals(id)).findFirst().orElseThrow();
+            boolean identical = prior.equals(entry);
+            if (identical && !quarantine) return;
+            if (entries.remove(prior)) conflicts.add(prior);
+            if (prior == active) prior.putString(CONFLICT_REASON, "Disputed active escrow entry");
+            if (identical) return;
+            entry.putUUID("CreateTiersOriginalEntry", id);
+            entry.putUUID(ENTRY, TierSchematicIdentity.scoped("disputed-entry", id.toString(),
+                    TierSchematicIdentity.fingerprint(entry)));
+            enqueue(entry, true, retain);
+            return;
+        }
         retain.accept(transaction(entry), entryId(entry));
         if (quarantine) conflicts.add(entry);
         else entries.addLast(entry);
@@ -78,8 +95,15 @@ final class TierSchematicEscrow {
         initialized = true;
         List<CompoundTag> pending = List.copyOf(entries);
         List<CompoundTag> blocked = List.copyOf(conflicts);
+        var originallyBlocked = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<CompoundTag, Boolean>());
+        originallyBlocked.addAll(blocked);
         entries.clear();
         conflicts.clear();
+        // Classify the complete save before admitting any record. Each
+        // divergent variant gets a stable, independently inspectable ID.
+        var records = new java.util.LinkedHashMap<UUID, List<CompoundTag>>();
+        var disputed = new HashSet<UUID>();
+        var owners = new java.util.HashMap<UUID, UUID>();
         boolean changed = false;
         for (int bucket = 0; bucket < 2; bucket++) {
             List<CompoundTag> source = bucket == 0 ? pending : blocked;
@@ -114,8 +138,40 @@ final class TierSchematicEscrow {
                 }
                 if (assignReceiptIds(receipts(entry), entryId(entry))) changed = true;
                 boolean quarantine = bucket == 1 || unknown || mismatched;
-                enqueue(entry, quarantine, retain);
+                UUID id = entryId(entry);
+                var variants = records.computeIfAbsent(id, ignored -> new java.util.ArrayList<>());
+                if (quarantine) disputed.add(id);
                 if (quarantine && bucket == 0) changed = true;
+                if (!variants.isEmpty()) changed = true;
+                if (variants.contains(entry)) continue;
+                if (!variants.isEmpty()) disputed.add(id);
+                variants.add(entry);
+                for (Tag raw : receipts(entry)) {
+                    UUID receipt = ((CompoundTag) raw).getUUID(RECEIPT);
+                    UUID other = owners.putIfAbsent(receipt, id);
+                    if (other != null) {
+                        disputed.add(other);
+                        disputed.add(id);
+                    }
+                }
+            }
+        }
+        for (var group : records.entrySet()) {
+            UUID id = group.getKey();
+            for (var entry : group.getValue()) {
+                if (group.getValue().size() > 1) {
+                    String fingerprint = TierSchematicIdentity.fingerprint(entry);
+                    entry.putUUID("CreateTiersOriginalEntry", id);
+                    entry.putUUID(ENTRY, TierSchematicIdentity.scoped("disputed-entry", id.toString(), fingerprint));
+                }
+                boolean blockedEntry = disputed.contains(id);
+                if (blockedEntry && !originallyBlocked.contains(entry)) {
+                    changed = true;
+                }
+                if (blockedEntry && !entry.contains(CONFLICT_REASON) && !originallyBlocked.contains(entry)) {
+                    entry.putString(CONFLICT_REASON, "Conflicting escrow entry or receipt identity");
+                }
+                enqueue(entry, blockedEntry, retain);
             }
         }
         return changed;
@@ -185,7 +241,7 @@ final class TierSchematicEscrow {
             try {
                 UUID id = transaction(entry);
                 var journal = TierSchematicJournal.get(level);
-                if (journal.isDiscarded(id) || journal.isDiscarded(entryId(entry))
+                if (journal.isDiscarded(id) || journal.isEntryDiscarded(entryId(entry))
                         || journal.escrowCompleted(entryId(entry))) {
                     complete = true;
                     continue;
@@ -208,7 +264,7 @@ final class TierSchematicEscrow {
                         entry.getString(CONFLICT_REASON));
                 complete = true;
             } finally {
-                if (complete) {
+                if (complete || entry.contains(CONFLICT_REASON)) {
                     CompoundTag flight = entry.getCompound("Flight");
                     if (flight.contains(TierSchematicBelts.CONFLICT, Tag.TAG_COMPOUND)
                             || entry.contains(CONFLICT_REASON)) {
@@ -244,13 +300,17 @@ final class TierSchematicEscrow {
         for (int i = 0; i < attempts; i++) {
             CompoundTag receipt = receipts.getCompound(0);
             UUID receiptId = receipt.getUUID("CreateTiersReceipt");
+            CompoundTag stackTag = receipt.copy();
+            stackTag.remove(RECEIPT);
             if (journal.delivered(receiptId)) {
+                if (!journal.matchesDelivery(parent, receiptId, stackTag)) {
+                    journal.conflict(level, parent, origin, origin, "Disputed refund receipt " + receiptId);
+                    return false;
+                }
                 receipts.remove(0);
                 dirty.run();
                 continue;
             }
-            CompoundTag stackTag = receipt.copy();
-            stackTag.remove("CreateTiersReceipt");
             ItemStack stack = TierSchematicRecovery.read(level, stackTag);
             // Keep undecodable receipts for recovery; never invent substitutes.
             if (stack.isEmpty()) {
@@ -263,7 +323,7 @@ final class TierSchematicEscrow {
             item.setDefaultPickUpDelay();
             if (!level.addFreshEntity(item)) return false;
             journal.boundary("refund-spawn", parent);
-            journal.delivered(parent, receiptId, stackTag.toString());
+            journal.delivered(parent, receiptId, TierSchematicIdentity.fingerprint(stackTag));
             receipts.remove(0);
             dirty.run();
             journal.boundary("receipt-retirement", parent);
@@ -330,7 +390,7 @@ final class TierSchematicEscrow {
 
     boolean acknowledgeConflict(ServerLevel level, UUID id, String fingerprint, String operator, Runnable dirty) {
         TierSchematicJournal journal = TierSchematicJournal.get(level);
-        if (journal.isDiscarded(id)) return true;
+        if (journal.isEntryDiscarded(id)) return true;
         for (var iterator = conflicts.iterator(); iterator.hasNext();) {
             CompoundTag entry = iterator.next();
             if (!entryId(entry).equals(id)) continue;
@@ -351,7 +411,7 @@ final class TierSchematicEscrow {
     void pruneAcknowledged(ServerLevel level, Runnable dirty) {
         TierSchematicJournal journal = TierSchematicJournal.get(level);
         boolean changed = conflicts.removeIf(entry -> {
-            if (!journal.isDiscarded(entryId(entry)) && !journal.isDiscarded(transaction(entry))) return false;
+            if (!journal.isEntryDiscarded(entryId(entry)) && !journal.isDiscarded(transaction(entry))) return false;
             journal.finishEscrow(transaction(entry), entryId(entry));
             entryIds.remove(entryId(entry));
             return true;

@@ -29,6 +29,7 @@ CreateTiers.registerTiers([
   {name:'ct_profile_low',maxRPM:128,maxSU:512},
   {name:'ct_profile_high',maxRPM:1024,maxSU:4096}
 ])
+CreateTiers.registerTierUpgrade('create:shaft','ct_profile_low',true)
 CreateTiers.registerTierUpgrade('create:shaft','ct_profile_high',false)
 console.info('CT_PROFILE_UPGRADES_REGISTERED')
 """
@@ -72,14 +73,18 @@ def single_mod(root: Path, mod: str) -> tuple[Path, dict]:
 def resolve_loader(root: Path, profile: dict) -> tuple[str, str]:
     target = profile["target"]
     if target == "forge-1.20.1":
-        candidates = sorted(root.glob("libraries/net/minecraftforge/forge/1.20.1-*/unix_args.txt"))
+        pattern = "libraries/net/minecraftforge/forge/1.20.1-*"
         prefix = "1.20.1-"
     else:
-        candidates = sorted(root.glob("libraries/net/neoforged/neoforge/21.1.*/unix_args.txt"))
+        pattern = "libraries/net/neoforged/neoforge/21.1.*"
         prefix = ""
-    if len(candidates) != 1:
-        raise ValueError("Expected exactly one installed native loader unix_args.txt")
-    path = candidates[0]
+    layouts = [folder for folder in root.glob(pattern)
+               if any((folder / name).is_file() for name in ("unix_args.txt", "win_args.txt"))]
+    if len(layouts) != 1:
+        raise ValueError("Expected exactly one installed native loader directory")
+    path = layouts[0] / "unix_args.txt"
+    if not path.is_file():
+        path = layouts[0] / "win_args.txt"
     version = path.parent.name.removeprefix(prefix)
     if not LOADER_VERSION.fullmatch(version) or (profile["loader"] and profile["loader"] != version):
         raise ValueError(f"Installed loader {version} does not match reviewed profile")

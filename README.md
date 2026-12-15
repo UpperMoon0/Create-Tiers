@@ -40,6 +40,8 @@ Tier and upgrade declarations belong in **`kubejs/startup_scripts`** because the
 
 Forge 1.20.1 checks the tier IDs, names, limits, specialization, generated components and upgrade declarations during login. A `createtiers:registry` channel rejection means the two sides need compatible builds and matching startup definitions. Compare the client and server startup scripts and addon versions, then restart both. Registration order, colors and client resource packs do not affect this check.
 
+Tiers without the `shafts` component must use `defaultRecipe: false` and a custom recipe. A fallback recipe consumes the generated tier shaft, so registration rejects the entire upgrade batch if that ingredient would be missing.
+
 If `defaultRecipe: false` is used, put the actual crafting or machine recipes in **`kubejs/server_scripts`**. Recipe scripts are separate from startup registration; they do not create tiers or authorize new item+tier variants.
 
 The checked-in examples mirror this layout:

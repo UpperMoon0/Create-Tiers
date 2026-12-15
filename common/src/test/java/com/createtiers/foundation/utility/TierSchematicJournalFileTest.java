@@ -21,6 +21,26 @@ final class TierSchematicJournalFileTest {
                 "test", "test receipts");
     }
 
+    @Test void flightEntryAcknowledgementPreservesParentThroughReplayAndCompaction() throws Exception {
+        Path path = directory.resolve("flight-ack.bin");
+        try (var journal = new TierSchematicJournalFile(path)) {
+            journal.append(record(INTENT)).join();
+            journal.append(record(CONFLICT)).join();
+            journal.append(new TierSchematicJournalFile.Record(NOTE, SESSION, UUID.randomUUID(),
+                    "minecraft:overworld", 1, 1, "obsolete", "reclaim this frame")).join();
+            journal.append(new TierSchematicJournalFile.Record(ACK, SESSION, ID, "minecraft:overworld",
+                    17, 17, "operator-acknowledged-escrow", "operator")).join();
+        }
+        for (int boot = 0; boot < 2; boot++) {
+            if (boot == 1) assertTrue(TierSchematicJournalFile.compact(path));
+            try (var journal = new TierSchematicJournalFile(path)) {
+                assertTrue(journal.recovery().discardedEntries().contains(ID));
+                assertFalse(journal.recovery().discarded().contains(ID));
+                assertTrue(journal.recovery().ambiguous().containsKey(ID));
+            }
+        }
+    }
+
     @Test void actualAbruptProcessExitRetainsDurablyAdmittedIntent() throws Exception {
         Path path = directory.resolve("crash.bin");
         String java = Path.of(System.getProperty("java.home"), "bin",

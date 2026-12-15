@@ -56,10 +56,11 @@ public final class TierSchematicJournalFile implements AutoCloseable {
         }
     }
 
-    public record Recovery(Map<UUID, Record> ambiguous, Set<UUID> discarded) {
+    public record Recovery(Map<UUID, Record> ambiguous, Set<UUID> discarded, Set<UUID> discardedEntries) {
         public Recovery {
             ambiguous = Map.copyOf(ambiguous);
             discarded = Set.copyOf(discarded);
+            discardedEntries = Set.copyOf(discardedEntries);
         }
     }
 
@@ -261,6 +262,7 @@ public final class TierSchematicJournalFile implements AutoCloseable {
         Map<UUID, Record> intents = new LinkedHashMap<>();
         Set<UUID> clean = new HashSet<>();
         Set<UUID> discarded = new HashSet<>();
+        Set<UUID> discardedEntries = new HashSet<>();
         Set<UUID> conflicts = new HashSet<>();
         channel.position(0);
         long validEnd = 0;
@@ -283,13 +285,18 @@ public final class TierSchematicJournalFile implements AutoCloseable {
                     intents.values().removeIf(intent -> record.session().equals(intent.session())
                             && !conflicts.contains(intent.id()));
                 }
-                case ACK -> discarded.add(record.id());
+                case ACK -> {
+                    // CTJ2 already recorded the scope in the operation, even when
+                    // the entry ID and its parent transaction were identical.
+                    if ("operator-acknowledged-escrow".equals(record.operation())) discardedEntries.add(record.id());
+                    else discarded.add(record.id());
+                }
                 case DELIVERED -> { /* Its parent intent determines crash ambiguity. */ }
             }
             validEnd = channel.position();
         }
         intents.values().removeIf(record -> (clean.contains(record.session()) && !conflicts.contains(record.id())) || discarded.contains(record.id()));
-        return new Scan(new Recovery(intents, discarded), validEnd);
+        return new Scan(new Recovery(intents, discarded, discardedEntries), validEnd);
     }
 
     public synchronized CompletableFuture<Void> append(Record record) {

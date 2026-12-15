@@ -1,6 +1,7 @@
 package com.createtiers.gametest;
 
 import net.minecraftforge.event.server.ServerStartedEvent;
+import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
@@ -11,6 +12,16 @@ public final class PersistedWorldAcceptanceEvents {
     @SubscribeEvent
     public static void start(ServerStartedEvent event) throws java.io.IOException {
         probe = new PersistedWorldAcceptance(event.getServer());
+    }
+
+    @SubscribeEvent
+    public static void login(PlayerEvent.PlayerLoggedInEvent event) {
+        if (probe != null) probe.session(event.getEntity(), true);
+    }
+
+    @SubscribeEvent
+    public static void logout(PlayerEvent.PlayerLoggedOutEvent event) {
+        if (probe != null) probe.session(event.getEntity(), false);
     }
 
     @SubscribeEvent

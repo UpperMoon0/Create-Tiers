@@ -638,8 +638,13 @@ the `verify` subcommand and run `smoke` with a fresh output directory and
 the profile's actual local server launcher command after the arguments.
 For the four catalog profiles use `tools/pack_matrix.py matrix`, then
 `seal`, `verify` and `run` with the same reviewed base lock. Include both
-native loader argument files when staging a Windows run. The Windows launcher
-requires the sealed `win_args.txt` beside `unix_args.txt`. A successful run
+native loader argument files when staging a cross-platform run. A Windows-only
+installation can seal just `win_args.txt`. The smoke runner sets a fresh
+CT_PROFILE_RELOAD_NONCE for the child process, enabling the level-4 console
+command ct_profile_reload only for that launch. Its success marker is emitted
+after the server reload future completes. Scripted runs also check both live
+shaft authorizations, the low-tier recipe and absence of the high-tier fallback.
+A successful run
 must produce the world registry manifest. When KubeJS is present the smoke
 test also requires the two scripted shaft block and item IDs and the successful
 upgrade registration marker.

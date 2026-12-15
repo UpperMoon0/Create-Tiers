@@ -47,6 +47,23 @@ class TierUpgradeRegistryTest {
     }
 
     @Test
+    void shaftlessTiersRequireCustomRecipesAndRejectTheWholeBatch() {
+        var item = id("create:large_water_wheel");
+        for (String name : List.of("solo", "controls")) {
+            var tier = id("createtiers:" + name);
+            TierRegistry.register(tier, Tier.builder().name(name).maxRPM(name.equals("solo") ? 1024 : 2048)
+                    .maxSU(name.equals("solo") ? 8192 : 16384).components(name.equals("solo") ? java.util.Set.of()
+                            : java.util.Set.of(TierComponentFamily.CONTROLS)).build());
+            var error = assertThrows(IllegalArgumentException.class, () -> TierUpgradeRegistry.registerAll(List.of(
+                    new TierUpgradeRegistry.Registration(item, id("createtiers:basic"), true),
+                    new TierUpgradeRegistry.Registration(item, tier, true))));
+            assertTrue(error.getMessage().contains("defaultRecipe=false"));
+            assertFalse(TierUpgradeRegistry.isRegistered(item, id("createtiers:basic")));
+            TierUpgradeRegistry.register(item, tier, false);
+        }
+    }
+
+    @Test
     void invalidLaterEntryDoesNotPartiallyCommitBatch() {
         ResourceLocation item = id("create:large_water_wheel");
         assertThrows(IllegalArgumentException.class, () -> TierUpgradeRegistry.registerAll(List.of(

@@ -16,7 +16,25 @@ import java.util.List;
 public final class TierSchematicPayment {
     private record Slot(IItemHandler handler, int index, ItemStack stock) {}
     private record Receipt(Slot slot, ItemStack original, int damage) {}
-    private record Extraction(Slot slot, ItemStack wanted, int damage, ItemStack expected) {}
+    private record Extraction(Slot slot, ItemStack wanted, int damage, ItemStack expected,
+                              ItemStack before, String source) {}
+
+    private static java.util.Map<IItemHandler, String> sources(SchematicannonBlockEntity cannon) {
+        var sources = new java.util.IdentityHashMap<IItemHandler, String>();
+        if (!(cannon.getLevel() instanceof ServerLevel server)) return sources;
+        for (var direction : net.minecraft.core.Direction.values()) {
+            var pos = cannon.getBlockPos().relative(direction);
+            if (!server.isLoaded(pos)) continue;
+            var side = direction.getOpposite();
+            IItemHandler handler = null;
+            var block = server.getBlockEntity(pos);
+            if (block != null) handler = block.getCapability(
+                    net.minecraftforge.common.capabilities.ForgeCapabilities.ITEM_HANDLER, side).orElse(null);
+            if (handler != null) sources.merge(handler, pos.toShortString() + " side=" + side,
+                    (first, next) -> first + "; " + next);
+        }
+        return sources;
+    }
     private record Prepared(net.minecraft.core.BlockPos target, List<Extraction> extractions,
                             TierSchematicJournal.Ticket ticket) {}
 
@@ -32,6 +50,7 @@ public final class TierSchematicPayment {
         for (int i = 0; i < old.size(); i++) {
             Extraction a = old.get(i), b = next.get(i);
             if (a.slot().handler() != b.slot().handler() || a.slot().index() != b.slot().index()
+                    || !a.source().equals(b.source()) || !ItemStack.matches(a.before(), b.before())
                     || a.damage() != b.damage() || !ItemStack.matches(a.wanted(), b.wanted())) return false;
         }
         return true;
@@ -52,10 +71,9 @@ public final class TierSchematicPayment {
             for (Extraction e : extractions) {
                 CompoundTag entry = new CompoundTag();
                 entry.putInt("Slot", e.slot().index());
-                entry.putInt("Handler", System.identityHashCode(e.slot().handler()));
+                entry.putString("Source", e.source());
                 entry.putInt("Damage", e.damage());
-                entry.put("Before", TierSchematicRecovery.save(server,
-                        e.slot().handler().getStackInSlot(e.slot().index())));
+                entry.put("Before", TierSchematicRecovery.save(server, e.before()));
                 entry.put("Requested", TierSchematicRecovery.save(server, e.wanted()));
                 evidence.add(entry);
             }
@@ -195,6 +213,7 @@ public final class TierSchematicPayment {
             return false;
         }
 
+        var sources = sources(cannon);
         List<Extraction> extractions = new ArrayList<>();
         for (int j = 0; j < slots.size(); j++) {
             int count = 0, damage = 0;
@@ -210,7 +229,9 @@ public final class TierSchematicPayment {
             int extracting = damage > 0 ? 1 : count;
             ItemStack wanted = slot.stock().copy();
             wanted.setCount(extracting);
-            extractions.add(new Extraction(slot, wanted, damage, expected));
+            extractions.add(new Extraction(slot, wanted, damage, expected,
+                    slot.handler().getStackInSlot(slot.index()).copy(),
+                    sources.getOrDefault(slot.handler(), "opaque")));
         }
         if (!admit(cannon, extractions)) { fail(required.stack); return false; }
 
@@ -219,7 +240,10 @@ public final class TierSchematicPayment {
         for (Extraction extraction : extractions) {
             Slot slot = extraction.slot();
             ItemStack wanted = extraction.wanted();
-            ItemStack extracted = slot.handler().extractItem(slot.index(), wanted.getCount(), false);
+            // A previous extraction can invoke another capability that changes
+            // this slot. Route that race through the normal rollback path.
+            ItemStack extracted = ItemStack.matches(extraction.before(), slot.handler().getStackInSlot(slot.index()))
+                    ? slot.handler().extractItem(slot.index(), wanted.getCount(), false) : ItemStack.EMPTY;
             if (!extracted.isEmpty()) {
                 staged.add(new Receipt(slot, extracted.copy(), extraction.damage()));
                 if (transaction != null && cannon.getLevel() instanceof ServerLevel server)

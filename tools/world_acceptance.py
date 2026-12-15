@@ -175,7 +175,9 @@ def prepared_command(spec_file: Path, case: Path, target: str, phase: str):
             content = path.read_text(encoding="utf-8")
             target_found |= "-Dct.worldAcceptanceDir=" in content
             relocated = case / "evidence" / f"{phase}-launch-{index}.args"
-            relocated.write_text(relocate(content), encoding="utf-8")
+            fresh = case.resolve().as_posix()
+            content = content.replace(origin.replace("\\", "\\\\"), fresh).replace(origin, fresh)
+            relocated.write_text(content.replace(original.as_posix(), fresh), encoding="utf-8")
             args.append("@" + str(relocated))
         else:
             target_found |= arg.startswith("-Dct.worldAcceptanceDir=")

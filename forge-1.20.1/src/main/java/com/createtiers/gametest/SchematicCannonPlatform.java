@@ -274,7 +274,7 @@ final class SchematicCannonPlatform {
         ItemStack tool = new ItemStack(Items.IRON_PICKAXE);
         tool.setDamageValue(4);
         handler.setStackInSlot(0, tool.copy());
-        handler.setStackInSlot(1, new ItemStack(Items.IRON_INGOT));
+        handler.setStackInSlot(1, new ItemStack(Items.IRON_INGOT, 64));
         var wear = new ItemRequirement.StackRequirement(tool.copy(), ItemRequirement.ItemUseType.DAMAGE);
         var consume = new ItemRequirement.StackRequirement(new ItemStack(Items.IRON_INGOT),
                 ItemRequirement.ItemUseType.CONSUME);
@@ -286,6 +286,17 @@ final class SchematicCannonPlatform {
             helper.fail("Rollback fixture failed to simulate both requirements");
         boolean consumed = payment.consume(wear, cannon);
         if (payment.awaitingJournal()) {
+            payment.awaitAdmissionForTest();
+            // A hopper takes half the stock while the original intent is pending.
+            handler.setStackInSlot(1, new ItemStack(Items.IRON_INGOT, 32));
+            payment.begin();
+            payment.requirements(new ItemRequirement(java.util.List.of(wear, consume)));
+            if (!payment.reserve(wear, java.util.List.of(handler))
+                    || !payment.reserve(consume, java.util.List.of(handler))
+                    || payment.consume(wear, cannon) || !payment.awaitingJournal()
+                    || !ItemStack.matches(handler.getStackInSlot(0), tool)
+                    || handler.getStackInSlot(1).getCount() != 32)
+                helper.fail("Changed source inventory reused stale durable evidence");
             payment.awaitAdmissionForTest();
             payment.begin();
             payment.requirements(new ItemRequirement(java.util.List.of(wear, consume)));
