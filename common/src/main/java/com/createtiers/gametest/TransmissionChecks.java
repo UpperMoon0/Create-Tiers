@@ -118,7 +118,7 @@ final class TransmissionChecks {
                 h.fail("Inverse drive failed " + controller.status() + " at " + controller.getSpeed());
             var goggles = new java.util.ArrayList<net.minecraft.network.chat.Component>();
             controller.addToGoggleTooltip(goggles, false);
-            if (!goggles.get(goggles.size() - 1).getString().contains("×2.000"))
+            if (!goggles.get(goggles.size() - 1).getString().contains("\u00d72.000"))
                 h.fail("Reverse goggles displayed the forward ratio");
             h.setBlock(shaft, Blocks.AIR.defaultBlockState());
             h.setBlock(output, Blocks.AIR.defaultBlockState());

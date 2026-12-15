@@ -89,8 +89,15 @@ public abstract class TransmissionDrive extends GeneratingKineticBlockEntity imp
                 return true;
             if (drive.lastTick == tick && mate != null && !mate.isRemoved() && mate.lastTick == tick)
                 return false;
-            drive.suspendTransfer();
-            drive.display(State.IDLE, false, 0, 0, 0);
+            var chunk = TierNetworkLookup.loadedChunk(server, drive.worldPosition);
+            if (chunk != null && chunk.getFullStatus().isOrAfter(FullChunkStatus.FULL)
+                    && chunk.getBlockEntities().get(drive.worldPosition) == drive) {
+                // Zero capacity cannot stall an idle shaft or stress-disabled world.
+                drive.stop(State.IDLE);
+            } else {
+                // During unload, revoke accounting only. Never reacquire a departing chunk.
+                drive.suspendTransfer();
+            }
             return true;
         });
     }
@@ -99,10 +106,9 @@ public abstract class TransmissionDrive extends GeneratingKineticBlockEntity imp
         var active = ACTIVE.computeIfAbsent(server, ignored -> new WeakHashMap<>());
         // Track both directions so an unloaded clutch cannot orphan a sleeping generator.
         var previous = active.get(this);
-        if (previous == null || previous.get() != cartridge) {
-            active.put(this, new WeakReference<>(cartridge));
-            active.put(cartridge, new WeakReference<>(this));
-        }
+        if (previous == null || previous.get() != cartridge) active.put(this, new WeakReference<>(cartridge));
+        var control = active.get(cartridge);
+        if (control == null || control.get() != this) active.put(cartridge, new WeakReference<>(this));
     }
 
     @Override
@@ -305,8 +311,9 @@ public abstract class TransmissionDrive extends GeneratingKineticBlockEntity imp
         var mate = partner();
         var p = part().input() ? (mate == null ? null : mate.mounted()) : mounted();
         if (p != null) lines.add(Component.literal(String.format(java.util.Locale.ROOT,
-                "%s → %s · ×%.3f · %.1f%% · %d SU", p.input().getDisplayName(), p.output().getDisplayName(),
-                p.ratio(), p.efficiency() * 100, p.maxTransferSU())));
+                "%s → %s · ×%.3f · %.1f%% · %d SU", (reverse ? p.output() : p.input()).getDisplayName(),
+                (reverse ? p.input() : p.output()).getDisplayName(), reverse ? 1 / p.ratio() : p.ratio(),
+                p.efficiency() * 100, p.maxTransferSU())));
         return true;
     }
 
