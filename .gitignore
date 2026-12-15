@@ -35,3 +35,15 @@ __pycache__/
 *.pyc
 
 run-gametest
+
+# Local editor and launch state
+.vscode/
+*.code-workspace
+*.log
+logs/
+crash-reports/
+run-data/
+run-server/
+**/src/generated/resources/.cache/
+.DS_Store
+Thumbs.db
