@@ -81,6 +81,10 @@ final class SchematicCannonGameTestSupport {
         this.first = TierUpgradeItemData.upgradedCopy(plain, firstTier);
         this.second = TierUpgradeItemData.upgradedCopy(plain, secondTier);
         this.gearbox = TierUpgradeItemData.upgradedCopy(AllItems.VERTICAL_GEARBOX.asStack(), firstTier);
+        // Keep falling water from adjacent or previously run fixtures out of
+        // the flight paths. Even a transient fluid change must abort a shot.
+        for (BlockPos pos : BlockPos.betweenClosed(at(0, 3, 0), at(8, 3, 6)))
+            helper.getLevel().setBlock(pos, Blocks.GLASS.defaultBlockState(), 3);
         BlockPos cannonPos = at(7, 1, 4);
         helper.getLevel().setBlock(cannonPos, AllBlocks.SCHEMATICANNON.getDefaultState(), 3);
         cannon = (SchematicannonBlockEntity) helper.getLevel().getBlockEntity(cannonPos);
@@ -816,6 +820,11 @@ final class SchematicCannonGameTestSupport {
     private void deploy(BlockPos source, Vec3i size, BlockPos target, Runnable ready) {
         // Native paper/checklist ticks can reopen the file after the initial
         // ready state. Retain it through the complete shot and any reloads.
+        // A failed flight can leave an old blueprint in the input. Create
+        // reopens it on the paper tick, so explicitly unload it before swapping.
+        require(cannon.flyingBlocks.isEmpty(), "Cannot replace a blueprint during a paid flight");
+        cannon.inventory.setStackInSlot(0, ItemStack.EMPTY);
+        cannon.printer.resetSchematic();
         if (blueprint != null) blueprint.cleanup();
         blueprint = SchematicCannonPlatform.blueprint(helper.getLevel(), source, size, target);
         cannon.inventory.setStackInSlot(1, ItemStack.EMPTY);
