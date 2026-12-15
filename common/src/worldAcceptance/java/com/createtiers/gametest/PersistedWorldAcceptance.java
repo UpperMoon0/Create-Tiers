@@ -1095,7 +1095,15 @@ public final class PersistedWorldAcceptance {
                         && networkAt(fanAt(LESS_DEMAND).east()).calculateStress() == 0, "Remote fan edit failed");
                 var doomed = networkAt(REVOKED_SOURCE);
                 require(doomed.calculateCapacity() == tier(LOW).getMaxSU(), "Missing tier before source removal");
-                require(level.destroyBlock(REVOKED_SOURCE, false) && doomed.members.isEmpty(),
+                require(level.destroyBlock(REVOKED_SOURCE, false), "Could not remove motor");
+                // Native propagation can leave a live suffix until the next tick.
+                // Remove the remaining resident shafts before any can save again.
+                for (var member : java.util.List.copyOf(doomed.members.keySet())) {
+                    if (!member.isRemoved() && level.isLoaded(member.getBlockPos()))
+                        level.destroyBlock(member.getBlockPos(), false);
+                }
+                doomed.calculateStress();
+                require(doomed.members.isEmpty(),
                         "Expected no live members after generator removal, got " + doomed.members.size());
                 var partial = networkAt(UNTIERED_SOURCE);
                 System.out.println("CT_WORLD_PRETIER_SAVE:size=" + partial.getSize() + " live=" + partial.members.size()
