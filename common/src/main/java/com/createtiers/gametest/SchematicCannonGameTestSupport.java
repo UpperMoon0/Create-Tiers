@@ -55,6 +55,7 @@ final class SchematicCannonGameTestSupport {
     private final ItemStack connector = AllItems.BELT_CONNECTOR.asStack();
     private final ItemStack gearbox;
     private SchematicannonBlockEntity cannon;
+    private SchematicCannonPlatform.Deployed blueprint;
     private final ChestBlockEntity chest;
     private final ChestBlockEntity other;
 
@@ -594,9 +595,10 @@ final class SchematicCannonGameTestSupport {
                         require(TierSchematicEscrowData.get(level).pendingAt(cannonPos) == 0,
                                 "Completed/conflicted rollback remained in automatic recovery");
                         recreateCannon(cannonPos);
-                        if (mode == PartialRollback.REPLACED_BLOCK)
+                        if (mode == PartialRollback.REPLACED_BLOCK) {
+                            blueprint.cleanup();
                             GameTestSupport.succeed(helper, "schematic-attached-tier-payment-and-safe-data");
-                        else startPartialRollback(source, PartialRollback.values()[mode.ordinal() + 1]);
+                        } else startPartialRollback(source, PartialRollback.values()[mode.ordinal() + 1]);
                     });
         });
     }
@@ -812,14 +814,16 @@ final class SchematicCannonGameTestSupport {
     }
 
     private void deploy(BlockPos source, Vec3i size, BlockPos target, Runnable ready) {
-        SchematicCannonPlatform.Deployed deployed = SchematicCannonPlatform.blueprint(helper.getLevel(), source, size, target);
+        // Native paper/checklist ticks can reopen the file after the initial
+        // ready state. Retain it through the complete shot and any reloads.
+        if (blueprint != null) blueprint.cleanup();
+        blueprint = SchematicCannonPlatform.blueprint(helper.getLevel(), source, size, target);
         cannon.inventory.setStackInSlot(1, ItemStack.EMPTY);
-        cannon.inventory.setStackInSlot(0, deployed.stack());
+        cannon.inventory.setStackInSlot(0, blueprint.stack());
         cannon.state = SchematicannonBlockEntity.State.RUNNING;
         await(() -> cannon.printer.isLoaded() && cannon.state == SchematicannonBlockEntity.State.PAUSED
                         && "ready".equals(cannon.statusMsg),
                 100, "deployed blueprint initialization", () -> {
-                    deployed.cleanup();
                     cannon.updateChecklist();
                     ready.run();
                 });
@@ -845,7 +849,8 @@ final class SchematicCannonGameTestSupport {
         var entity = helper.getLevel().getBlockEntity(pos);
         require(AllBlocks.BELT.has(state) && state.getValue(BeltBlock.PART) != BeltPart.MIDDLE
                         && sameMaterial(expected, BeltPulleySourcePolicy.sourceStack(entity)),
-                "Printed pulley lost its paid source identity at " + pos);
+                "Printed pulley lost its paid source identity at " + pos + " state=" + state
+                        + " expected=" + expected + " status=" + cannon.statusMsg);
         var shaftDrops = Block.getDrops(state, helper.getLevel(), pos, entity).stream()
                 .filter(BeltPulleySourcePolicy::isShaftStack).toList();
         require(shaftDrops.size() == 1 && shaftDrops.get(0).getCount() == 1 && sameMaterial(expected, shaftDrops.get(0)),
