@@ -881,7 +881,6 @@ public final class PersistedWorldAcceptance {
     private static final BlockPos FAR_FAN = UNTIERED_SOURCE.east(LONG_SPAN + 1);
     private final java.util.List<KineticBlockEntity> evicting = new java.util.ArrayList<>();
     private KineticNetwork doomed;
-    private float revokedCapacity;
     private UUID removalGeneration, capacityGeneration;
 
     private KineticNetwork networkAt(BlockPos pos) {
@@ -947,17 +946,7 @@ public final class PersistedWorldAcceptance {
                 next();
             } else if (step == 1 && elapsed(30)) {
                 require(!level.isLoaded(REVOKED_SOURCE), "Source loaded before consumer");
-                // After a full eviction Create may already have disconnected
-                // this shaft. In that case it must also be stopped.
-                var receiver = (KineticBlockEntity) level.getBlockEntity(REVOKED_RECEIVER);
-                require(receiver != null, "Missing previously disconnected shaft");
-                if (receiver.hasNetwork()) {
-                    revokedCapacity = networkAt(REVOKED_RECEIVER).calculateCapacity();
-                } else {
-                    require(!receiver.hasSource() && receiver.getTheoreticalSpeed() == 0,
-                            "Detached shaft retained motion");
-                }
-                require(revokedCapacity == 0, "Revoked motor credited on repeat restart");
+                assertRetired(REVOKED_RECEIVER);
                 force(LATE_SOURCE, true);
                 next();
             } else if (step == 2 && elapsed(40)) {
@@ -1139,6 +1128,13 @@ public final class PersistedWorldAcceptance {
         }
     }
 
+    private void assertRetired(BlockPos pos) {
+        var member = (KineticBlockEntity) level.getBlockEntity(pos);
+        require(member != null && !member.hasSource() && !member.hasNetwork()
+                        && member.getTheoreticalSpeed() == 0 && TierNetworkLookup.find(member) == null,
+                "Retired consumer retained a kinetic link at " + pos);
+    }
+
     private void runDisconnectedRestart() {
         if (step == 0) {
             force(STALE_RECEIVER, true);
@@ -1147,12 +1143,11 @@ public final class PersistedWorldAcceptance {
             next();
         } else if (step == 1 && elapsed(30)) {
             require(!level.isLoaded(REMOVED_SOURCE) && !level.isLoaded(RECEIVER), "Unexpected endpoint loaded");
-            revokedCapacity = networkAt(REVOKED_RECEIVER).calculateCapacity();
-            System.out.println("CT_WORLD_REVOKED:capacity=" + revokedCapacity);
-            for (var source : new BlockPos[]{REMOVED_SOURCE, REDUCED_SOURCE}) {
-                var remote = networkAt(source.east(NETWORK_SPAN));
-                require(remote.calculateCapacity() == 0, "Stale generator credited for " + source);
-            }
+            assertRetired(REVOKED_RECEIVER);
+            assertRetired(REMOVED_SOURCE.east(NETWORK_SPAN));
+            System.out.println("CT_WORLD_REVOKED:detached-and-stopped");
+            require(networkAt(REDUCED_SOURCE.east(NETWORK_SPAN)).calculateCapacity() == 0,
+                    "Credited stale output after source reduction");
             require(!level.isLoaded(LATE_SOURCE) && !level.isLoaded(LATE_LIMITER)
                     && networkAt(STALE_RECEIVER).calculateCapacity() == 0, "Stale consumer credited offline power");
             require(networkAt(UNTIERED_RECEIVER).calculateCapacity() == 0, "Native-only consumer credited power");
@@ -1213,14 +1208,13 @@ public final class PersistedWorldAcceptance {
             require(network.getSize() == LONG_SPAN + 2 && network.calculateStress() > 0,
                     "Lost pre-tier members or stress at " + index);
             require(!level.isLoaded(LATE_LIMITER) && capacity == tier(LOW).getMaxSU(),
-                    "Lost offline tier during partial return at " + index + ", revoked capacity=" + revokedCapacity);
+                    "Lost offline tier during partial return at " + index);
             if (index < chunks) {
                 int offset = reverse ? LONG_SPAN - 16 * index : 2 * NETWORK_SPAN + 16 * (index + 1);
                 force(UNTIERED_SOURCE.east(offset), true);
                 next();
                 return;
             }
-            require(revokedCapacity == 0, "Removed generator restored " + revokedCapacity + " SU");
             require(network.getSize() == LONG_SPAN + 2, "Incorrect partial membership");
             float demand = network.getActualStressOf((KineticBlockEntity) level.getBlockEntity(FAR_FAN));
             require(demand > 0 && network.calculateStress() == demand, "Incorrect partial fan debit");

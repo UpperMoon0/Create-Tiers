@@ -14,7 +14,7 @@ class TierNetworkSnapshotTest {
         var data = new TierNetworkData();
         var snapshot = new TierNetworkSnapshot(UUID.randomUUID(), 8192, 3, Map.of(512, 1));
         data.record(42, snapshot, 32);
-        data.invalidate(42);
+        data.retireSource(42);
         data.invalidate(42);
         var restored = new TierNetworkData();
         restored.readAuthority(data.writeAuthority(new CompoundTag()));
@@ -22,7 +22,12 @@ class TierNetworkSnapshotTest {
         assertNull(restored.seed(42, null));
         assertEquals(0f, restored.seed(42, snapshot).rawCapacity());
         assertFalse(restored.revoked(43));
+        var retired = data.sourceEpoch(42);
+        assertNotNull(retired);
         restored.newSource(42);
+        assertEquals(retired, restored.sourceEpoch(42));
+        restored.retireSource(42);
+        assertNotEquals(retired, restored.sourceEpoch(42));
         assertFalse(restored.revoked(42));
         assertFalse(restored.matches(42, snapshot.generation()));
         restored.record(42, snapshot, 32);

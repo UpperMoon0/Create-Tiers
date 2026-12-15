@@ -20,6 +20,21 @@ public final class TierNetworkLookup {
         return networks == null ? null : networks.get(be.network);
     }
 
+    public static java.util.UUID sourceEpoch(KineticBlockEntity member) {
+        if (!member.hasNetwork() || !(member.getLevel() instanceof ServerLevel server)) return null;
+        return TierNetworkData.get(server).sourceEpoch(member.network);
+    }
+
+    public static void validateSource(KineticBlockEntity member, java.util.UUID savedEpoch) {
+        var current = sourceEpoch(member);
+        if (current == null || current.equals(savedEpoch)) return;
+        // addSilently would restore speed and a link to a different motor
+        // at the same position. Let Create discover real neighbors instead.
+        member.removeSource();
+        member.updateFromNetwork(0, 0, 0);
+        member.updateSpeed = true;
+    }
+
     public static LevelChunk loadedChunk(ServerLevel level, BlockPos pos) {
         return level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
     }

@@ -170,6 +170,11 @@ public abstract class KineticNetworkMixin implements TierNetworkPersistenceAcces
     @Inject(method = "remove", at = @At("HEAD"))
     private void createtiers$topologyRemoval(KineticBlockEntity be, CallbackInfo ci) {
         if (!members.containsKey(be)) return;
+        if (id != null && id == be.getBlockPos().asLong() && be.getLevel() instanceof ServerLevel level) {
+            var authority = TierNetworkData.get(level);
+            if (createtiers$isManaged() || authority.revoked(id) || authority.sourceEpoch(id) != null)
+                authority.retireSource(id);
+        }
         if (createtiers$isManaged()) createtiers$revokeOfflinePower(be);
         createtiers$snapshotDirty = true;
     }

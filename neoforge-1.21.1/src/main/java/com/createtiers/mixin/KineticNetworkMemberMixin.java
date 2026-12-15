@@ -22,6 +22,17 @@ public abstract class KineticNetworkMemberMixin implements TierNetworkMemberAcce
     @Unique private TierNetworkSnapshot.Stored createtiers$fromDisk;
     @Unique private TierNetworkSnapshot.Stored createtiers$onSuspend;
     @Unique private Long createtiers$nativeReceipt;
+    @Unique private java.util.UUID createtiers$sourceEpoch;
+
+    @Inject(method = "setNetwork", at = @At("RETURN"))
+    private void createtiers$rememberSource(Long networkId, CallbackInfo ci) {
+        createtiers$sourceEpoch = TierNetworkLookup.sourceEpoch((KineticBlockEntity) (Object) this);
+    }
+
+    @Inject(method = "initialize", at = @At("HEAD"))
+    private void createtiers$validateSource(CallbackInfo ci) {
+        TierNetworkLookup.validateSource((KineticBlockEntity) (Object) this, createtiers$sourceEpoch);
+    }
 
     @Override
     public boolean createtiers$hasNativeReceipt(long networkId) {
@@ -39,6 +50,7 @@ public abstract class KineticNetworkMemberMixin implements TierNetworkMemberAcce
         if (clientPacket) return;
         KineticBlockEntity self = (KineticBlockEntity) (Object) this;
         createtiers$onSuspend = null;
+        createtiers$sourceEpoch = tag.hasUUID("CreateTiersSourceEpoch") ? tag.getUUID("CreateTiersSourceEpoch") : null;
         createtiers$nativeReceipt = self.hasNetwork() && !tag.contains("CreateTiersNetwork") ? self.network : null;
         createtiers$fromDisk = self.hasNetwork() ? TierNetworkSnapshot.read(tag) : null;
     }
@@ -47,6 +59,8 @@ public abstract class KineticNetworkMemberMixin implements TierNetworkMemberAcce
     private void createtiers$writeRawNetwork(CompoundTag tag, HolderLookup.Provider registries, boolean clientPacket, CallbackInfo ci) {
         if (clientPacket) return;
         KineticBlockEntity self = (KineticBlockEntity) (Object) this;
+        if (self.hasNetwork() && createtiers$sourceEpoch != null)
+            tag.putUUID("CreateTiersSourceEpoch", createtiers$sourceEpoch);
         if (createtiers$onSuspend != null) {
             TierNetworkSnapshot.write(tag, createtiers$onSuspend);
             return;

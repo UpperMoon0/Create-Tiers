@@ -9,14 +9,19 @@ import java.util.UUID;
 /** Dimension-owned membership survives even when the first chunk to return predates a limiter. */
 public abstract class TierNetworkAuthority extends SavedData {
     private final CompoundTag generations = new CompoundTag();
+    // Create derives network IDs from motor positions. Once a managed
+    // source is removed, its old members must reconnect through kinetics.
+    private final CompoundTag sourceEpochs = new CompoundTag();
     private final CompoundTag constraints = new CompoundTag();
 
     protected void readAuthority(CompoundTag tag) {
+        sourceEpochs.merge(tag.getCompound("SourceEpochs"));
         generations.merge(tag.getCompound("Generations"));
         constraints.merge(tag.getCompound("Constraints"));
     }
 
     protected CompoundTag writeAuthority(CompoundTag tag) {
+        tag.put("SourceEpochs", sourceEpochs.copy());
         tag.put("Generations", generations.copy());
         tag.put("Constraints", constraints.copy());
         return tag;
@@ -66,6 +71,17 @@ public abstract class TierNetworkAuthority extends SavedData {
         // reject. Keep a negative entry even if the last live member left.
         generations.putBoolean(key, false);
         constraints.remove(key);
+        setDirty();
+    }
+
+    public UUID sourceEpoch(long id) {
+        String key = Long.toString(id);
+        return sourceEpochs.hasUUID(key) ? sourceEpochs.getUUID(key) : null;
+    }
+
+    public void retireSource(long id) {
+        invalidate(id);
+        sourceEpochs.putUUID(Long.toString(id), UUID.randomUUID());
         setDirty();
     }
 
