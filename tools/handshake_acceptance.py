@@ -130,10 +130,12 @@ def main() -> int:
         try:
             wait_ready(process, log, args.timeout)
             for phase in ("handshake-match", "handshake-mismatch"):
+                if phase == "handshake-mismatch":
+                    negative_start = log.stat().st_size
                 receipt = client_run(client_repo, root, phase, port, args, gradle)
                 report["clients"].append(receipt)
             mismatch = report["clients"][-1]
-            text = Path(mismatch["log"]).read_text(errors="replace") + "\n" + log.read_text(errors="replace")
+            text = Path(mismatch["log"]).read_text(errors="replace") + "\n" + log.read_bytes()[negative_start:].decode(errors="replace")
             if not mismatch_evidence(text):
                 raise RuntimeError("Negative client exit lacked a native registry mismatch diagnostic")
             (server / "handshake-finished").touch()

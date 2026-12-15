@@ -53,6 +53,10 @@ public class CreateTiersForge {
                     TierRegistry::get, TierUpgradeRegistry.getAll());
             Predicate<String> matches = remote -> {
                 if (version.equals(remote)) return true;
+                // Forge probes channel optionality on every status refresh.
+                // These sentinels are not a rejected client's registry.
+                if (NetworkRegistry.ACCEPTVANILLA.equals(remote) || NetworkRegistry.ABSENT.version().equals(remote))
+                    return false;
                 CreateTiers.LOGGER.warn("createtiers:registry mismatch. Match the Create Tiers build, "
                         + "startup tier definitions and upgrades on both sides. Local protocol {}", version);
                 return false;
