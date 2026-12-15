@@ -71,9 +71,16 @@ public abstract class KineticNetworkMixin implements TierNetworkPersistenceAcces
             TierNetworkSnapshot.addLimit(limits, TierNetworkSnapshot.limitOf(be));
         }
         TierNetworkSnapshot previous = createtiers$snapshot;
+        // Compare actual generation, including speed changes and changes hidden
+        // by the same SU cap. A suspended source transfers its contribution
+        // without changing this total. Never rotate merely for a no-op update.
+        raw = TierNetworkSnapshot.nonNegative(raw);
+        if (previous != null && previous.generation().equals(createtiers$generation)
+                && previous.rawCapacity() != raw)
+            createtiers$generation = UUID.randomUUID();
         createtiers$snapshotDirty = false;
         createtiers$snapshot = limits.isEmpty() ? null : new TierNetworkSnapshot(createtiers$generation,
-                TierNetworkSnapshot.nonNegative(raw), getSize(), limits);
+                raw, getSize(), limits);
         if ((previous != null || createtiers$snapshot != null)
                 && id != null && !members.isEmpty()
                 && members.keySet().iterator().next().getLevel() instanceof ServerLevel level) {
@@ -159,8 +166,11 @@ public abstract class KineticNetworkMixin implements TierNetworkPersistenceAcces
         TierNetworkSnapshot.Member old = createtiers$suspended.remove(be.getBlockPos());
         if (old == null && be instanceof TierNetworkMemberAccess persisted) {
             TierNetworkSnapshot.Stored stored = persisted.createtiers$storedNetwork();
-            if (stored != null && id != null && id.longValue() == stored.networkId()
-                    && createtiers$generation.equals(stored.snapshot().generation())) old = stored.member();
+            // The dimension generation authorizes aggregate power at seed time.
+            // Same-network member receipts still retire their own debits after
+            // edits or capacity changes. They can only subtract offline power.
+            if (stored != null && id != null && id.longValue() == stored.networkId())
+                old = stored.member();
         }
         nativeRestore.run();
         if (managed && before > 0) {

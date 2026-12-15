@@ -7,6 +7,8 @@ import com.createtiers.api.TierRegistry;
 import com.createtiers.api.TierNetworkPersistenceAccess;
 import com.createtiers.foundation.item.TierUpgradeItemData;
 import com.createtiers.foundation.utility.TierNetworkLookup;
+import com.createtiers.foundation.utility.TierNetworkData;
+import com.simibubi.create.content.kinetics.KineticNetwork;
 import com.createtiers.foundation.utility.TierSchematicBelts;
 import com.createtiers.foundation.utility.TierSchematicJournal;
 import com.createtiers.foundation.utility.TierSchematicIdentity;
@@ -862,6 +864,30 @@ public final class PersistedWorldAcceptance {
         }
     }
 
+    // Independent lines in a different ticket region allow consumer-first
+    // recovery here and source-first recovery for the edited network.
+    private static final BlockPos REMOVED_SOURCE = MOTOR.south(1024);
+    private static final BlockPos REDUCED_SOURCE = REMOVED_SOURCE.south(4);
+    private UUID removalGeneration, capacityGeneration;
+
+    private KineticNetwork networkAt(BlockPos pos) {
+        var member = (KineticBlockEntity) level.getBlockEntity(pos);
+        require(member != null, "Missing kinetic member at " + pos);
+        var network = TierNetworkLookup.find(member);
+        require(network != null, "Missing network at " + pos);
+        return network;
+    }
+
+    private UUID authorizedGeneration(BlockPos source) {
+        var network = networkAt(source);
+        var remote = (KineticBlockEntity) level.getBlockEntity(source.east(NETWORK_SPAN));
+        require(network.calculateCapacity() == tier(LOW).getMaxSU(), "Missing remote limiter");
+        var stored = ((TierNetworkPersistenceAccess) network).createtiers$snapshotFor(remote);
+        require(stored != null && TierNetworkData.get(level).matches(network.id, stored.snapshot().generation()),
+                "Receiver did not have authorized generation before eviction");
+        return stored.snapshot().generation();
+    }
+
     private void runNetwork() {
         if (phase.equals("network-disconnected")) {
             runDisconnectedRestart();
@@ -933,16 +959,42 @@ public final class PersistedWorldAcceptance {
                 // Move the only limiting tier to the remote end before eviction.
                 ((IAttachedTierBlockEntity) receiver).setAttachedTier(tier(LOW));
                 ((IAttachedTierBlockEntity) level.getBlockEntity(MOTOR.east())).clearAttachedTier();
+                level.setBlock(RECEIVER.east(), AllBlocks.ENCASED_FAN.getDefaultState()
+                        .setValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.FACING, Direction.EAST), 3);
+                for (int x = 0; x <= NETWORK_SPAN; x += 16) force(REMOVED_SOURCE.east(x), true);
+                for (var source : new BlockPos[]{REMOVED_SOURCE, REDUCED_SOURCE}) {
+                    level.setBlock(source, AllBlocks.CREATIVE_MOTOR.getDefaultState()
+                            .setValue(CreativeMotorBlock.FACING, Direction.EAST), 3);
+                    for (int x = 1; x <= NETWORK_SPAN; x++)
+                        placeShaft(source.east(x), x == NETWORK_SPAN ? tier(LOW) : null, Direction.Axis.X);
+                }
                 next();
             } else if (step == 5 && elapsed(40)) {
                 assertNetwork(true);
-                for (int x = 16; x <= NETWORK_SPAN; x += 16) force(MOTOR.east(x), false);
+                require(networkAt(MOTOR).calculateStress() > 0, "Remote fan must consume stress");
+                removalGeneration = authorizedGeneration(REMOVED_SOURCE);
+                capacityGeneration = authorizedGeneration(REDUCED_SOURCE);
+                for (int x = 16; x <= NETWORK_SPAN; x += 16) {
+                    force(MOTOR.east(x), false);
+                    force(REMOVED_SOURCE.east(x), false);
+                }
                 next();
-            } else if (step == 6 && !level.isLoaded(RECEIVER)) {
+            } else if (step == 6 && !level.isLoaded(RECEIVER) && !level.isLoaded(REMOVED_SOURCE.east(NETWORK_SPAN))) {
                 var motor = (KineticBlockEntity) level.getBlockEntity(MOTOR);
-                require(motor != null && TierNetworkLookup.find(motor).calculateCapacity() == tier(LOW).getMaxSU(),
-                        "Losing the receiver changed the live source cap");
-                require(!level.isLoaded(RECEIVER), "Source query reacquired receiver chunk");
+                require(networkAt(MOTOR).calculateCapacity() == tier(LOW).getMaxSU(), "Lost remote cap");
+                var data = TierNetworkData.get(level);
+                long removalId = networkAt(REMOVED_SOURCE).id;
+                require(data.matches(removalId, removalGeneration), "Removal precondition already invalidated");
+                require(level.destroyBlock(REMOVED_SOURCE, false), "Could not remove the isolated generator");
+                require(!data.matches(removalId, removalGeneration), "Generator removal retained authorization");
+
+                var reduced = networkAt(REDUCED_SOURCE);
+                var source = (KineticBlockEntity) level.getBlockEntity(REDUCED_SOURCE);
+                require(data.matches(reduced.id, capacityGeneration), "Reduction precondition already invalidated");
+                reduced.updateCapacityFor(source, reduced.sources.get(source));
+                require(data.matches(reduced.id, capacityGeneration), "No-op capacity update invalidated generation");
+                reduced.updateCapacityFor(source, reduced.sources.get(source) / 2);
+                require(!data.matches(reduced.id, capacityGeneration), "Reduced output retained authorization");
                 // Exercise native add/remove directly so the remote shaft stays unloaded.
                 var network = TierNetworkLookup.find(motor);
                 placeShaft(MOTOR.south(2), null, Direction.Axis.X);
@@ -952,31 +1004,45 @@ public final class PersistedWorldAcceptance {
                 network.remove(extra);
                 require(network.calculateCapacity() == tier(LOW).getMaxSU(), "Removal bypassed offline tier");
                 require(!level.isLoaded(RECEIVER), "Membership edit loaded the receiver");
-                require(level.destroyBlock(MOTOR, false), "Could not remove the actual generator");
+                force(REMOVED_SOURCE, false);
                 force(MOTOR, false);
                 next();
             } else if (step == 7 && elapsed(40)) {
-                require(!level.isLoaded(RECEIVER), "Receiver loaded before save");
-                pass("offline cap survived edits, removed generator with receiver unloaded");
+                require(!level.isLoaded(RECEIVER) && !level.isLoaded(REMOVED_SOURCE.east(NETWORK_SPAN)),
+                        "Receiver loaded before save");
+                pass("separate topology edit, generator removal and capacity reduction with receivers unloaded");
             }
         }
     }
 
     private void runDisconnectedRestart() {
         if (step == 0) {
-            force(RECEIVER, true);
+            force(REMOVED_SOURCE.east(NETWORK_SPAN), true);
+            force(MOTOR, true);
             next();
         } else if (step == 1 && elapsed(30)) {
-            require(!level.isLoaded(MOTOR), "Source chunk loaded before disconnected check");
-            var receiver = (KineticBlockEntity) level.getBlockEntity(RECEIVER);
-            require(receiver != null, "Missing receiver after restart");
-            var detached = TierNetworkLookup.find(receiver);
-            require(detached == null || detached.calculateCapacity() == 0, "Removed generator still credited");
+            require(!level.isLoaded(REMOVED_SOURCE) && !level.isLoaded(RECEIVER), "Unexpected endpoint loaded");
+            for (var source : new BlockPos[]{REMOVED_SOURCE, REDUCED_SOURCE}) {
+                var remote = networkAt(source.east(NETWORK_SPAN));
+                require(remote.calculateCapacity() == 0, "Stale generator credited for " + source);
+            }
             System.out.println("CT_WORLD_NETWORK_SOURCE_PASS:consumer-first-restart");
-            for (int x = 0; x <= NETWORK_SPAN; x += 16) force(MOTOR.east(x), true);
+            require(networkAt(MOTOR).calculateCapacity() == tier(LOW).getMaxSU(), "Lost offline cap after edit");
+            for (int x = 0; x <= NETWORK_SPAN; x += 16) {
+                force(MOTOR.east(x), true);
+                force(REMOVED_SOURCE.east(x), true);
+            }
             next();
         } else if (step == 2 && elapsed(40)) {
-            require(level.isEmptyBlock(MOTOR), "Generator removal did not persist");
+            require(level.isEmptyBlock(REMOVED_SOURCE), "Generator removal did not persist");
+            var restored = networkAt(MOTOR);
+            require(restored == networkAt(RECEIVER.east()) && restored.members.size() == NETWORK_SPAN + 2
+                    && restored.getSize() == restored.members.size(), "Returning members counted twice");
+            float fanStress = restored.getActualStressOf((KineticBlockEntity) level.getBlockEntity(RECEIVER.east()));
+            require(fanStress > 0 && restored.calculateStress() == fanStress, "Returning fan stress counted twice");
+            ((IAttachedTierBlockEntity) level.getBlockEntity(RECEIVER)).clearAttachedTier();
+            require(restored.calculateCapacity() > tier(LOW).getMaxSU(), "Obsolete offline cap survived restoration");
+            System.out.println("CT_WORLD_NETWORK_RECONCILIATION_PASS:count-stress-limits");
             startFactory();
             next();
         } else if (step == 3 && elapsed(80)) {
