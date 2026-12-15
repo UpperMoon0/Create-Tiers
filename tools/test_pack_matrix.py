@@ -5,7 +5,7 @@ import unittest
 import zipfile
 
 import pack_matrix as matrix
-from profile_acceptance import verify_lock
+from profile_acceptance import verify_lock, verify_registration
 
 
 def jar(path, mod, version, neo=True):
@@ -59,3 +59,35 @@ class PackMatrixTest(unittest.TestCase):
             launch.unlink()
             with self.assertRaisesRegex(ValueError, "exactly one"):
                 matrix.verify_base(root, matrix.selected("atm10-8.7"))
+
+    def test_native_classpath_must_be_locked_for_the_host(self):
+        unix = "libraries/loader/unix_args.txt"
+        win = "libraries/loader/win_args.txt"
+        lock = {"launch": unix, "files": {unix: "sha"}}
+        self.assertEqual(matrix.native_launch(lock, windows=False), unix)
+        with self.assertRaisesRegex(ValueError, "Missing locked"):
+            matrix.native_launch(lock, windows=True)
+        lock["files"][win] = "sha2"
+        self.assertEqual(matrix.native_launch(lock, windows=True), win)
+
+    def test_clean_server_exit_alone_cannot_prove_registration(self):
+        with tempfile.TemporaryDirectory() as temp:
+            run = Path(temp)
+            log = run / "server.log"
+            log.write_text("Done")
+            manifest = run / "ct-profile-world/createtiers-registry-manifest.txt"
+            manifest.parent.mkdir()
+            with self.assertRaisesRegex(RuntimeError, "never wrote"):
+                verify_registration(run, log, False)
+            manifest.write_text("createtiers-world-registry-v1\n")
+            self.assertEqual(len(verify_registration(run, log, False)), 64)
+            with self.assertRaisesRegex(RuntimeError, "Missing scripted"):
+                verify_registration(run, log, True)
+            with manifest.open("a") as out:
+                for kind in ("block", "item"):
+                    for tier in ("low", "high"):
+                        out.write(f"{kind} createtiers:shaft_ct_profile_{tier}\n")
+            with self.assertRaisesRegex(RuntimeError, "did not complete"):
+                verify_registration(run, log, True)
+            log.write_text("CT_PROFILE_UPGRADES_REGISTERED")
+            self.assertEqual(len(verify_registration(run, log, True)), 64)

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -29,6 +30,7 @@ CreateTiers.registerTiers([
   {name:'ct_profile_high',maxRPM:1024,maxSU:4096}
 ])
 CreateTiers.registerTierUpgrade('create:shaft','ct_profile_high',false)
+console.info('CT_PROFILE_UPGRADES_REGISTERED')
 """
 
 
@@ -93,6 +95,16 @@ def verify_base(root: Path, profile: dict) -> tuple[str, str, str, bool]:
     if mod_entries(root, "createtiers"):
         raise ValueError("Base pack already contains Create Tiers; candidate injection must be explicit")
     return loader, launch, create.relative_to(root).as_posix(), bool(mod_entries(root, "kubejs"))
+
+
+def native_launch(lock: dict, *, windows: bool) -> str:
+    # Both native argfiles ship side by side. Keep the sealed loader identity
+    # portable, but never hand a colon-separated Unix classpath to Windows.
+    path = Path(lock["launch"])
+    name = path.with_name("win_args.txt" if windows else "unix_args.txt").as_posix()
+    if name not in lock["files"]:
+        raise ValueError(f"Missing locked native argument file {name}")
+    return name
 
 
 def base_lock(root: Path, profile_id: str, source_artifact: Path) -> dict:
@@ -197,7 +209,7 @@ def main() -> int:
                 write_json(args.output / "candidate.json", exact)
                 verify_lock(prepared, exact)
                 command = [str(java), "-Xmx" + str(lock["profile"]["heap_mib"]) + "m",
-                           "@" + lock["launch"], "nogui"]
+                           "@" + native_launch(lock, windows=os.name == "nt"), "nogui"]
                 result = smoke(prepared, exact, args.output / "run", command, args.timeout)
                 write_json(args.output / "profile-receipt.json", {
                     "schema": 1, "profile": args.profile, "base_lock_sha256": digest(args.output / "base.json"),

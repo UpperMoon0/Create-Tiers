@@ -132,6 +132,23 @@ def wait_log(process, log: Path, start: int, pattern: str, timeout: int) -> int:
         time.sleep(.25)
     raise TimeoutError(f"Profile did not produce {pattern}: {log}")
 
+def verify_registration(run: Path, log: Path, scripted: bool) -> str:
+    manifest = run / "ct-profile-world/createtiers-registry-manifest.txt"
+    if not manifest.is_file():
+        raise RuntimeError("Create Tiers never wrote its world registry manifest")
+    lines = manifest.read_text(encoding="utf-8").splitlines()
+    if not lines or lines[0] != "createtiers-world-registry-v1":
+        raise RuntimeError("Unknown profile world registry manifest")
+    if scripted:
+        expected = {f"{kind} createtiers:shaft_ct_profile_{tier}"
+                    for tier in ("low", "high") for kind in ("block", "item")}
+        if not expected.issubset(lines):
+            raise RuntimeError("Missing scripted profile components in the world registry")
+        if "CT_PROFILE_UPGRADES_REGISTERED" not in log.read_text(encoding="utf-8", errors="replace"):
+            raise RuntimeError("Profile upgrade registration did not complete")
+    return digest(manifest)
+
+
 def smoke(root: Path, lock: dict, output: Path, command: list[str], timeout: int) -> dict:
     output.mkdir(mode=0o700, parents=True, exist_ok=False)
     run = output/"installation"
@@ -166,6 +183,11 @@ def smoke(root: Path, lock: dict, output: Path, command: list[str], timeout: int
             code = process.wait(timeout=timeout)
             if code != 0:
                 raise RuntimeError(f"Profile server exited with {code}")
+            scripted = "kubejs/startup_scripts/ct_acceptance_profile.js" in lock["files"]
+            receipt["registry_sha256"] = verify_registration(run, log, scripted)
+            receipt["coverage"].append("world-registry")
+            if scripted:
+                receipt["coverage"].append("kubejs-profile-registration")
             receipt["pass"] = True
         except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
             receipt["error"] = str(exc)
