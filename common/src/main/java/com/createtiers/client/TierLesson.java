@@ -39,7 +39,7 @@ final class TierLesson {
     }
 
     private static Tier partner(Tier tier) {
-        for (var p : Transmission.all())
+        for (var p : Transmission.installations())
             if (p.input() == tier && p.output() != tier && part(p.output()) != null) return p.output();
         return TierRegistry.getAllTiers().stream().filter(other -> other != tier && part(other) != null)
                 .max(Comparator.comparingInt(other -> Math.abs(other.getMaxSU() - tier.getMaxSU())))
@@ -59,13 +59,13 @@ final class TierLesson {
 
     private static String[] lines(Tier tier, Tier other) {
         int limit = Math.min(tier.getMaxSU(), other.getMaxSU());
-        boolean bridge = Transmission.all().stream().anyMatch(p -> p.input() == tier && p.output() == other);
+        boolean bridge = Transmission.installations().stream().anyMatch(p -> p.input() == tier && p.output() == other);
         return new String[]{
                 "Speed and stress limits",
                 tier.getDisplayName() + " accepts up to " + tier.getMaxRPM() + " RPM. Check speed at each receiver.",
                 other == tier ? "Adding another part of this tier does not add capacity."
                         : other.getDisplayName() + " accepts up to " + other.getMaxRPM()
-                        + " RPM. Slow the drive before exceeding a receiver’s rating.",
+                        + " RPM. Slow the drive before exceeding a receiverâ€™s rating.",
                 "The lowest SU rating caps the whole line at " + limit + " SU, even with a stronger motor.",
                 "A total load of " + ((long) limit + 1) + " SU would stall this network.",
                 "Reduce the load below available capacity to restart. Upgrading one part leaves other limits in place.",
@@ -119,13 +119,15 @@ final class TierLesson {
         world.hideSection(util.select().position(load), Direction.UP);
         world.setKineticSpeed(line, rpm);
         explain(scene, FIRST, text[5]);
-        for (var profile : Transmission.all()) {
+        for (var profile : Transmission.installations()) {
             if (profile.input() != tier || profile.output() != other) continue;
             world.hideSection(util.select().position(SECOND), Direction.UP);
             scene.idle(15);
             var cartridge = SECOND.west();
             placeHalf(scene, util, SECOND, profile.clutchId());
             placeHalf(scene, util, cartridge, profile.cartridgeId());
+            if (profile.flipped()) world.modifyBlock(cartridge, s -> s.setValue(
+                    com.createtiers.content.transmission.TransmissionBlock.SWAPPED, true), false);
             var output = cartridge.west();
             world.setBlock(output, state(part(other), other), false);
             world.showSection(util.select().position(output), Direction.DOWN);

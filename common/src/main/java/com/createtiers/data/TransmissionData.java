@@ -13,15 +13,16 @@ import java.util.stream.Stream;
 
 final class TransmissionData {
     static Stream<String> blocks() {
-        return Transmission.all().stream().flatMap(p -> Stream.of(p.clutchId(), p.cartridgeId())).distinct();
+        return Transmission.installations().stream().flatMap(p -> Stream.of(p.clutchId(), p.cartridgeId())).distinct();
     }
 
     static void recipes(Map<ResourceLocation, JsonObject> recipes, boolean neo) {
         var pairs = new HashSet<String>();
-        for (var p : Transmission.all()) {
+        for (var p : Transmission.installations()) {
             if (!p.defaultRecipe() || !p.input().generates(TierComponentFamily.SHAFTS)) continue;
             String input = "createtiers:shaft_" + p.input().getName();
             add(recipes, neo, p.clutchId(), "create:clutch", "create:brass_casing", input);
+            if (p.flipped()) continue;
             if (!p.output().generates(TierComponentFamily.SHAFTS)) continue;
             String output = "createtiers:shaft_" + p.output().getName();
             // Keep shaft order significant, so the inverse recipe has a distinct pattern.

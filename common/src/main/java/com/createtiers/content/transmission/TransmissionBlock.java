@@ -12,24 +12,43 @@ import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.material.PushReaction;
 
 /** Facing always points from the clutch to the cartridge. Only the two outer faces expose shafts. */
 public final class TransmissionBlock extends HorizontalKineticBlock implements IBE<TransmissionEntity> {
+    public static final BooleanProperty SWAPPED = BooleanProperty.create("swapped");
     public final Tier tier;
+    private final Transmission opposite;
     public final Transmission cartridge;
 
     public TransmissionBlock(Properties properties, Tier tier, Transmission cartridge) {
         super(properties.pushReaction(PushReaction.BLOCK));
         this.tier = tier;
         this.cartridge = cartridge;
+        this.opposite = cartridge == null ? null : cartridge.opposite();
+        registerDefaultState(defaultBlockState().setValue(SWAPPED, false));
+    }
+
+    @Override
+    protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
+        super.createBlockStateDefinition(builder);
+        builder.add(SWAPPED);
+    }
+
+    public Transmission mounted(BlockState state) {
+        return opposite != null && state.getValue(SWAPPED) ? opposite : cartridge;
     }
 
     public boolean input() { return cartridge == null; }
 
     public boolean matches(TransmissionBlock other) {
-        return input() != other.input() && (input() ? other.cartridge.input() == tier : cartridge.input() == other.tier);
+        if (input() == other.input()) return false;
+        if (input()) return other.matches(this);
+        return cartridge.input() == other.tier || opposite != null && opposite.input() == other.tier;
     }
 
     @Override
@@ -41,7 +60,8 @@ public final class TransmissionBlock extends HorizontalKineticBlock implements I
             if (neighbor.getBlock() instanceof TransmissionBlock part && matches(part)) {
                 var facing = input() ? side : side.getOpposite();
                 if (neighbor.getValue(HORIZONTAL_FACING) == facing)
-                    return defaultBlockState().setValue(HORIZONTAL_FACING, facing);
+                    return defaultBlockState().setValue(HORIZONTAL_FACING, facing)
+                            .setValue(SWAPPED, opposite != null && opposite.input() == part.tier);
             }
         }
         return defaultBlockState().setValue(HORIZONTAL_FACING, context.getHorizontalDirection());

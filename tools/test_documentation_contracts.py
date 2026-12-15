@@ -89,6 +89,7 @@ class PackAuthorDocumentationContracts(unittest.TestCase):
         expected_counts = {
             "registerTiers": 1,
             "registerTransformer": 1,
+            "configureTransformers": 1,
             "registerTier": 6,
             "getTierByLevel": 1,
             "registerTierStyled": 2,

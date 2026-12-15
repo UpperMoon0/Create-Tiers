@@ -1,13 +1,13 @@
 // Copy into kubejs/startup_scripts. Use matching definitions on client and server.
 CreateTiers.registerTiers([
-  { name: 'mill_drive', maxRPM: 256, maxSU: 8192, shaftColor: 0x298a86,
+  { name: 'mill_drive', displayName: 'Mill Drive', maxRPM: 256, maxSU: 8192, shaftColor: 0x298a86,
     visuals: { components: {
       'createtiers:mechanical_transmission': {
         input_gear: { materials: { sleeve_band: { color: 0xe99039 } } }
       }
     } }
   },
-  { name: 'mill_tools', maxRPM: 128, maxSU: 2048, shaftColor: 0xc47d45 }
+  { name: 'mill_tools', displayName: 'Mill Tools', maxRPM: 128, maxSU: 2048, shaftColor: 0xc47d45 }
 ])
 
 CreateTiers.registerTransformer({

@@ -2,8 +2,9 @@
 
 [All guides](README.md) · [Project home](../README.md)
 
-For optional two-block [mechanical transmissions](transmissions.md), call
-`CreateTiers.registerTransformer({...})` after both tiers exist.
+Ordinary tiers with shafts get reversible [mechanical transmissions](transmissions.md)
+automatically. Use `CreateTiers.configureTransformers({automatic: false})` to opt out,
+or `CreateTiers.registerTransformer({...})` after registering the two tiers to override a pair.
 
 ## Registering tiers
 

@@ -31,7 +31,8 @@ public abstract class TransmissionDrive extends GeneratingKineticBlockEntity imp
     }
 
     public TransmissionBlock part() { return (TransmissionBlock) getBlockState().getBlock(); }
-    @Override public Tier getTier() { return part().tier; }
+    private Transmission mounted() { return part().mounted(getBlockState()); }
+    @Override public Tier getTier() { return part().input() ? part().tier : mounted().output(); }
     @Override public float getGeneratedSpeed() { return generated; }
     @Override public float calculateStressApplied() { return lastStressApplied = billed; }
     @Override public float calculateAddedStressCapacity() { return lastCapacityProvided = supplied; }
@@ -73,7 +74,14 @@ public abstract class TransmissionDrive extends GeneratingKineticBlockEntity imp
             return;
         }
         if (!part().input()) return;
-        var profile = mate.part().cartridge;
+        var profile = mate.mounted();
+        // Cartridge-first placement and clutch replacement can change the receiving tier.
+        if (profile.input() != getTier()) {
+            halt(mate, State.IDLE);
+            level.setBlockAndUpdate(mate.worldPosition, mate.getBlockState().cycle(TransmissionBlock.SWAPPED));
+            mate.networkDirty = true;
+            return;
+        }
         if (retry != 0) {
             if (retry > 0) retry--;
             halt(mate, State.TRIPPED);
@@ -149,6 +157,17 @@ public abstract class TransmissionDrive extends GeneratingKineticBlockEntity imp
         return false;
     }
 
+    @Override
+    public void remove() {
+        // Withdraw the partner's generation before a replacement motor can join
+        // the old output in the same tick, including when driven in reverse.
+        if (level != null && !level.isClientSide) {
+            var mate = partner();
+            if (mate != null) mate.stop(State.UNPAIRED);
+        }
+        super.remove();
+    }
+
     public void suspendTransfer() {
         if (level == null || level.isClientSide || !hasNetwork()) return;
         bill(0);
@@ -214,7 +233,7 @@ public abstract class TransmissionDrive extends GeneratingKineticBlockEntity imp
         lines.add(Component.literal(String.format(java.util.Locale.ROOT, "Output %.2f RPM · %.1f SU available", shownRPM, shownCapacity)));
         lines.add(Component.literal(String.format(java.util.Locale.ROOT, "Input load %.1f SU", shownSU)));
         var mate = partner();
-        var p = part().input() ? (mate == null ? null : mate.part().cartridge) : part().cartridge;
+        var p = part().input() ? (mate == null ? null : mate.mounted()) : mounted();
         if (p != null) lines.add(Component.literal(String.format(java.util.Locale.ROOT,
                 "%s → %s · ×%.3f · %.1f%% · %d SU", p.input().getDisplayName(), p.output().getDisplayName(),
                 p.ratio(), p.efficiency() * 100, p.maxTransferSU())));

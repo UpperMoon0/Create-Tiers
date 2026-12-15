@@ -2,7 +2,10 @@ package com.createtiers.api;
 
 import net.minecraft.resources.ResourceLocation;
 
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -11,8 +14,20 @@ import java.util.Set;
 /** A replaceable cartridge. Ratio is signed-output magnitude / input magnitude. */
 public record Transmission(String name, Tier input, Tier output, double ratio, int maxTransferSU,
                            double efficiency, boolean allowReverse, boolean trip, boolean autoRestart,
-                           boolean redstoneControl, boolean defaultRecipe) {
+                           boolean redstoneControl, boolean defaultRecipe, boolean generated) {
+    public Transmission(String name, Tier input, Tier output, double ratio, int maxTransferSU,
+                        double efficiency, boolean allowReverse, boolean trip, boolean autoRestart,
+                        boolean redstoneControl, boolean defaultRecipe) {
+        this(name, input, output, ratio, maxTransferSU, efficiency, allowReverse, trip, autoRestart,
+                redstoneControl, defaultRecipe, false);
+    }
+
     private static final Map<String, Transmission> PROFILES = new LinkedHashMap<>();
+    private static final Set<Set<Tier>> EXCLUDED = new HashSet<>();
+    private static boolean automatic = true;
+    private static boolean includeSpecialized;
+    private static List<Transmission> resolved;
+    private static List<Transmission> orientations;
     private static final Set<String> FIELDS = Set.of("name", "inputTier", "outputTier", "ratio",
             "maxTransferSU", "efficiency", "allowReverse", "overloadBehavior", "autoRestart",
             "redstoneControl", "defaultRecipe");
@@ -29,11 +44,106 @@ public record Transmission(String name, Tier input, Tier output, double ratio, i
     public String clutchId() { return "transmission_input_" + input.getName(); }
     public String cartridgeId() { return "transmission_cartridge_" + name; }
 
-    public static synchronized Collection<Transmission> all() { return List.copyOf(PROFILES.values()); }
-    static synchronized void clear() { PROFILES.clear(); }
+    public static synchronized Collection<Transmission> all() {
+        return resolved == null ? List.copyOf(PROFILES.values()) : resolved;
+    }
+
+    /** Both mounting choices for auto cartridges, but only one physical item per pair. */
+    public static synchronized Collection<Transmission> installations() {
+        return orientations == null ? all() : orientations;
+    }
+
+    public boolean flipped() { return generated() && input.getName().compareTo(output.getName()) > 0; }
+    public String modelKey() { return cartridgeId() + (flipped() ? "/flipped" : ""); }
+
+    public Transmission opposite() {
+        if (!generated()) return null;
+        return autoProfile(name, output, input);
+    }
+
+    private static Transmission autoProfile(String name, Tier in, Tier out) {
+        return new Transmission(name, in, out, (double) out.getMaxRPM() / in.getMaxRPM(),
+                Math.min(in.getMaxSU(), out.getMaxSU()), 1, true, false, true, true, true, true);
+    }
+
+    private static String encode(String name) {
+        return name.replace("_", "_u").replace("-", "_h").replace(".", "_d").replace("/", "_s");
+    }
+
+    public static synchronized void configure(Map<?, ?> fields) {
+        requireOpen();
+        for (var key : fields.keySet())
+            if (!Set.of("automatic", "includeSpecialized", "excludePairs").contains(key))
+                throw new IllegalArgumentException("Unknown transformer option " + key);
+        boolean enabled = flag(fields, "automatic", true);
+        boolean specialized = flag(fields, "includeSpecialized", false);
+        var excluded = new HashSet<Set<Tier>>();
+        if (fields.containsKey("excludePairs")) {
+            if (!(fields.get("excludePairs") instanceof List<?> pairs))
+                throw new IllegalArgumentException("Expected excludePairs array");
+            for (var value : pairs) {
+                if (!(value instanceof List<?> pair) || pair.size() != 2)
+                    throw new IllegalArgumentException("Expected two tier IDs per excluded pair");
+                excluded.add(Set.of(tier(pair.get(0)), tier(pair.get(1))));
+            }
+        }
+        automatic = enabled;
+        includeSpecialized = specialized;
+        EXCLUDED.clear();
+        EXCLUDED.addAll(excluded);
+    }
+
+    /** Resolve once before block registration, after startup scripts have declared their overrides. */
+    public static synchronized void resolve() {
+        if (resolved != null) return;
+        var profiles = new ArrayList<>(PROFILES.values());
+        var mounts = new ArrayList<>(profiles);
+        var claimed = new HashSet<>(EXCLUDED);
+        for (var p : profiles)
+            if (p.input != p.output) claimed.add(Set.of(p.input, p.output));
+        if (automatic) {
+            var tiers = TierRegistry.getAllTiers().stream()
+                    .filter(t -> t.generates(TierComponentFamily.SHAFTS))
+                    .filter(t -> includeSpecialized || !t.isSpecialized())
+                    .sorted(Comparator.comparing(Tier::getName)).toList();
+            for (int i = 0; i < tiers.size(); i++) {
+                var in = tiers.get(i);
+                for (int j = i + 1; j < tiers.size(); j++) {
+                    var out = tiers.get(j);
+                    if (claimed.contains(Set.of(in, out))) continue;
+                    String id = "auto_" + encode(in.getName()) + "__" + encode(out.getName());
+                    while (PROFILES.containsKey(id)) id += "_";
+                    var profile = autoProfile(id, in, out);
+                    profiles.add(profile);
+                    mounts.add(profile);
+                    mounts.add(profile.opposite());
+                }
+            }
+        }
+        resolved = List.copyOf(profiles);
+        orientations = List.copyOf(mounts);
+    }
+
+    static synchronized void unresolve() {
+        resolved = null;
+        orientations = null;
+    }
+
+    static synchronized void clear() {
+        unresolve();
+        PROFILES.clear();
+        automatic = true;
+        includeSpecialized = false;
+        EXCLUDED.clear();
+    }
+
+    private static void requireOpen() {
+        if (resolved != null || TierRegistry.isFrozen())
+            throw new IllegalStateException("Register transmissions during startup");
+    }
 
     public static synchronized void register(Map<?, ?> fields) {
-        if (TierRegistry.isFrozen()) throw new IllegalStateException("Register transmissions during startup");
+        requireOpen();
         for (var key : fields.keySet())
             if (!(key instanceof String field) || !FIELDS.contains(field))
                 throw new IllegalArgumentException("Unknown transformer field " + key);

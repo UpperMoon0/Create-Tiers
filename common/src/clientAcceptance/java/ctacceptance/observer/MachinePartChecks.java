@@ -185,10 +185,33 @@ public final class MachinePartChecks {
             boolean clutch = id.startsWith("transmission_input");
             if (clutch && !textures.contains("minecraft:block/emerald_block"))
                 throw new AssertionError("Missing sleeve band customization " + textures);
-            if (entries.size() != (clutch ? 2 : 1)) throw new AssertionError("Missing Ponder scene " + key);
-            for (var scene : entries) checkScene(scene, key);
+            var explicit = entries.stream().filter(s -> s.getTitle().contains("test latch")
+                    || s.getTitle().contains("test reducer")).toList();
+            if (explicit.size() != (clutch ? 2 : 1)) throw new AssertionError("Missing Ponder scene " + key);
+            for (var scene : explicit) checkScene(scene, key);
         }
-        System.out.println("CT_TRANSMISSION_PONDER_PASS");
+        int automatic = 0;
+        for (var id : BuiltInRegistries.ITEM.keySet()) {
+            if (!id.getNamespace().equals("createtiers") || !id.getPath().startsWith("transmission_cartridge_auto_"))
+                continue;
+            var stack = new ItemStack(BuiltInRegistries.ITEM.get(id));
+            if (sprites(mc, stack).contains("minecraft:missingno") || !stack.getHoverName().getString().contains("↔"))
+                throw new AssertionError("Missing automatic cartridge appearance " + id);
+            var entries = scenes.compile(id);
+            if (entries.size() != 1) throw new AssertionError("Automatic cartridge scenes " + id);
+            automatic++;
+        }
+        if (automatic == 0) throw new AssertionError("No automatic cartridges");
+        var mounted = BuiltInRegistries.ITEM.keySet().stream()
+                .filter(id -> id.getNamespace().equals("createtiers") && id.getPath().startsWith("transmission_input_"))
+                .flatMap(id -> scenes.compile(id).stream()).filter(s -> s.getId().getPath().endsWith("_reverse_mount")).findFirst().orElseThrow();
+        mounted.begin();
+        for (int tick = 0; tick < 1000 && !mounted.isFinished(); tick++) mounted.tick();
+        var state = mounted.getWorld().getBlockState(new BlockPos(1, 1, 2));
+        var property = state.getBlock().getStateDefinition().getProperty("swapped");
+        if (property == null || !Boolean.TRUE.equals(state.getValue(property)))
+            throw new AssertionError("Missing flipped mount in Ponder " + state);
+        System.out.println("CT_TRANSMISSION_PONDER_PASS automatic=" + automatic);
     }
 
     private static void checkScene(net.createmod.ponder.foundation.PonderScene scene, ResourceLocation key) {

@@ -251,6 +251,7 @@ public class TierRegistry {
         if (!frozen) {
             Map<Tier, ResourceLocation> ids = new java.util.HashMap<>();
             TIERS.forEach((id, tier) -> ids.put(tier, id));
+            Transmission.resolve();
             frozenIds = Map.copyOf(ids);
             frozen = true;
             LOGGER.info("Tier registry frozen with {} tiers registered", TIERS.size());
@@ -263,6 +264,7 @@ public class TierRegistry {
 
     /** Testing only. */
     public static synchronized void unfreeze() {
+        Transmission.unresolve();
         frozenIds = null;
         frozen = false;
         LOGGER.warn("Tier registry unfrozen - this should only be used for testing!");

@@ -212,6 +212,10 @@ public class CreateTiersBinding {
         return TierUpgradeItemData.upgradedCopy(new ItemStack(input), resolvedTier);
     }
 
+    public static void configureTransformers(Map<String, Object> options) {
+        com.createtiers.api.Transmission.configure(options);
+    }
+
     public static void registerTransformer(Map<String, Object> definition) {
         com.createtiers.api.Transmission.register(definition);
     }

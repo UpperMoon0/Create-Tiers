@@ -139,11 +139,13 @@ public class ModBlocks implements PlatformHelper {
     }
 
     private static void registerBlocks(RegisterEvent event) {
+        Transmission.resolve();
         var inputs = new java.util.HashSet<String>();
-        for (var profile : Transmission.all()) {
+        for (var profile : Transmission.installations()) {
             if (inputs.add(profile.clutchId()))
                 registerBlock(event, profile.clutchId(), new TransmissionBlock(baseProperties(MapColor.METAL),
                         profile.input(), null), TRANSMISSIONS);
+            if (profile.flipped()) continue;
             registerBlock(event, profile.cartridgeId(), new TransmissionBlock(baseProperties(MapColor.METAL),
                     profile.output(), profile), TRANSMISSIONS);
         }

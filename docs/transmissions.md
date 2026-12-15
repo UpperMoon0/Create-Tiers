@@ -8,12 +8,44 @@ around the transmission defeats the separation.
 
 ![A working clutch and cartridge in the NeoForge client](images/transmission-live.png)
 
+## Automatic pairs
+
+Every pair of ordinary tiers with shafts gets one reversible cartridge by default.
+Each participating tier gets one shared clutch. The [four-tier example](../examples/kubejs/automatic_transmissions.js)
+creates four clutches, six cartridges and twelve conversion directions. With fewer
+than two eligible tiers there are no automatic parts.
+
+Fit the cartridge to either matching clutch. The opposite tier supplies the
+output rating and appearance. For example, Basic (64 RPM) and Advanced (128 RPM)
+give 32 → 64 RPM on a Basic clutch and 32 → 16 RPM on an Advanced clutch.
+You can also drive an installed pair from the opposite end. Automatic profiles
+use the lower SU rating, 100% efficiency, redstone disconnect, and automatic
+overstress recovery. The speed ratio never increases available SU.
+
+Existing scripts gain these items and recipes on restart. For manual-only
+progression, use `CreateTiers.configureTransformers({automatic: false})`.
+Otherwise, call the following once after tier registration to adjust defaults.
+
+```js
+CreateTiers.configureTransformers({
+  automatic: true,
+  includeSpecialized: false,
+  excludePairs: [['basic', 'ultimate']]
+})
+```
+
+An excluded pair loses its automatic connection in both directions. Indirect
+routes via intermediate tiers remain possible. Explicit profiles always win and
+suppress automatic generation for that entire pair, even for one-way profiles
+or disabled recipes. A tier without shafts requires an explicit profile and
+custom recipes. Restart both sides with matching definitions and keep registry
+IDs stable when changing a pack with existing worlds.
+
 ## Build and operate
 
 1. Install the [example](../examples/kubejs/transmission.js) in `kubejs/startup_scripts`
-   on the client and server and restart both. Existing scripts opt in by calling
-   `CreateTiers.registerTransformer` after registering both tiers. Without a profile
-   there are no new transmission blocks or recipes.
+   on the client and server and restart both. This example overrides its pair
+   with a named, manually reset cartridge.
 2. Hold the Ponder key over the transmission clutch or cartridge in inventory.
    Each compatible profile has a walkthrough on the shared clutch.
 3. Face along the horizontal drive line toward the load. Place the clutch
@@ -31,6 +63,10 @@ For **mill_reducer**, use these crafting ingredients in one vertical column, top
 | --- | --- | --- | --- |
 | `createtiers:transmission_input_mill_drive` | Create clutch | Brass casing | Mill drive shaft |
 | `createtiers:transmission_cartridge_mill_reducer` | Mill drive shaft | Rotation speed controller | Mill tools shaft |
+
+Automatic cartridges have one vertical recipe per pair. Put the shaft with the
+alphabetically earlier tier name above the controller and the other below.
+Either clutch accepts that item. Explicit recipes use the declared order.
 
 Generated recipes require the referenced shaft items. The first recipe-enabled
 profile for each ordered pair gets the cartridge recipe. Use custom recipes for

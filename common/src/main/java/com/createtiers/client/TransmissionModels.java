@@ -23,13 +23,14 @@ final class TransmissionModels {
                          ResourceManager resources) {
         for (var tier : com.createtiers.api.TierRegistry.getAllTiers()) TierLesson.translate(tier);
         var baked = new HashMap<String, Map<String, PartialModel>>();
-        for (var p : Transmission.all()) {
+        for (var p : Transmission.installations()) {
             TransmissionPonder.translate(p);
             if (!baked.containsKey(p.clutchId()))
                 baked.put(p.clutchId(), build(p.clutchId(), p.input(), p.input().getDisplayName() + " Transmission Clutch",
                         models, states, resources, "input_housing", "input_shaft", "input_gear", "jaw"));
-            baked.put(p.cartridgeId(), build(p.cartridgeId(), p.output(), p.output().getDisplayName()
-                    + " Cartridge (" + p.name().replace('_', ' ') + ")", models, states, resources,
+            String label = p.generated() ? p.input().getDisplayName() + " ↔ " + p.output().getDisplayName() + " Cartridge"
+                    : p.output().getDisplayName() + " Cartridge (" + p.name().replace('_', ' ') + ")";
+            baked.put(p.modelKey(), build(p.modelKey(), p.output(), label, models, states, resources,
                     "output_housing", "output_shaft", "output_gear", "direction", "ready", "flag"));
         }
         parts = Map.copyOf(baked);
@@ -41,18 +42,20 @@ final class TransmissionModels {
         String root = "block/transmission_generated/" + id + "/";
         var base = load(resources, tier, housing);
         models.put(CreateTiers.asResource("models/" + root + housing), base);
-        var variants = new JsonObject();
+        boolean swapped = id.startsWith("transmission_cartridge_") && id.endsWith("/flipped");
+        String blockId = swapped ? id.substring(0, id.length() - "/flipped".length()) : id;
+        var state = states.computeIfAbsent(CreateTiers.asResource("blockstates/" + blockId), key -> new JsonObject());
+        if (!state.has("variants")) state.add("variants", new JsonObject());
+        var variants = state.getAsJsonObject("variants");
         int angle = 0;
         for (String facing : new String[]{"east", "south", "west", "north"}) {
             var variant = new JsonObject();
             variant.addProperty("model", "createtiers:" + root + housing);
             variant.addProperty("y", angle);
-            variants.add("facing=" + facing, variant);
+            variants.add("facing=" + facing + ",swapped=" + swapped, variant);
+            if (!swapped) variants.add("facing=" + facing + ",swapped=true", variant);
             angle += 90;
         }
-        var state = new JsonObject();
-        state.add("variants", variants);
-        states.put(CreateTiers.asResource("blockstates/" + id), state);
         var item = base.deepCopy();
         item.addProperty("parent", "minecraft:block/block");
         var baked = new HashMap<String, PartialModel>();
@@ -63,6 +66,7 @@ final class TransmissionModels {
             if (!name.equals("flag") && model.has("elements") && item.has("elements"))
                 PartModel.append(item, model, name + "_", 0);
         }
+        if (swapped) return Map.copyOf(baked);
         models.put(CreateTiers.asResource("models/item/" + id), item);
         DynamicResourcePack.addTranslation("en_us", "block.createtiers." + id, label);
         return Map.copyOf(baked);

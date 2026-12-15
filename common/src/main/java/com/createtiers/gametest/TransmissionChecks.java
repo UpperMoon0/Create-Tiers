@@ -19,6 +19,11 @@ final class TransmissionChecks {
                 || recipes.byKey(CreateTiers.asResource("transmission_cartridge_test_reducer")).isEmpty()
                 || recipes.byKey(CreateTiers.asResource("transmission_cartridge_test_trip")).isPresent())
             h.fail("Unexpected transmission crafting recipes");
+        var autoId = CreateTiers.asResource("transmission_cartridge_auto_auto_ulow__gametest_unative");
+        if (recipes.byKey(autoId).isEmpty() || recipes.byKey(CreateTiers.asResource("transmission_input_auto_low")).isEmpty()
+                || BuiltInRegistries.BLOCK.containsKey(CreateTiers.asResource(
+                        "transmission_cartridge_auto_auto_ulow__gametest_ushaft_uonly")))
+            h.fail("Missing automatic recipe or ignored pair exclusion");
         var motor = new BlockPos(1, 2, 1);
         var input = motor.east();
         var output = input.east();
@@ -101,6 +106,29 @@ final class TransmissionChecks {
             var controller = (TransmissionDrive) h.getBlockEntity(input);
             if (!controller.reversed() || Math.abs(controller.getSpeed()) != 64)
                 h.fail("Inverse drive failed " + controller.status() + " at " + controller.getSpeed());
+            h.setBlock(shaft, Blocks.AIR.defaultBlockState());
+            h.setBlock(output, Blocks.AIR.defaultBlockState());
+            // Swap from reverse drive to a matching-speed input motor in the same tick.
+            h.setBlock(motor, AllBlocks.CREATIVE_MOTOR.getDefaultState().setValue(BlockStateProperties.FACING, Direction.EAST));
+            var forward = (CreativeMotorBlockEntity) h.getBlockEntity(motor);
+            forward.generatedSpeed.setValue(64);
+            forward.updateGeneratedRotation();
+            h.setBlock(output, BuiltInRegistries.BLOCK.get(autoId).defaultBlockState()
+                    .setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.EAST));
+        });
+        h.runAfterDelay(95, () -> {
+            var mounted = (TransmissionDrive) h.getBlockEntity(output);
+            if (Math.abs(mounted.getSpeed()) != 32 || !mounted.getTier().getName().equals("auto_low"))
+                h.fail("Swapped cartridge failed " + mounted.status() + "/" + mounted.getSpeed()
+                        + " tier " + mounted.getTier().getName() + " input "
+                        + ((TransmissionDrive) h.getBlockEntity(input)).getSpeed());
+            h.setBlock(input, BuiltInRegistries.BLOCK.get(CreateTiers.asResource("transmission_input_auto_low"))
+                    .defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.EAST));
+        });
+        h.runAfterDelay(109, () -> {
+            var mounted = (TransmissionDrive) h.getBlockEntity(output);
+            if (Math.abs(mounted.getSpeed()) != 128 || !mounted.getTier().getName().equals("gametest_native"))
+                h.fail("Remounted cartridge failed " + mounted.status() + "/" + mounted.getSpeed());
             GameTestSupport.succeed(h, "mechanical-transmission");
         });
     }

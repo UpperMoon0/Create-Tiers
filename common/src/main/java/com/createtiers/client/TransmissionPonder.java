@@ -32,8 +32,11 @@ public final class TransmissionPonder implements PonderPlugin {
 
     @Override
     public void registerScenes(PonderSceneRegistrationHelper<ResourceLocation> helper) {
-        for (var p : Transmission.all()) {
-            helper.forComponents(CreateTiers.asResource(p.clutchId()), CreateTiers.asResource(p.cartridgeId()))
+        for (var p : Transmission.installations()) {
+            var clutch = CreateTiers.asResource(p.clutchId());
+            var components = p.flipped() ? helper.forComponents(clutch)
+                    : helper.forComponents(clutch, CreateTiers.asResource(p.cartridgeId()));
+            components
                     .addStoryBoard("transmission", (builder, util) -> show(new CreateSceneBuilder(builder), util, p));
         }
     }
@@ -48,9 +51,11 @@ public final class TransmissionPonder implements PonderPlugin {
 
     private static String[] lines(Transmission p) {
         return new String[]{
-                "Mechanical Transmission | " + p.name().replace('_', ' '),
+                "Mechanical Transmission | " + (p.generated()
+                        ? p.input().getDisplayName() + " ↔ " + p.output().getDisplayName() : p.name().replace('_', ' ')),
                 "Point the " + p.input().getDisplayName() + " clutch from the drive shaft toward the load.",
-                "Fit the " + p.output().getDisplayName() + " cartridge against the open jaws. Both halves face the same way.",
+                p.generated() ? "This cartridge fits either matching clutch. The other tier sets the output."
+                        : "Fit the " + p.output().getDisplayName() + " cartridge against the open jaws. Both halves face the same way.",
                 String.format(Locale.ROOT, "%.1f RPM in, %.1f RPM out. The cartridge limits output to %d RPM.",
                         speed(p), output(p), p.output().getMaxRPM()),
                 String.format(Locale.ROOT, "Up to %d SU crosses here. The input pays for the load at %.1f%% efficiency.",
@@ -66,8 +71,12 @@ public final class TransmissionPonder implements PonderPlugin {
         };
     }
 
+    private static String sceneId(Transmission p) {
+        return p.cartridgeId() + (p.flipped() ? "_reverse_mount" : "");
+    }
+
     static void translate(Transmission p) {
-        String key = "createtiers.ponder." + p.cartridgeId() + ".";
+        String key = "createtiers.ponder." + sceneId(p) + ".";
         var text = lines(p);
         for (int i = 0; i < text.length; i++)
             DynamicResourcePack.addTranslation("en_us", key + (i == 0 ? "header" : "text_" + i), text[i]);
@@ -75,7 +84,7 @@ public final class TransmissionPonder implements PonderPlugin {
 
     private static void show(CreateSceneBuilder scene, SceneBuildingUtil util, Transmission p) {
         var text = lines(p);
-        scene.title(p.cartridgeId(), text[0]);
+        scene.title(sceneId(p), text[0]);
         scene.configureBasePlate(0, 0, 5);
         scene.showBasePlate();
         var world = scene.world();
@@ -92,6 +101,8 @@ public final class TransmissionPonder implements PonderPlugin {
         world.setKineticSpeed(util.select().fromTo(INPUT, drive.east()), speed(p));
         explain(scene, INPUT, text[1]);
         place(scene, util, OUTPUT, p.cartridgeId());
+        if (p.flipped()) world.modifyBlock(OUTPUT, state -> state.setValue(
+                com.createtiers.content.transmission.TransmissionBlock.SWAPPED, true), false);
         explain(scene, OUTPUT, text[2]);
         world.showSection(util.select().position(load), Direction.DOWN);
         run(scene, util, State.RUNNING, output(p));

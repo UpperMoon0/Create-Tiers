@@ -20,7 +20,9 @@ public final class TransmissionRenderer implements BlockEntityRenderer<Transmiss
     @Override
     public void render(TransmissionEntity be, float partial, PoseStack pose, MultiBufferSource buffers,
                        int light, int overlay) {
-        var parts = TransmissionModels.parts.get(BuiltInRegistries.BLOCK.getKey(be.part()).getPath());
+        String key = be.part().input() ? BuiltInRegistries.BLOCK.getKey(be.part()).getPath()
+                : be.part().mounted(be.getBlockState()).modelKey();
+        var parts = TransmissionModels.parts.get(key);
         if (parts == null) return;
         var facing = be.getBlockState().getValue(HORIZONTAL_FACING);
         float angle = KineticBlockEntityRenderer.getAngleForBe(be, be.getBlockPos(), facing.getAxis())

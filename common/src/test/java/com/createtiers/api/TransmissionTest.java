@@ -23,6 +23,58 @@ class TransmissionTest {
 
     @AfterEach void clear() { TierRegistry.clear(); }
 
+    @Test void fourTiersCoverEveryDirectionWithSixItems() {
+        TierRegistry.register(ResourceLocation.tryParse("pack:third"), new Tier("third", 512, 2048));
+        TierRegistry.register(ResourceLocation.tryParse("pack:fourth"), new Tier("fourth", 1024, 4096));
+        TierRegistry.freeze();
+        assertEquals(6, Transmission.all().size());
+        assertEquals(6, Transmission.installations().stream().map(Transmission::cartridgeId).distinct().count());
+        assertEquals(4, Transmission.installations().stream().map(Transmission::clutchId).distinct().count());
+        var directions = new java.util.HashSet<String>();
+        for (var p : Transmission.installations()) {
+            assertTrue(p.generated() && p.allowReverse());
+            assertTrue(directions.add(p.input().getName() + "/" + p.output().getName()));
+            assertNotEquals(p.input(), p.output());
+            assertEquals(Math.min(p.input().getMaxSU(), p.output().getMaxSU()), p.maxTransferSU());
+            assertEquals(p.output().getMaxRPM(), p.plan(false, p.input().getMaxRPM(), 512, 0, 0, 0).rpm());
+            assertEquals(p, p.opposite().opposite());
+        }
+        assertEquals(12, directions.size());
+    }
+
+    @Test void explicitOneWayPairSuppressesBothAutomaticMounts() {
+        Transmission.register(config);
+        TierRegistry.freeze();
+        assertEquals(1, Transmission.installations().size());
+        var p = Transmission.all().iterator().next();
+        assertFalse(p.allowReverse());
+        assertNull(p.opposite());
+    }
+
+    @Test void customOnlyAndExclusions() {
+        Transmission.configure(Map.of("automatic", false));
+        TierRegistry.freeze();
+        assertTrue(Transmission.all().isEmpty());
+        TierRegistry.unfreeze();
+        Transmission.configure(Map.of("excludePairs", java.util.List.of(java.util.List.of("pack:secondary", "primary"))));
+        TierRegistry.freeze();
+        assertTrue(Transmission.all().isEmpty());
+        assertThrows(IllegalStateException.class, () -> Transmission.configure(Map.of()));
+    }
+
+    @Test void specializedNeedsOptInAndShaftlessNeedsExplicitRecipes() {
+        TierRegistry.register(ResourceLocation.tryParse("pack:third"),
+                Tier.builder().name("third").maxRPM(128).maxSU(2048).specialized(true).build());
+        TierRegistry.register(ResourceLocation.tryParse("pack:fourth"),
+                Tier.builder().name("fourth").maxRPM(512).maxSU(4096).components(java.util.Set.of()).build());
+        TierRegistry.freeze();
+        assertEquals(1, Transmission.all().size());
+        TierRegistry.unfreeze();
+        Transmission.configure(Map.of("includeSpecialized", true));
+        TierRegistry.freeze();
+        assertEquals(3, Transmission.all().size());
+    }
+
     @Test void optionalAndFrozen() {
         assertTrue(Transmission.all().isEmpty());
         Transmission.register(config);
