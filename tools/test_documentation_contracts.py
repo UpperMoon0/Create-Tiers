@@ -5,6 +5,8 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 README = (ROOT / "README.md").read_text(encoding="utf-8")
+TESTING = (ROOT / "TESTING.md").read_text(encoding="utf-8")
+RECOVERY_COMMANDS = (ROOT / "common/src/main/java/com/createtiers/foundation/utility/TierSchematicRecoveryCommands.java").read_text(encoding="utf-8")
 CURSEFORGE = (ROOT / "curseforge.md").read_text(encoding="utf-8")
 STARTUP_EXAMPLE = (ROOT / "kubejs/startup_scripts/example.js").read_text(encoding="utf-8")
 SERVER_EXAMPLE = (ROOT / "kubejs/server_scripts/example_recipes.js").read_text(encoding="utf-8")
@@ -88,7 +90,7 @@ class PackAuthorDocumentationContracts(unittest.TestCase):
             "registerCustomTier(namespace, name, maxRPM, maxSU)",
             "registerCustomTierStyled(namespace, name, maxRPM, maxSU, color, displayName)",
             "registerCustomTierStyled(namespace, name, maxRPM, maxSU, shaftColor, cogwheelColor, displayName)",
-            "registerTiers([{ name, maxRPM, maxSU, shaftColor?, cogwheelColor?, displayName? }, ...])",
+            "registerTiers([{ name, maxRPM, maxSU, shaftColor?, cogwheelColor?, displayName?, specialized?, components?, visuals? }, ...])",
             "registerTierUpgrade(item, tier)",
             "registerTierUpgrade(item, tier, defaultRecipe)",
             "registerTierUpgrades([{ item, tier, defaultRecipe? }, ...])",
@@ -105,6 +107,47 @@ class PackAuthorDocumentationContracts(unittest.TestCase):
         self.assertIn("0x000000", README)
         self.assertIn("0xFFFFFF", README)
         self.assertIn("valid lowercase Minecraft resource paths", README)
+
+
+class RecoveryAndAcceptanceDocumentationContracts(unittest.TestCase):
+    def test_operator_examples_match_actual_command_arguments_and_scope(self):
+        for command in (
+                "list [page]", "escrow [page]", "inspect <transaction>",
+                "inspect_escrow <entry>", "acknowledge <transaction> <fingerprint>",
+                "acknowledge_escrow <entry> <fingerprint>"):
+            with self.subTest(command=command):
+                self.assertIn("/createtiers recovery " + command, README)
+                self.assertIn('Commands.literal("' + command.split()[0] + '")', RECOVERY_COMMANDS)
+        for phrase in ("permission level 2", "requires level 4", "zero-based page",
+                       "current dimension", "PENDING", "QUARANTINED", "entry=", "parent=",
+                       "CTJ2", "incomplete legacy frame"):
+            self.assertIn(phrase, README)
+        self.assertIn("source.hasPermission(2)", RECOVERY_COMMANDS)
+        self.assertIn("source.hasPermission(4)", RECOVERY_COMMANDS)
+        self.assertIn('Commands.argument("fingerprint"', RECOVERY_COMMANDS)
+
+    def test_distributed_evidence_paths_and_local_reproduction_are_documented(self):
+        for path in (
+                "build/client-acceptance/<case>/observations/gpu-qualification.json",
+                "build/forge-production-acceptance/<case>/observations/gpu-qualification.json",
+                "observations/hardware-frame.json",
+                "build/world-shards/<shard>/result.json",
+                "build/world-shards/<shard>/<case>/.ct-acceptance",
+                "build/world-shards/<shard>/<case>/evidence/<phase>.json",
+                "build/handshake/<target>/result.json",
+                "build/handshake/<target>/<case>/.ct-acceptance"):
+            self.assertIn(path, TESTING)
+        self.assertIn("--family network", TESTING)
+        self.assertIn("git rev-parse HEAD", TESTING)
+        for doc in [ROOT / "TESTING.md", *sorted((ROOT / "docs").rglob("*.md"))]:
+            text = doc.read_text(encoding="utf-8")
+            self.assertNotRegex(text, r"(?i)github\.com/UpperMoon0/(?:[^/]+-CICD|MC-Modding-Src)/")
+            self.assertNotRegex(text, r"on-prem-\d+|/root/|/opt/")
+        self.assertIn("X11/Xvfb capture is available only for local diagnostics", TESTING)
+        self.assertIn("third boot per", TESTING)
+        self.assertIn("staging-all", TESTING)
+        self.assertIn("escrow-publication-all", TESTING)
+        self.assertIn("escrow command", TESTING)
 
 
 if __name__ == "__main__":

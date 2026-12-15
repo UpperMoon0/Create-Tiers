@@ -4,6 +4,7 @@ import com.createtiers.PlatformHelper;
 import com.createtiers.CreateTiers;
 import com.createtiers.api.Tier;
 import com.createtiers.api.TierRegistry;
+import com.createtiers.api.TierComponentFamily;
 import com.createtiers.api.TierUpgradeRegistry;
 import com.createtiers.content.kinetics.TieredCogwheelBlock;
 import com.createtiers.content.kinetics.TieredCogwheelBlockEntity;
@@ -129,69 +130,70 @@ public class ModBlocks implements PlatformHelper {
     }
 
     private static void registerBlocks(RegisterEvent event) {
-        if (SHAFTS.isEmpty()) {
-            SHAFT_ENCASINGS = CreateEncasingVariants.shaftVariants();
-            COG_ENCASINGS = CreateEncasingVariants.cogwheelVariants();
-            LARGE_COG_ENCASINGS = CreateEncasingVariants.largeCogwheelVariants();
-
-            for (Tier tier : TierRegistry.getAllTiers()) {
-                SHAFTS.add(new TieredShaftBlock(baseProperties(MapColor.METAL), tier));
-                POWERED_SHAFTS.add(new TieredPoweredShaftBlock(baseProperties(MapColor.METAL), tier));
-                COGWHEELS.add(new TieredCogwheelBlock(baseProperties(MapColor.METAL), false, tier));
-                LARGE_COGWHEELS.add(new TieredCogwheelBlock(baseProperties(MapColor.METAL), true, tier));
-
-                for (CreateEncasingVariants.Variant variant : SHAFT_ENCASINGS) {
-                    ENCASED_SHAFTS.add(new TieredEncasedShaftBlock(baseProperties(MapColor.PODZOL),
-                            variant::casingBlock, tier));
+        List<Runnable> encasingRegistrations = new ArrayList<>();
+        SHAFT_ENCASINGS = CreateEncasingVariants.shaftVariants();
+        COG_ENCASINGS = CreateEncasingVariants.cogwheelVariants();
+        LARGE_COG_ENCASINGS = CreateEncasingVariants.largeCogwheelVariants();
+        for (Tier tier : TierRegistry.getAllTiers()) {
+            String suffix = "_" + tier.getName();
+            if (tier.generates(TierComponentFamily.SHAFTS)) {
+                var shaft = new TieredShaftBlock(baseProperties(MapColor.METAL), tier);
+                registerBlock(event, "shaft" + suffix, shaft, SHAFTS);
+                registerBlock(event, "powered_shaft" + suffix,
+                        new TieredPoweredShaftBlock(baseProperties(MapColor.METAL), tier), POWERED_SHAFTS);
+                for (var variant : SHAFT_ENCASINGS) {
+                    var encased = new TieredEncasedShaftBlock(baseProperties(MapColor.PODZOL),
+                            variant::casingBlock, tier);
+                    registerBlock(event, variant.sourcePath() + suffix, encased, ENCASED_SHAFTS);
+                    encasingRegistrations.add(() -> EncasingRegistry.addVariant(shaft, encased));
                 }
-                for (CreateEncasingVariants.Variant variant : COG_ENCASINGS) {
-                    ENCASED_COGWHEELS.add(new TieredEncasedCogwheelBlock(baseProperties(MapColor.PODZOL),
-                            false, variant::casingBlock, tier));
+                registerBlock(event, "metal_girder_encased_shaft" + suffix,
+                        new TieredGirderEncasedShaftBlock(baseProperties(MapColor.COLOR_GRAY)
+                                .sound(SoundType.NETHERITE_BLOCK), tier), GIRDER_ENCASED_SHAFTS);
+            }
+            if (tier.generates(TierComponentFamily.COGWHEELS)) {
+                var cog = new TieredCogwheelBlock(baseProperties(MapColor.METAL), false, tier);
+                var large = new TieredCogwheelBlock(baseProperties(MapColor.METAL), true, tier);
+                registerBlock(event, "cogwheel" + suffix, cog, COGWHEELS);
+                registerBlock(event, "large_cogwheel" + suffix, large, LARGE_COGWHEELS);
+                for (var variant : COG_ENCASINGS) {
+                    var encased = new TieredEncasedCogwheelBlock(baseProperties(MapColor.PODZOL),
+                            false, variant::casingBlock, tier);
+                    registerBlock(event, variant.sourcePath() + suffix, encased, ENCASED_COGWHEELS);
+                    encasingRegistrations.add(() -> EncasingRegistry.addVariant(cog, encased));
                 }
-                for (CreateEncasingVariants.Variant variant : LARGE_COG_ENCASINGS) {
-                    ENCASED_LARGE_COGWHEELS.add(new TieredEncasedCogwheelBlock(baseProperties(MapColor.PODZOL),
-                            true, variant::casingBlock, tier));
+                for (var variant : LARGE_COG_ENCASINGS) {
+                    var encased = new TieredEncasedCogwheelBlock(baseProperties(MapColor.PODZOL),
+                            true, variant::casingBlock, tier);
+                    registerBlock(event, variant.sourcePath() + suffix, encased, ENCASED_LARGE_COGWHEELS);
+                    encasingRegistrations.add(() -> EncasingRegistry.addVariant(large, encased));
                 }
-
-                GEARBOXES.add(new TieredGearboxBlock(baseProperties(MapColor.PODZOL), tier));
-                CLUTCHES.add(new TieredClutchBlock(baseProperties(MapColor.PODZOL), tier));
-                GEARSHIFTS.add(new TieredGearshiftBlock(baseProperties(MapColor.PODZOL), tier));
-                CHAIN_DRIVES.add(new TieredChainDriveBlock(baseProperties(MapColor.PODZOL), tier));
-                CHAIN_GEARSHIFTS.add(new TieredChainGearshiftBlock(baseProperties(MapColor.NETHER), tier));
-                SPEED_CONTROLLERS.add(new TieredSpeedControllerBlock(baseProperties(MapColor.TERRACOTTA_YELLOW), tier));
-                GIRDER_ENCASED_SHAFTS.add(new TieredGirderEncasedShaftBlock(
-                        baseProperties(MapColor.COLOR_GRAY).sound(SoundType.NETHERITE_BLOCK), tier));
+            }
+            if (tier.generates(TierComponentFamily.GEARBOXES)) {
+                registerBlock(event, "gearbox" + suffix,
+                        new TieredGearboxBlock(baseProperties(MapColor.PODZOL), tier), GEARBOXES);
+            }
+            if (tier.generates(TierComponentFamily.CONTROLS)) {
+                registerBlock(event, "clutch" + suffix,
+                        new TieredClutchBlock(baseProperties(MapColor.PODZOL), tier), CLUTCHES);
+                registerBlock(event, "gearshift" + suffix,
+                        new TieredGearshiftBlock(baseProperties(MapColor.PODZOL), tier), GEARSHIFTS);
+                registerBlock(event, "encased_chain_drive" + suffix,
+                        new TieredChainDriveBlock(baseProperties(MapColor.PODZOL), tier), CHAIN_DRIVES);
+                registerBlock(event, "adjustable_chain_gearshift" + suffix,
+                        new TieredChainGearshiftBlock(baseProperties(MapColor.NETHER), tier), CHAIN_GEARSHIFTS);
+                registerBlock(event, "rotation_speed_controller" + suffix,
+                        new TieredSpeedControllerBlock(baseProperties(MapColor.TERRACOTTA_YELLOW), tier), SPEED_CONTROLLERS);
             }
         }
-
-        List<Tier> tiers = new ArrayList<>(TierRegistry.getAllTiers());
-        for (int i = 0; i < tiers.size(); i++) {
-            final int index = i;
-            Tier tier = tiers.get(i);
-            String suffix = "_" + tier.getName();
-
-            event.register(Registries.BLOCK, CreateTiers.asResource("shaft" + suffix), () -> SHAFTS.get(index));
-            event.register(Registries.BLOCK, CreateTiers.asResource("powered_shaft" + suffix), () -> POWERED_SHAFTS.get(index));
-            event.register(Registries.BLOCK, CreateTiers.asResource("cogwheel" + suffix), () -> COGWHEELS.get(index));
-            event.register(Registries.BLOCK, CreateTiers.asResource("large_cogwheel" + suffix), () -> LARGE_COGWHEELS.get(index));
-            event.register(Registries.BLOCK, CreateTiers.asResource("gearbox" + suffix), () -> GEARBOXES.get(index));
-
-            registerEncasedBlocks(event, tier, index, SHAFT_ENCASINGS, ENCASED_SHAFTS);
-            registerEncasedBlocks(event, tier, index, COG_ENCASINGS, ENCASED_COGWHEELS);
-            registerEncasedBlocks(event, tier, index, LARGE_COG_ENCASINGS, ENCASED_LARGE_COGWHEELS);
-
-            event.register(Registries.BLOCK, CreateTiers.asResource("clutch" + suffix), () -> CLUTCHES.get(index));
-            event.register(Registries.BLOCK, CreateTiers.asResource("gearshift" + suffix), () -> GEARSHIFTS.get(index));
-            event.register(Registries.BLOCK, CreateTiers.asResource("encased_chain_drive" + suffix), () -> CHAIN_DRIVES.get(index));
-            event.register(Registries.BLOCK, CreateTiers.asResource("adjustable_chain_gearshift" + suffix), () -> CHAIN_GEARSHIFTS.get(index));
-            event.register(Registries.BLOCK, CreateTiers.asResource("rotation_speed_controller" + suffix), () -> SPEED_CONTROLLERS.get(index));
-            event.register(Registries.BLOCK, CreateTiers.asResource("metal_girder_encased_shaft" + suffix),
-                    () -> GIRDER_ENCASED_SHAFTS.get(index));
-        }
-
         TierRegistry.freeze();
         TierUpgradeRegistry.freeze();
-        registerEncasingVariants();
+        encasingRegistrations.forEach(Runnable::run);
+    }
+
+    private static void registerBlock(RegisterEvent event, String name, Block block, List<Block> family) {
+        event.register(Registries.BLOCK, CreateTiers.asResource(name), () -> block);
+        family.add(block);
     }
 
     private static BlockBehaviour.Properties baseProperties(MapColor mapColor) {
@@ -202,42 +204,39 @@ public class ModBlocks implements PlatformHelper {
                 .requiresCorrectToolForDrops();
     }
 
-    private static void registerEncasedBlocks(RegisterEvent event, Tier tier, int tierIndex,
-            List<CreateEncasingVariants.Variant> variants, List<Block> blocks) {
-        for (int variantIndex = 0; variantIndex < variants.size(); variantIndex++) {
-            int blockIndex = tierIndex * variants.size() + variantIndex;
-            CreateEncasingVariants.Variant variant = variants.get(variantIndex);
-            String name = variant.sourcePath() + "_" + tier.getName();
-            event.register(Registries.BLOCK, CreateTiers.asResource(name), () -> blocks.get(blockIndex));
-        }
-    }
-
     private static void registerItems(RegisterEvent event) {
-        List<Tier> tiers = new ArrayList<>(TierRegistry.getAllTiers());
-        for (int i = 0; i < tiers.size(); i++) {
-            Tier tier = tiers.get(i);
-            registerBlockItem(event, "shaft_" + tier.getName(), SHAFTS.get(i), SHAFT_ITEMS, false);
-            registerBlockItem(event, "cogwheel_" + tier.getName(), COGWHEELS.get(i), COGWHEEL_ITEMS, true);
-            registerBlockItem(event, "large_cogwheel_" + tier.getName(), LARGE_COGWHEELS.get(i), LARGE_COGWHEEL_ITEMS, true);
-
-            registerEncasedItems(event, tier, i, SHAFT_ENCASINGS, ENCASED_SHAFTS, ENCASED_SHAFT_ITEMS);
-            registerEncasedItems(event, tier, i, COG_ENCASINGS, ENCASED_COGWHEELS, ENCASED_COGWHEEL_ITEMS);
-            registerEncasedItems(event, tier, i, LARGE_COG_ENCASINGS, ENCASED_LARGE_COGWHEELS, ENCASED_LARGE_COGWHEEL_ITEMS);
-
-            Block gearboxBlock = GEARBOXES.get(i);
-            Item gearboxItem = new BlockItem(gearboxBlock, new Item.Properties());
-            event.register(Registries.ITEM, CreateTiers.asResource("gearbox_" + tier.getName()), () -> gearboxItem);
-            GEARBOX_ITEMS.add(gearboxItem);
-
-            Item verticalItem = new TieredVerticalGearboxItem((TieredGearboxBlock) gearboxBlock, new Item.Properties());
-            event.register(Registries.ITEM, CreateTiers.asResource("vertical_gearbox_" + tier.getName()), () -> verticalItem);
-            GEARBOX_ITEMS.add(verticalItem);
-
-            registerBlockItem(event, "clutch_" + tier.getName(), CLUTCHES.get(i), CLUTCH_ITEMS, false);
-            registerBlockItem(event, "gearshift_" + tier.getName(), GEARSHIFTS.get(i), GEARSHIFT_ITEMS, false);
-            registerBlockItem(event, "encased_chain_drive_" + tier.getName(), CHAIN_DRIVES.get(i), CHAIN_DRIVE_ITEMS, false);
-            registerBlockItem(event, "adjustable_chain_gearshift_" + tier.getName(), CHAIN_GEARSHIFTS.get(i), CHAIN_GEARSHIFT_ITEMS, false);
-            registerBlockItem(event, "rotation_speed_controller_" + tier.getName(), SPEED_CONTROLLERS.get(i), SPEED_CONTROLLER_ITEMS, false);
+        int shaftIndex = 0, cogIndex = 0, gearboxIndex = 0, controlIndex = 0;
+        for (Tier tier : TierRegistry.getAllTiers()) {
+            String suffix = "_" + tier.getName();
+            if (tier.generates(TierComponentFamily.SHAFTS)) {
+                registerBlockItem(event, "shaft" + suffix, SHAFTS.get(shaftIndex), SHAFT_ITEMS, false);
+                registerEncasedItems(event, tier, shaftIndex, SHAFT_ENCASINGS, ENCASED_SHAFTS, ENCASED_SHAFT_ITEMS);
+                shaftIndex++;
+            }
+            if (tier.generates(TierComponentFamily.COGWHEELS)) {
+                registerBlockItem(event, "cogwheel" + suffix, COGWHEELS.get(cogIndex), COGWHEEL_ITEMS, true);
+                registerBlockItem(event, "large_cogwheel" + suffix, LARGE_COGWHEELS.get(cogIndex), LARGE_COGWHEEL_ITEMS, true);
+                registerEncasedItems(event, tier, cogIndex, COG_ENCASINGS, ENCASED_COGWHEELS, ENCASED_COGWHEEL_ITEMS);
+                registerEncasedItems(event, tier, cogIndex, LARGE_COG_ENCASINGS, ENCASED_LARGE_COGWHEELS, ENCASED_LARGE_COGWHEEL_ITEMS);
+                cogIndex++;
+            }
+            if (tier.generates(TierComponentFamily.GEARBOXES)) {
+                var gearbox = (TieredGearboxBlock) GEARBOXES.get(gearboxIndex++);
+                Item horizontal = new BlockItem(gearbox, new Item.Properties());
+                Item vertical = new TieredVerticalGearboxItem(gearbox, new Item.Properties());
+                event.register(Registries.ITEM, CreateTiers.asResource("gearbox" + suffix), () -> horizontal);
+                event.register(Registries.ITEM, CreateTiers.asResource("vertical_gearbox" + suffix), () -> vertical);
+                GEARBOX_ITEMS.add(horizontal);
+                GEARBOX_ITEMS.add(vertical);
+            }
+            if (tier.generates(TierComponentFamily.CONTROLS)) {
+                registerBlockItem(event, "clutch" + suffix, CLUTCHES.get(controlIndex), CLUTCH_ITEMS, false);
+                registerBlockItem(event, "gearshift" + suffix, GEARSHIFTS.get(controlIndex), GEARSHIFT_ITEMS, false);
+                registerBlockItem(event, "encased_chain_drive" + suffix, CHAIN_DRIVES.get(controlIndex), CHAIN_DRIVE_ITEMS, false);
+                registerBlockItem(event, "adjustable_chain_gearshift" + suffix, CHAIN_GEARSHIFTS.get(controlIndex), CHAIN_GEARSHIFT_ITEMS, false);
+                registerBlockItem(event, "rotation_speed_controller" + suffix, SPEED_CONTROLLERS.get(controlIndex), SPEED_CONTROLLER_ITEMS, false);
+                controlIndex++;
+            }
         }
     }
 
@@ -259,31 +258,6 @@ public class ModBlocks implements PlatformHelper {
             String name = variants.get(variantIndex).sourcePath() + "_" + tier.getName();
             event.register(Registries.ITEM, CreateTiers.asResource(name), () -> item);
             items.add(item);
-        }
-    }
-
-    private static void registerEncasingVariants() {
-        List<Tier> tiers = new ArrayList<>(TierRegistry.getAllTiers());
-        for (int tierIndex = 0; tierIndex < tiers.size(); tierIndex++) {
-            registerEncasingFamily((TieredShaftBlock) SHAFTS.get(tierIndex), tierIndex,
-                    SHAFT_ENCASINGS, ENCASED_SHAFTS);
-            registerEncasingFamily((TieredCogwheelBlock) COGWHEELS.get(tierIndex), tierIndex,
-                    COG_ENCASINGS, ENCASED_COGWHEELS);
-            registerEncasingFamily((TieredCogwheelBlock) LARGE_COGWHEELS.get(tierIndex), tierIndex,
-                    LARGE_COG_ENCASINGS, ENCASED_LARGE_COGWHEELS);
-        }
-    }
-
-    private static void registerEncasingFamily(Block base, int tierIndex,
-            List<CreateEncasingVariants.Variant> variants, List<Block> blocks) {
-        for (int variantIndex = 0; variantIndex < variants.size(); variantIndex++) {
-            Block encased = blocks.get(tierIndex * variants.size() + variantIndex);
-            if (base instanceof TieredShaftBlock shaft && encased instanceof TieredEncasedShaftBlock tieredEncased) {
-                EncasingRegistry.addVariant(shaft, tieredEncased);
-            } else if (base instanceof TieredCogwheelBlock cog
-                    && encased instanceof TieredEncasedCogwheelBlock tieredEncasedCog) {
-                EncasingRegistry.addVariant(cog, tieredEncasedCog);
-            }
         }
     }
 

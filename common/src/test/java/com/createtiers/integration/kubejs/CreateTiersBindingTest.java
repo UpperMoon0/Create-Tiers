@@ -10,6 +10,8 @@ import java.util.List;
 import java.util.Map;
 
 import com.createtiers.api.Tier;
+import com.createtiers.api.TierComponentFamily;
+import java.util.Set;
 import com.createtiers.api.TierRegistry;
 import com.createtiers.api.TierUpgradeRegistry;
 import net.minecraft.resources.ResourceLocation;
@@ -42,6 +44,27 @@ class CreateTiersBindingTest {
     }
 
     @Test
+    void unknownTierKeysRejectWholeBatchWithEntryAndField() {
+        var failure = assertThrows(IllegalArgumentException.class, () -> CreateTiersBinding.registerTiers(List.of(
+                Map.of("name", "basic", "maxRPM", 256, "maxSU", 1024),
+                Map.of("name", "advanced", "maxRPM", 512, "maxSU", 4096, "shaftColour", 0x123456))));
+        assertTrue(failure.getMessage().contains("entry #1"));
+        assertTrue(failure.getMessage().contains("shaftColour"));
+        assertEquals(0, TierRegistry.size());
+    }
+
+    @Test
+    void unknownUpgradeKeysRejectWholeBatchRatherThanEnableFallbackRecipe() {
+        CreateTiersBinding.registerTier("basic", 256, 1024);
+        var failure = assertThrows(IllegalArgumentException.class, () -> CreateTiersBinding.registerTierUpgrades(List.of(
+                Map.of("item", "create:shaft", "tier", "basic"),
+                Map.of("item", "create:large_water_wheel", "tier", "basic", "defaultRecipie", false))));
+        assertTrue(failure.getMessage().contains("entry #1"));
+        assertTrue(failure.getMessage().contains("defaultRecipie"));
+        assertEquals(0, TierUpgradeRegistry.size());
+    }
+
+    @Test
     void duplicateNamesInsideBatchAreRejectedAtomically() {
         List<Map<String, Object>> tiers = List.of(
                 Map.of("name", "basic", "maxRPM", 256, "maxSU", 1024),
@@ -49,6 +72,61 @@ class CreateTiersBindingTest {
 
         assertThrows(IllegalArgumentException.class, () -> CreateTiersBinding.registerTiers(tiers));
         assertEquals(0, TierRegistry.size());
+    }
+
+    @Test
+    void optInSpecializationAllowsIndependentCapabilities() {
+        CreateTiersBinding.registerTiers(List.of(
+                Map.of("name", "torque", "maxRPM", 256, "maxSU", 8192, "specialized", true),
+                Map.of("name", "speed", "maxRPM", 1024, "maxSU", 1024, "specialized", true)));
+        assertTrue(CreateTiersBinding.getTier("torque").isSpecialized());
+        assertFalse(CreateTiersBinding.getTier("torque").dominatesOrEquals(CreateTiersBinding.getTier("speed")));
+        var failure = assertThrows(IllegalArgumentException.class, () -> CreateTiersBinding.registerTiers(List.of(
+                Map.of("name", "invalid", "maxRPM", 256, "maxSU", 1024, "specialized", "yes"))));
+        assertTrue(failure.getMessage().contains("specialized"));
+        assertEquals(2, TierRegistry.size());
+    }
+
+    @Test
+    void componentFamiliesAreExplicitImmutableAndDefaultToAll() {
+        CreateTiersBinding.registerTiers(List.of(
+                Map.of("name", "legacy", "maxRPM", 128, "maxSU", 512),
+                Map.of("name", "only_shaft", "maxRPM", 256, "maxSU", 1024, "components", List.of("shafts")),
+                Map.of("name", "attached_only", "maxRPM", 512, "maxSU", 2048, "components", List.of())));
+        assertEquals(Set.of(TierComponentFamily.values()), CreateTiersBinding.getTier("legacy").getComponents());
+        assertEquals(Set.of(TierComponentFamily.SHAFTS), CreateTiersBinding.getTier("only_shaft").getComponents());
+        assertTrue(CreateTiersBinding.getTier("attached_only").getComponents().isEmpty());
+        assertThrows(UnsupportedOperationException.class, () -> CreateTiersBinding.getTier("only_shaft")
+                .getComponents().add(TierComponentFamily.CONTROLS));
+        for (Object bad : List.of(List.of("shaft"), List.of("shafts", "shafts"), List.of(1), "shafts")) {
+            var failure = assertThrows(IllegalArgumentException.class, () -> CreateTiersBinding.registerTiers(List.of(
+                    Map.of("name", "invalid", "maxRPM", 512, "maxSU", 2048, "components", bad))));
+            assertTrue(failure.getMessage().contains("components"));
+            assertEquals(3, TierRegistry.size());
+        }
+    }
+
+    @Test
+    void visualConfigurationIsImmutableValidatedAndAtomic() {
+        CreateTiersBinding.registerTiers(List.of(Map.of("name", "steel", "maxRPM", 256, "maxSU", 1024,
+                "shaftColor", 0x112233, "visuals", Map.of("textures", Map.of("shaft_side", "pack:block/steel"),
+                    "models", Map.of("block/shaft_half", "pack:block/steel_half"),
+                    "tintShaft", false))));
+        var tier = CreateTiersBinding.getTier("steel");
+        assertEquals("pack:block/steel", tier.getVisuals().textures().get("shaft_side").toString());
+        assertEquals("pack:block/steel_half", tier.getVisuals().models().get("block/shaft_half").toString());
+        assertEquals(0xffffff, tier.getRenderedShaftColor());
+        assertEquals(0x112233, tier.getShaftColor());
+        assertThrows(UnsupportedOperationException.class, () -> tier.getVisuals().textures().clear());
+        for (Object invalid : List.of(Map.of("textures", Map.of("wrong", "pack:block/steel")),
+                Map.of("tintShaft", "false"), Map.of("models", Map.of("0", "pack:block/model")),
+                Map.of("textures", Map.of("shaft_side", "not_namespaced")))) {
+            var error = assertThrows(IllegalArgumentException.class, () -> CreateTiersBinding.registerTiers(List.of(
+                    Map.of("name", "valid", "maxRPM", 512, "maxSU", 2048),
+                    Map.of("name", "invalid", "maxRPM", 512, "maxSU", 2048, "visuals", invalid))));
+            assertTrue(error.getMessage().contains("visuals"));
+            assertEquals(1, TierRegistry.size());
+        }
     }
 
     @Test

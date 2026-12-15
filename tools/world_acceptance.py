@@ -13,6 +13,7 @@ from pathlib import Path
 import re
 import subprocess
 import signal
+import shutil
 import sys
 import time
 import uuid
@@ -174,7 +175,9 @@ def prepared_command(spec_file: Path, case: Path, target: str, phase: str):
             content = path.read_text(encoding="utf-8")
             target_found |= "-Dct.worldAcceptanceDir=" in content
             relocated = case / "evidence" / f"{phase}-launch-{index}.args"
-            relocated.write_text(relocate(content), encoding="utf-8")
+            fresh = case.resolve().as_posix()
+            content = content.replace(origin.replace("\\", "\\\\"), fresh).replace(origin, fresh)
+            relocated.write_text(content.replace(original.as_posix(), fresh), encoding="utf-8")
             args.append("@" + str(relocated))
         else:
             target_found |= arg.startswith("-Dct.worldAcceptanceDir=")
@@ -233,7 +236,7 @@ def plan(boundaries: list[str], orders: list[str], families: list[str]) -> list[
     if "migration" in families:
         cases.append({"name": "migration", "family": "migration", "phases": ["migration-seed", "migration-missing", "migration-restored"]})
     if "network" in families:
-        cases.append({"name": "network", "family": "network", "phases": ["network-seed", "network-reload"]})
+        cases.append({"name": "network", "family": "network", "phases": ["network-seed", "network-reload", "network-disconnected", "network-repeat"]})
     if "clean" in families:
         cases.append({"name": "clean", "family": "clean", "phases": ["clean-seed", "clean-recover"]})
     if "benchmark" in families:
@@ -241,8 +244,11 @@ def plan(boundaries: list[str], orders: list[str], families: list[str]) -> list[
     if "crash" in families:
         for boundary in boundaries:
             for order in orders:
+                phases = [f"fault-{boundary}", f"recover-{boundary}"]
+                if order == "all" and boundary in ("staging", "escrow-publication"):
+                    phases.append(f"replay-{boundary}")
                 cases.append({"name": f"{boundary}-{order}", "family": "crash", "boundary": boundary,
-                              "order": order, "phases": [f"fault-{boundary}", f"recover-{boundary}"]})
+                              "order": order, "phases": phases})
     return cases
 
 def full_plan() -> list[dict]:
@@ -291,13 +297,29 @@ def execute(args) -> int:
             item = {"spec": spec, "receipts": []}
             report["cases"].append(item)
             transaction = str(uuid.uuid4()) if spec["family"] == "clean" else None
+            replay = any(phase.startswith("replay-") for phase in spec["phases"])
+            stale = case / ".before-ack-world"
             for phase in spec["phases"]:
+                if replay and phase.startswith("replay-"):
+                    # Restore exactly the first hard-stop world, retaining
+                    # only the journal with the second boot's durable ACK.
+                    world = case / "world"
+                    journal = "createtiers-schematic-journal.bin"
+                    shutil.copy2(world / journal, stale / journal)
+                    acknowledged = case / ".after-ack-world"
+                    world.rename(acknowledged)
+                    stale.rename(world)
                 result = phase_run(repo, case, args.target, phase, gradle=commands,
                     timeout=args.timeout, expected="crash" if phase.startswith("fault-") else "pass",
                     transaction=transaction, ordering=spec.get("order", "all"),
                     authorized=phase != "migration-missing", prepared=prepared)
                 if phase.startswith("fault-"):
                     transaction = result["transaction"]
+                    if replay:
+                        shutil.copytree(case / "world", stale,
+                                        ignore=shutil.ignore_patterns("createtiers-schematic-journal.bin", "session.lock"))
+                if phase.startswith("replay-"):
+                    shutil.rmtree(acknowledged)
                 item["receipts"].append(result)
             item["pass"] = True
         report["pass"] = True
@@ -383,6 +405,8 @@ def merge_results(paths: list[Path], revision: str) -> dict:
                     raise ValueError(f"Invalid phase evidence: {key}/{phase}")
                 log_text = log.read_text(encoding="utf-8", errors="replace")
                 marker = {"clean-recover": "CT_WORLD_LOOT_PASS:attached-default-authored-empty-decay",
+                          "network-disconnected": "CT_WORLD_NETWORK_SOURCE_PASS:consumer-first-restart",
+                          "network-repeat": "CT_WORLD_NETWORK_REPEAT_PASS:reverse-order",
                           "network-reload": "CT_WORLD_NETWORK_TOPOLOGY_PASS:split-merge"}.get(phase)
                 if marker is not None and marker not in log_text:
                     raise ValueError(f"Missing native regression evidence: {key}/{phase}")
@@ -401,8 +425,22 @@ def merge_results(paths: list[Path], revision: str) -> dict:
                         raise ValueError(f"Missing abrupt exit evidence: {key}/{phase}")
                 elif (receipt.get("exit_code") != 0 or f"CT_WORLD_ACCEPTANCE_PASS:{phase}" not in log_text):
                     raise ValueError(f"Missing clean exit evidence: {key}/{phase}")
-                if phase.startswith("recover-") and receipt.get("transaction") != transaction:
+                if phase.startswith(("recover-", "replay-")) and receipt.get("transaction") != transaction:
                     raise ValueError(f"Recovery transaction mismatch: {key}/{phase}")
+                if phase == "clean-recover":
+                    lines = set(log_text.splitlines())
+                    for witness, label in (
+                            ("CT_WORLD_ESCROW_COMMAND_PASS:canonical-id-permissions-fingerprint-sibling", "escrow command"),
+                            ("CT_ESCROW_ACK_RESTART_PASS:exact-pruned-changed-retained", "ack restart"),
+                            ("CT_WORLD_MOVEMENT_PASS:powered-rotated-blocked-no-drops", "movement")):
+                        if witness not in lines:
+                            raise ValueError(f"Missing native {label} evidence: {key}/{phase}")
+                if f"replay-{spec.get('boundary')}" in spec["phases"]:
+                    kind = "flight" if spec["boundary"] == "staging" else "refund"
+                    if phase.startswith("recover-") and f"CT_WORLD_ACK_STALE_CAPTURE:{kind}:{transaction}" not in log_text:
+                        raise ValueError(f"Missing stale-world capture evidence: {key}/{phase}")
+                    if phase.startswith("replay-") and f"CT_WORLD_ACK_REPLAY_PASS:{kind}:{transaction}" not in log_text:
+                        raise ValueError(f"Missing acknowledged-world replay evidence: {key}/{phase}")
             seen[key] = item
         reports.setdefault(target, []).append(str(path))
     missing = {(target, name) for target in TARGETS for name in expected} - seen.keys()

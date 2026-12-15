@@ -2,6 +2,7 @@ package com.createtiers.client;
 
 import com.createtiers.api.IAttachedTierBlockEntity;
 import com.createtiers.api.Tier;
+import com.createtiers.api.TierComponentAdapters;
 import com.createtiers.api.TieredNativeKineticBlock;
 import com.createtiers.mixin.KineticBlockEntityAccessor;
 import com.createtiers.mixin.KineticEffectHandlerAccessor;
@@ -45,8 +46,13 @@ public final class AttachedTierVisuals {
             return null;
         }
 
-        boolean cogwheel = blockEntity.getBlockState().getBlock() instanceof ICogWheel;
-        return new Color(cogwheel ? tier.getCogwheelColor() : tier.getShaftColor());
+        var block = blockEntity.getBlockState().getBlock();
+        var adapter = TierComponentAdapters.get(block);
+        if (adapter != null && adapter.visuals() == TierComponentAdapters.VisualPolicy.PRESERVE) return null;
+        boolean cogwheel = adapter != null
+                ? adapter.visuals() == TierComponentAdapters.VisualPolicy.COGWHEEL
+                : block instanceof ICogWheel;
+        return new Color(cogwheel ? tier.getRenderedCogwheelColor() : tier.getRenderedShaftColor());
     }
 
     /**

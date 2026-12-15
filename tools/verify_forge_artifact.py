@@ -20,14 +20,9 @@ INVENTORY_DESCRIPTOR = "(Lnet/minecraft/world/item/ItemStack;)V"
 INVENTORY_SELECTOR = f"L{INVENTORY};placeItemBackInInventory{INVENTORY_DESCRIPTOR}"
 BLOCK = "net/minecraft/world/level/block/Block"
 MODEL_MANAGER = "net/minecraft/client/resources/model/ModelManager"
-SIMPLE_DESCRIPTOR = ("(Lnet/minecraft/world/level/block/state/BlockState;"
-                     "Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/core/BlockPos;"
-                     "Lnet/minecraft/world/level/block/entity/BlockEntity;")
-DROP_DESCRIPTORS = (
-    SIMPLE_DESCRIPTOR + ")Ljava/util/List;",
-    SIMPLE_DESCRIPTOR + "Lnet/minecraft/world/entity/Entity;"
-    "Lnet/minecraft/world/item/ItemStack;)Ljava/util/List;",
-)
+DROP_OWNER = "net/minecraft/world/level/block/state/BlockBehaviour$BlockStateBase"
+DROP_DESCRIPTOR = "(Lnet/minecraft/world/level/storage/loot/LootParams$Builder;)Ljava/util/List;"
+DROP_SELECTOR = "getDrops" + DROP_DESCRIPTOR
 RELOAD_DESCRIPTOR = ("(Lnet/minecraft/server/packs/resources/PreparableReloadListener$PreparationBarrier;"
                      "Lnet/minecraft/server/packs/resources/ResourceManager;"
                      "Lnet/minecraft/util/profiling/ProfilerFiller;"
@@ -53,6 +48,14 @@ BELT = CREATE_PREFIX + "content/kinetics/belt/BeltBlock"
 ENGINE = CREATE_PREFIX + "content/kinetics/steamEngine/SteamEngineBlock"
 # mixin, named selector, runtime owner, vanilla mapping owner, method, descriptor
 OVERRIDE_SELECTORS = (
+    ("KineticNetworkMixin", "L" + LEVEL + ";getBlockEntity(" + POS + ")Lnet/minecraft/world/level/block/entity/BlockEntity;",
+     LEVEL, LEVEL, "getBlockEntity", "(" + POS + ")Lnet/minecraft/world/level/block/entity/BlockEntity;"),
+    ("TierContraptionMixin", "L" + BLOCK + ";dropResources(" + STATE
+     + "Lnet/minecraft/world/level/LevelAccessor;" + POS + "Lnet/minecraft/world/level/block/entity/BlockEntity;)V",
+     BLOCK, BLOCK, "dropResources", "(" + STATE + "Lnet/minecraft/world/level/LevelAccessor;" + POS
+     + "Lnet/minecraft/world/level/block/entity/BlockEntity;)V"),
+    ("SchematicJournalServerMixin", "stopServer", "net/minecraft/server/MinecraftServer",
+     "net/minecraft/server/MinecraftServer", "stopServer", "()V"),
     ("PoweredShaftBlockMixin", "tick", CREATE_PREFIX + "content/kinetics/steamEngine/PoweredShaftBlock",
      BLOCK_BEHAVIOUR, "tick", "(" + STATE + "Lnet/minecraft/server/level/ServerLevel;" + POS
      + "Lnet/minecraft/util/RandomSource;)V"),
@@ -181,16 +184,11 @@ def verify(path: Path, mapping_path: Path | None = None) -> str:
         require(isinstance(data, dict) and isinstance(data.get("searge"), dict),
                 "missing Forge searge namespace")
         srg = data["searge"]
-        checked = []
-        for desc in DROP_DESCRIPTORS:
-            selector = "getDrops" + desc
-            default = check_mapping(mappings, MIXIN, selector, BLOCK, desc)
-            require(default == check_mapping(srg, MIXIN, selector, BLOCK, desc),
-                    f"default and Forge namespace disagree on {selector}")
-            if generated is not None:
-                validate_generated_mapping(generated, BLOCK, "getDrops", desc, default)
-            checked.append(default)
-        require(checked[0] != checked[1], "both drop overloads map to the same member")
+        default = check_mapping(mappings, MIXIN, DROP_SELECTOR, DROP_OWNER, DROP_DESCRIPTOR)
+        require(default == check_mapping(srg, MIXIN, DROP_SELECTOR, DROP_OWNER, DROP_DESCRIPTOR),
+                "default and Forge namespace disagree on BlockStateBase.getDrops")
+        if generated is not None:
+            validate_generated_mapping(generated, DROP_OWNER, "getDrops", DROP_DESCRIPTOR, default)
         default = check_mapping(mappings, MODEL_MIXIN, "reload", MODEL_MANAGER, RELOAD_DESCRIPTOR)
         require(default == check_mapping(srg, MODEL_MIXIN, "reload", MODEL_MANAGER, RELOAD_DESCRIPTOR),
                 "default and Forge namespace disagree on ModelManager.reload")

@@ -17,6 +17,26 @@ final class PreparedWorldLaunch {
 
     private PreparedWorldLaunch() {}
 
+    // ProcessHandle omits argv on Windows. Use the current process only and
+    // preserve quoted classpaths, empty arguments and @files through native parsing.
+    private static String[] windowsArguments(String executable) throws IOException {
+        var raw = com.sun.jna.Function.getFunction("kernel32", "GetCommandLineW",
+                com.sun.jna.Function.ALT_CONVENTION).invokePointer(new Object[0]);
+        if (raw == null) throw new IOException("Missing Windows command line");
+        var count = new com.sun.jna.ptr.IntByReference();
+        var argv = com.sun.jna.platform.win32.Shell32.INSTANCE.CommandLineToArgvW(
+                new com.sun.jna.WString(raw.getWideString(0)), count);
+        if (argv == null) throw new IOException("Cannot decode Windows command line");
+        try {
+            String[] all = argv.getWideStringArray(0, count.getValue());
+            if (all.length < 2 || !Files.isSameFile(Path.of(all[0]), Path.of(executable)))
+                throw new IOException("Windows Java executable does not match the running process");
+            return Arrays.copyOfRange(all, 1, all.length);
+        } finally {
+            com.sun.jna.platform.win32.Kernel32.INSTANCE.LocalFree(argv);
+        }
+    }
+
     static void capture(Path run) throws IOException {
         String configured = System.getProperty("ct.worldAcceptanceLaunchFile");
         if (configured == null) return;
@@ -36,6 +56,8 @@ final class PreparedWorldLaunch {
         if (Files.isRegularFile(ownArgv)) {
             String[] argv = new String(Files.readAllBytes(ownArgv), StandardCharsets.UTF_8).split("\\x00");
             arguments = Arrays.copyOfRange(argv, 1, argv.length);
+        } else if (java.io.File.separatorChar == '\\') {
+            arguments = windowsArguments(executable);
         } else {
             arguments = info.arguments().orElseThrow(() -> new IOException("Cannot inspect running Java arguments"));
         }

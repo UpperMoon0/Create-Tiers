@@ -11,16 +11,14 @@ import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.storage.loot.LootParams;
 
 import java.util.List;
 
 /**
  * Powered shaft used internally by Create steam engines when the input shaft is tiered.
  *
- * <p>No item is registered for this block. Every recovery path resolves back to the
- * same tier's ordinary shaft, preventing Create's vanilla shaft from leaking around
- * tier limits.</p>
+ * <p>No item is registered for this block. The default loot table and pick-block
+ * return the same tier's ordinary shaft; authored loot rules remain authoritative.</p>
  */
 public class TieredPoweredShaftBlock extends PoweredShaftBlock {
 
@@ -93,9 +91,4 @@ public class TieredPoweredShaftBlock extends PoweredShaftBlock {
         return getTieredShaftStack();
     }
 
-    @Override
-    public List<ItemStack> getDrops(BlockState state, LootParams.Builder params) {
-        ItemStack stack = getTieredShaftStack();
-        return stack.isEmpty() ? List.of() : List.of(stack);
-    }
 }

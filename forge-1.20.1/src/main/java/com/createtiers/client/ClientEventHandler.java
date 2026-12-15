@@ -72,7 +72,7 @@ public class ClientEventHandler {
         Block[] shafts = ModBlocks.SHAFTS.toArray(new Block[0]);
         event.register((state, level, pos, tintIndex) -> {
             if (state.getBlock() instanceof TieredShaftBlock shaft) {
-                if (tintIndex == 0) return shaft.getTier().getShaftColor();
+                if (tintIndex == 0) return shaft.getTier().getRenderedShaftColor();
             }
             return -1;
         }, shafts);
@@ -84,8 +84,8 @@ public class ClientEventHandler {
 
         event.register((state, level, pos, tintIndex) -> {
             if (state.getBlock() instanceof TieredCogwheelBlock cog) {
-                if (tintIndex == 0) return cog.getTier().getShaftColor();
-                if (tintIndex == 1) return cog.getTier().getCogwheelColor();
+                if (tintIndex == 0) return cog.getTier().getRenderedShaftColor();
+                if (tintIndex == 1) return cog.getTier().getRenderedCogwheelColor();
             }
             return -1;
         }, cogs);
@@ -93,7 +93,7 @@ public class ClientEventHandler {
         Block[] encasedShafts = ModBlocks.ENCASED_SHAFTS.toArray(new Block[0]);
         event.register((state, level, pos, tintIndex) -> {
             if (state.getBlock() instanceof TieredEncasedShaftBlock encased) {
-                if (tintIndex == 0) return encased.getTier().getShaftColor();
+                if (tintIndex == 0) return encased.getTier().getRenderedShaftColor();
             }
             return -1;
         }, encasedShafts);
@@ -105,8 +105,8 @@ public class ClientEventHandler {
 
         event.register((state, level, pos, tintIndex) -> {
             if (state.getBlock() instanceof TieredEncasedCogwheelBlock encased) {
-                if (tintIndex == 0) return encased.getTier().getShaftColor();
-                if (tintIndex == 1) return encased.getTier().getCogwheelColor();
+                if (tintIndex == 0) return encased.getTier().getRenderedShaftColor();
+                if (tintIndex == 1) return encased.getTier().getRenderedCogwheelColor();
             }
             return -1;
         }, encasedCogs);
@@ -118,14 +118,14 @@ public class ClientEventHandler {
 
         event.register((stack, tintIndex) -> {
             if (stack.getItem() instanceof BlockItem blockItem && blockItem.getBlock() instanceof TieredShaftBlock shaft) {
-                if (tintIndex == 0) return shaft.getTier().getShaftColor();
+                if (tintIndex == 0) return shaft.getTier().getRenderedShaftColor();
             }
             return -1;
         }, ModBlocks.SHAFT_ITEMS.toArray(new net.minecraft.world.item.Item[0]));
 
         event.register((stack, tintIndex) -> {
             if (stack.getItem() instanceof BlockItem blockItem && blockItem.getBlock() instanceof TieredGearboxBlock gearbox) {
-                if (tintIndex == 0) return gearbox.getTier().getShaftColor();
+                if (tintIndex == 0) return gearbox.getTier().getRenderedShaftColor();
             }
             return -1;
         }, ModBlocks.GEARBOX_ITEMS.toArray(new net.minecraft.world.item.Item[0]));
@@ -137,15 +137,15 @@ public class ClientEventHandler {
 
         event.register((stack, tintIndex) -> {
             if (stack.getItem() instanceof BlockItem blockItem && blockItem.getBlock() instanceof TieredCogwheelBlock cog) {
-                if (tintIndex == 0) return cog.getTier().getShaftColor();
-                if (tintIndex == 1) return cog.getTier().getCogwheelColor();
+                if (tintIndex == 0) return cog.getTier().getRenderedShaftColor();
+                if (tintIndex == 1) return cog.getTier().getRenderedCogwheelColor();
             }
             return -1;
         }, cogItems);
 
         event.register((stack, tintIndex) -> {
             if (stack.getItem() instanceof BlockItem blockItem && blockItem.getBlock() instanceof TieredEncasedShaftBlock encased) {
-                if (tintIndex == 0) return encased.getTier().getShaftColor();
+                if (tintIndex == 0) return encased.getTier().getRenderedShaftColor();
             }
             return -1;
         }, ModBlocks.ENCASED_SHAFT_ITEMS.toArray(new net.minecraft.world.item.Item[0]));
@@ -157,8 +157,8 @@ public class ClientEventHandler {
 
         event.register((stack, tintIndex) -> {
             if (stack.getItem() instanceof BlockItem blockItem && blockItem.getBlock() instanceof TieredEncasedCogwheelBlock encased) {
-                if (tintIndex == 0) return encased.getTier().getShaftColor();
-                if (tintIndex == 1) return encased.getTier().getCogwheelColor();
+                if (tintIndex == 0) return encased.getTier().getRenderedShaftColor();
+                if (tintIndex == 1) return encased.getTier().getRenderedCogwheelColor();
             }
             return -1;
         }, encasedCogItems);
@@ -174,7 +174,7 @@ public class ClientEventHandler {
             if (tintIndex == 0
                     && stack.getItem() instanceof BlockItem blockItem
                     && blockItem.getBlock() instanceof TieredNativeKineticBlock nativeBlock) {
-                return nativeBlock.getTier().getShaftColor();
+                return nativeBlock.getTier().getRenderedShaftColor();
             }
             return -1;
         }, nativeRelayItems.toArray(new net.minecraft.world.item.Item[0]));

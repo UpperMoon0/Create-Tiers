@@ -18,7 +18,6 @@ def commonJavaSrc = fileTree(dir: '../common/src/main/java', exclude: [
     'com/createtiers/content/kinetics/**',
     'com/createtiers/mixin/KineticBlockEntityAccessor.java',
     'com/createtiers/mixin/KineticEffectHandlerAccessor.java',
-    'com/createtiers/mixin/KineticNetworkMixin.java',
     'com/createtiers/mixin/SpeedGaugeBlockEntityMixin.java',
     'com/createtiers/client/DynamicResourcePack.java',
     'com/createtiers/client/AllTieredPartialModels.java',
@@ -244,6 +243,9 @@ publishing {
 // of our Jupiter tests.
 tasks.withType(Test).configureEach {
     useJUnitPlatform()
+    // The abrupt-exit probe runs in a plain JVM, outside ModLauncher.
+    systemProperty 'createtiers.crashProbeClasspath', files(
+            sourceSets.main.output.classesDirs, sourceSets.test.output.classesDirs).asPath
     testLogging {
         events "passed", "skipped", "failed"
     }
@@ -297,3 +299,55 @@ tasks.register('clientAcceptanceArtifacts') {
     group = 'verification'
     dependsOn 'jar', 'clientAcceptanceFixtureJar', 'clientAcceptanceObserverJar'
 }
+
+// Dedicated persisted-world acceptance fixture. Only explicitly opted-in dev
+// server runs load these classes; ordinary builds and release JARs do not.
+if (providers.gradleProperty('ctWorldAcceptanceDir').isPresent()) {
+    def acceptanceDir = file(providers.gradleProperty('ctWorldAcceptanceDir').get())
+    def fixture = sourceSets.create('worldAcceptance')
+    fixture.java.srcDirs '../common/src/worldAcceptance/java', 'src/worldAcceptance/java'
+    fixture.compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+    fixture.runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+    tasks.named(fixture.compileJavaTaskName, JavaCompile).configure {
+        dependsOn tasks.named('classes')
+        options.compilerArgs += ['-proc:none']
+    }
+
+    neoForge {
+        mods { createtiers { sourceSet(fixture) } }
+        runs {
+            server {
+                gameDirectory = acceptanceDir
+                systemProperty 'ct.worldAcceptanceDir', acceptanceDir.absolutePath
+                if (providers.gradleProperty('ctWorldAcceptanceLaunchFile').isPresent()) {
+                    systemProperty 'ct.worldAcceptanceLaunchFile', file(providers.gradleProperty('ctWorldAcceptanceLaunchFile').get()).absolutePath
+                    systemProperty 'ct.worldAcceptanceTarget', project.name
+                }
+            }
+            client {
+                gameDirectory = acceptanceDir
+                systemProperty 'ct.worldAcceptanceDir', acceptanceDir.absolutePath
+            }
+        }
+    }
+    tasks.matching { it.name in ['runServer', 'runClient'] }.configureEach { dependsOn tasks.named(fixture.classesTaskName) }
+}
+
+// Independent addon fixture is loaded only by native GameTestServer; never packaged.
+def adapterAcceptance = sourceSets.create('adapterAcceptance')
+adapterAcceptance.java.setSrcDirs(['../common/src/adapterAcceptance/java', 'src/adapterAcceptance/java'])
+adapterAcceptance.resources.setSrcDirs(['src/adapterAcceptance/resources'])
+adapterAcceptance.compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+adapterAcceptance.runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+tasks.named(adapterAcceptance.compileJavaTaskName, JavaCompile).configure {
+    dependsOn tasks.named('classes')
+    options.compilerArgs += ['-proc:none']
+}
+neoForge {
+    mods { ct_adapter_fixture { sourceSet(adapterAcceptance) } }
+}
+def productMod = neoForge.mods.getByName('createtiers')
+neoForge.runs.configureEach {
+    if (name != 'gameTestServer') loadedMods.set([productMod])
+}
+tasks.matching { it.name == 'runGameTestServer' }.configureEach { dependsOn tasks.named(adapterAcceptance.classesTaskName) }

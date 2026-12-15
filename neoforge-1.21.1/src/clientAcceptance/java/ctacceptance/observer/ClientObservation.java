@@ -29,6 +29,7 @@ import java.util.concurrent.CompletableFuture;
 
 /** Independent observer of actual displayed frames; never depends on fixture events. */
 public final class ClientObservation {
+    private static final ctacceptance.observer.RpmInteractionChecks RPM = new ctacceptance.observer.RpmInteractionChecks();
     private static final String SENTINEL = "CT_SENTINEL_CONSTRUCTOR_FAILURE";
     private static final String[] FAMILIES = {
             "shaft", "cogwheel", "large_cogwheel",
@@ -104,6 +105,9 @@ public final class ClientObservation {
         }
         if (!placement.isDone()) return;
         placement.join();
+        if (!RPM.advance(mc)) return;
+        if (reloads == 0 && reload == null)
+            publish("signed-rpm.txt", "motor and controller, stock and upgraded, 16 signed server confirmations");
         for (Sample sample : samples) {
             if (!mc.level.getBlockState(sample.pos()).is(sample.block())) return;
         }
@@ -117,6 +121,8 @@ public final class ClientObservation {
         // handlers on initial join and after each completed real resource reload.
         validateModels(mc);
         validateAddonItemColors(mc);
+        if (VisualCustomizationChecks.verify(mc, "acceptance"))
+            publish("custom-visuals-after-reload-" + reloads + ".txt", "independent baked shaft/item sprites, partial override, neutral tint and unchanged control");
         PartialOrientationChecks.verify();
         publish("partial-orientation-after-reload-" + reloads + ".txt",
                 "actual upstream helper: source Y aligns to positive X/Y/Z; center 0.5/0.5/0.5 preserved");

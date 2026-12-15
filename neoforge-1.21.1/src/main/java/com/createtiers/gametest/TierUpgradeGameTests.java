@@ -4,6 +4,7 @@ import com.createtiers.CreateTiers;
 import com.createtiers.api.IAttachedTierBlockEntity;
 import com.createtiers.api.IReplacementSourceBlockEntity;
 import com.createtiers.api.Tier;
+import com.createtiers.api.TierRegistry;
 import com.createtiers.foundation.item.TierUpgradeItemData;
 import com.createtiers.content.kinetics.TieredShaftBlock;
 import com.createtiers.recipe.TierUpgradeRecipe;
@@ -77,6 +78,13 @@ public final class TierUpgradeGameTests {
 
     @GameTest(template = GameTestSupport.TEMPLATE, timeoutTicks = 20)
     public static void tierUpgradeRecipeItemRoundTrip(GameTestHelper helper) {
+        TierComponentRegistrationAssertions.verify(helper);
+        var controllerId = CreateTiers.asResource("tier_upgrade/createtiers/gametest_native/create/rotation_speed_controller");
+        var controller = helper.getLevel().getRecipeManager().byKey(controllerId).orElseThrow().value();
+        ItemStack preview = controller.getResultItem(helper.getLevel().registryAccess());
+        if (!preview.is(AllBlocks.ROTATION_SPEED_CONTROLLER.get().asItem())
+                || TierUpgradeItemData.getTier(preview) != TierRegistry.get(CreateTiers.asResource("gametest_native")))
+            helper.fail("Generated controller recipe lost its registered item or tier");
         Tier tier = GameTestSupport.ensureAttachmentTier();
         TierUpgradeRecipe recipe = new TierUpgradeRecipe(
                 GameTestSupport.ATTACHMENT_TIER_ID,
@@ -118,6 +126,31 @@ public final class TierUpgradeGameTests {
         if (toolDrop.isEmpty() || !tier.equals(TierUpgradeItemData.getTier(toolDrop))) {
             helper.fail("Tool-aware block drops did not preserve the registered tier");
         }
+        // Exercise the state-level loot entry directly, as native explosions do,
+        // instead of relying on either static Block.getDrops overload.
+        var params = new net.minecraft.world.level.storage.loot.LootParams.Builder(helper.getLevel())
+                .withParameter(net.minecraft.world.level.storage.loot.parameters.LootContextParams.ORIGIN,
+                        net.minecraft.world.phys.Vec3.atCenterOf(absolute))
+                .withParameter(net.minecraft.world.level.storage.loot.parameters.LootContextParams.TOOL, ItemStack.EMPTY)
+                .withParameter(net.minecraft.world.level.storage.loot.parameters.LootContextParams.BLOCK_ENTITY, kinetic);
+        ItemStack stateDrop = kinetic.getBlockState().getDrops(params).stream()
+                .filter(stack -> stack.is(AllBlocks.SHAFT.get().asItem()))
+                .findFirst().orElse(ItemStack.EMPTY);
+        if (stateDrop.isEmpty() || !tier.equals(TierUpgradeItemData.getTier(stateDrop))) {
+            helper.fail("Native state-level loot lost the authorized attached tier");
+        }
+        CompoundTag capturedTier = new CompoundTag();
+        capturedTier.putString("CreateTiersTier", TierRegistry.getId(tier).toString());
+        ItemStack blockedDrop = AllBlocks.SHAFT.asStack();
+        com.createtiers.foundation.utility.AttachedTierDrops.preserveCaptured(kinetic.getBlockState(),
+                kinetic.getBlockState(), capturedTier, java.util.List.of(blockedDrop));
+        if (!tier.equals(TierUpgradeItemData.getTier(blockedDrop)))
+            helper.fail("Authorized captured tier could not annotate a blocked-placement drop");
+        ItemStack unrelatedDrop = AllBlocks.MILLSTONE.asStack();
+        com.createtiers.foundation.utility.AttachedTierDrops.preserveCaptured(kinetic.getBlockState(),
+                kinetic.getBlockState(), capturedTier, java.util.List.of(unrelatedDrop));
+        if (hasRawTierData(unrelatedDrop)) helper.fail("Captured NBT upgraded unrelated loot");
+
         for (ItemStack drop : java.util.List.of(preservedDrop, toolDrop)) {
             BlockPos placed = new BlockPos(3, 1, 1);
             KineticBlockEntity replacement = GameTestSupport.placeKinetic(helper, placed);
@@ -128,6 +161,22 @@ public final class TierUpgradeGameTests {
             }
             GameTestSupport.assertAttachedTier(helper, replacementTier, tier, "Dropped tier did not survive placement");
         }
+        // An absent tier is retained in inactive metadata, never accepted as a paid upgrade.
+        CompoundTag unresolvedData = kinetic.saveWithFullMetadata(helper.getLevel().registryAccess());
+        unresolvedData.putString(GameTestSupport.ATTACHED_TIER_NBT_KEY, "createtiers:missing_fixture");
+        kinetic.loadWithComponents(unresolvedData, helper.getLevel().registryAccess());
+        if (attachable.getAttachedTier() != null || attachable.getTier() != null)
+            helper.fail("Missing tier became an active upgrade");
+        CompoundTag quarantined = kinetic.saveWithFullMetadata(helper.getLevel().registryAccess());
+        if (quarantined.contains(GameTestSupport.ATTACHED_TIER_NBT_KEY)
+                || !quarantined.contains(com.createtiers.foundation.utility.UnresolvedTierIdentity.KEY))
+            helper.fail("Missing tier identity was discarded or emitted as active NBT");
+        kinetic.loadWithComponents(quarantined, helper.getLevel().registryAccess());
+        if (!(kinetic instanceof com.createtiers.api.IUnresolvedTierIdentity inactive)
+                || inactive.createtiers$getUnresolvedIdentity() == null)
+            helper.fail("Inactive tier identity failed to roundtrip");
+        attachable.setAttachedTier(tier);
+
         // Even a valid attached tier cannot turn an unrelated or empty loot table
         // into a registered tier-upgrade item.
         var dirt = net.minecraft.world.level.block.Blocks.DIRT.defaultBlockState();

@@ -130,6 +130,12 @@ final class SchematicCannonPlatform {
         restored.setDirty();
     }
 
+    static void installRecoveryFixture(ServerLevel level, CompoundTag raw) {
+        var restored = TierSchematicEscrowData.load(raw, level.registryAccess());
+        level.getDataStorage().set(TierSchematicEscrowData.ID, restored);
+        restored.setDirty();
+    }
+
     static void reloadRecovery(ServerLevel level) {
         // Exercise the actual SavedData serializer and compressed disk format,
         // replacing the live cache with a fresh decoded instance.
@@ -150,7 +156,105 @@ final class SchematicCannonPlatform {
     }
 
     static void verifyRollback(GameTestHelper helper, SchematicannonBlockEntity cannon) {
+        verifyInventoryDiscovery(helper);
         verifyRollback(helper, cannon, false);
+    }
+
+    private static void verifyInventoryDiscovery(GameTestHelper helper) {
+        var demand = new ItemRequirement.StackRequirement(new ItemStack(Items.IRON_INGOT),
+                ItemRequirement.ItemUseType.CONSUME);
+        var virtual = new ItemStackHandler(1) {
+            @Override public int getSlots() { return Integer.MAX_VALUE; }
+            @Override public ItemStack getStackInSlot(int slot) {
+                throw new AssertionError("Oversized virtual inventory was read before budget admission");
+            }
+        };
+        var rejected = new ItemStackHandler(1) {
+            @Override public int getSlots() { return Integer.MAX_VALUE; }
+            @Override public ItemStack getStackInSlot(int slot) {
+                throw new AssertionError("Oversized virtual inventory read during compensation or fuel lookup");
+            }
+            @Override public ItemStack insertItem(int slot, ItemStack stack, boolean simulate) {
+                if (slot != 0) throw new AssertionError("Unbudgeted compensation slot");
+                return stack;
+            }
+        };
+        var returned = com.createtiers.foundation.utility.TierInventoryScan.restoreRemainder(rejected, 0,
+                new ItemStack(Items.IRON_INGOT, 2), ItemStackHandler::getSlots, ItemStackHandler::getStackInSlot,
+                (inv, slot, stack) -> inv.insertItem(slot, stack, false), ItemStack::isSameItemSameComponents,
+                com.createtiers.foundation.utility.TierInventoryScan.newBudget());
+        if (returned.getCount() != 2 || !returned.is(Items.IRON_INGOT))
+            helper.fail("Uninserted compensation was not preserved");
+        var fuel = com.createtiers.foundation.utility.TierInventoryScan.extractOne(rejected,
+                ItemStackHandler::getSlots, ItemStackHandler::getStackInSlot,
+                (inv, slot, count) -> inv.extractItem(slot, count, true),
+                (inv, slot, count) -> inv.extractItem(slot, count, false),
+                stack -> stack.is(Items.GUNPOWDER),
+                com.createtiers.foundation.utility.TierInventoryScan.newBudget(), false,
+                (slot, stack) -> { throw new AssertionError("Unexpected fuel mutation"); });
+        if (!fuel.isEmpty()) helper.fail("Oversized inventory returned unverified fuel");
+
+        var fuelStock = new ItemStackHandler(2);
+        fuelStock.setStackInSlot(1, new ItemStack(Items.GUNPOWDER, 3));
+        fuel = com.createtiers.foundation.utility.TierInventoryScan.extractOne(fuelStock,
+                ItemStackHandler::getSlots, ItemStackHandler::getStackInSlot,
+                (inv, slot, count) -> inv.extractItem(slot, count, true),
+                (inv, slot, count) -> inv.extractItem(slot, count, false),
+                stack -> stack.is(Items.GUNPOWDER),
+                com.createtiers.foundation.utility.TierInventoryScan.newBudget(), false,
+                (slot, stack) -> { throw new AssertionError("Unexpected fuel mutation"); });
+        if (!fuel.is(Items.GUNPOWDER) || fuel.getCount() != 1 || fuelStock.getStackInSlot(1).getCount() != 2)
+            helper.fail("Bounded native fuel lookup did not extract exactly one item");
+
+        var payment = new TierSchematicPayment();
+        payment.begin();
+        payment.requirements(new ItemRequirement(java.util.List.of(demand)));
+        if (payment.reserve(demand, java.util.List.of(virtual)) || !payment.unsupported()
+                || !payment.paid().isEmpty())
+            helper.fail("Oversized inventory was not rejected without payment");
+
+        // Charge empty slots and denied simulations while keeping the backing storage constant.
+        final int size = 131072;
+        var sparse = new ItemStackHandler(1) {
+            int reads, simulations;
+            final ItemStack iron = new ItemStack(Items.IRON_INGOT);
+            @Override public int getSlots() { return size; }
+            @Override public ItemStack getStackInSlot(int slot) {
+                reads++;
+                return slot == size - 1 || slot % 1024 == 0 ? iron : ItemStack.EMPTY;
+            }
+            @Override public ItemStack extractItem(int slot, int amount, boolean simulate) {
+                if (!simulate) throw new AssertionError("Discovery consumed stock");
+                simulations++;
+                return slot == size - 1 ? iron.copy() : ItemStack.EMPTY;
+            }
+        };
+        payment.begin();
+        payment.requirements(new ItemRequirement(java.util.List.of(demand)));
+        var runtime = Runtime.getRuntime();
+        long heap = runtime.totalMemory() - runtime.freeMemory();
+        long start = System.nanoTime();
+        boolean found = payment.reserve(demand, java.util.List.of(sparse, sparse));
+        long nanos = System.nanoTime() - start;
+        long heapDelta = runtime.totalMemory() - runtime.freeMemory() - heap;
+        if (!found || payment.unsupported() || sparse.reads != size || sparse.simulations != size / 1024 + 1
+                || !payment.paid().isEmpty() || sparse.iron.getCount() != 1)
+            helper.fail("Sparse discovery skipped stock, repeated work or consumed payment");
+        System.out.println("CT_SPARSE_DISCOVERY:slots=" + sparse.reads + " simulations=" + sparse.simulations
+                + " elapsed_ns=" + nanos + " heap_delta_bytes=" + heapDelta);
+
+        var ordinary = new ItemStackHandler(2);
+        ordinary.setStackInSlot(1, new ItemStack(Items.IRON_INGOT));
+        var two = new ItemRequirement.StackRequirement(new ItemStack(Items.IRON_INGOT, 2),
+                ItemRequirement.ItemUseType.CONSUME);
+        payment.begin();
+        payment.requirements(new ItemRequirement(java.util.List.of(two)));
+        if (payment.reserve(two, java.util.List.of(ordinary, ordinary)) || payment.unsupported())
+            helper.fail("Aliased inventory was double-counted or incorrectly rejected as unsupported");
+        payment.begin();
+        payment.requirements(new ItemRequirement(java.util.List.of(demand)));
+        if (!payment.reserve(demand, java.util.List.of(ordinary)))
+            helper.fail("Ordinary inventory no longer supports exact payment");
     }
 
     static void verifyBlockedRollback(GameTestHelper helper, SchematicannonBlockEntity cannon) {
@@ -171,7 +275,7 @@ final class SchematicCannonPlatform {
         ItemStack tool = new ItemStack(Items.IRON_PICKAXE);
         tool.setDamageValue(4);
         handler.setStackInSlot(0, tool.copy());
-        handler.setStackInSlot(1, new ItemStack(Items.IRON_INGOT));
+        handler.setStackInSlot(1, new ItemStack(Items.IRON_INGOT, 64));
         var wear = new ItemRequirement.StackRequirement(tool.copy(), ItemRequirement.ItemUseType.DAMAGE);
         var consume = new ItemRequirement.StackRequirement(new ItemStack(Items.IRON_INGOT),
                 ItemRequirement.ItemUseType.CONSUME);
@@ -181,7 +285,28 @@ final class SchematicCannonPlatform {
         if (!payment.reserve(wear, java.util.List.of(handler))
                 || !payment.reserve(consume, java.util.List.of(handler)))
             helper.fail("Rollback fixture failed to simulate both requirements");
-        if (payment.consume(wear, cannon) || !payment.failed() || !payment.paid().isEmpty()
+        boolean consumed = payment.consume(wear, cannon);
+        if (payment.awaitingJournal()) {
+            payment.awaitAdmissionForTest();
+            // A hopper takes half the stock while the original intent is pending.
+            handler.setStackInSlot(1, new ItemStack(Items.IRON_INGOT, 32));
+            payment.begin();
+            payment.requirements(new ItemRequirement(java.util.List.of(wear, consume)));
+            if (!payment.reserve(wear, java.util.List.of(handler))
+                    || !payment.reserve(consume, java.util.List.of(handler))
+                    || payment.consume(wear, cannon) || !payment.awaitingJournal()
+                    || !ItemStack.matches(handler.getStackInSlot(0), tool)
+                    || handler.getStackInSlot(1).getCount() != 32)
+                helper.fail("Changed source inventory reused stale durable evidence");
+            payment.awaitAdmissionForTest();
+            payment.begin();
+            payment.requirements(new ItemRequirement(java.util.List.of(wear, consume)));
+            if (!payment.reserve(wear, java.util.List.of(handler))
+                    || !payment.reserve(consume, java.util.List.of(handler)))
+                helper.fail("Rollback fixture could not revalidate its admitted plan");
+            consumed = payment.consume(wear, cannon);
+        }
+        if (consumed || !payment.failed() || !payment.paid().isEmpty()
                 || !(denyInsertion ? handler.getStackInSlot(0).isEmpty() : ItemStack.matches(handler.getStackInSlot(0), tool))
                 || !handler.getStackInSlot(1).is(Items.IRON_INGOT))
             helper.fail("Failed real extraction did not roll back the original undamaged tool");

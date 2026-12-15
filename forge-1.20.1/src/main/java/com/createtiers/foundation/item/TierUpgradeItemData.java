@@ -1,20 +1,15 @@
 package com.createtiers.foundation.item;
 
-import com.createtiers.api.ITieredBlockEntity;
+import com.createtiers.api.TierUpgradeRegistry;
 import com.createtiers.api.Tier;
 import com.createtiers.api.TierRegistry;
 import com.createtiers.foundation.utility.AttachedTierAuthorization;
-import com.createtiers.api.TieredNativeKineticBlock;
-import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
-import com.simibubi.create.content.kinetics.gauge.GaugeBlock;
-import net.minecraft.core.BlockPos;
+import com.createtiers.foundation.utility.UnresolvedTierIdentity;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.block.EntityBlock;
-import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 
 /** Version-specific item storage for registered tier-upgrade variants. */
@@ -42,7 +37,7 @@ public final class TierUpgradeItemData {
     }
 
     public static void setTier(ItemStack stack, Tier tier) {
-        setTier(stack, requireKineticType(stack), tier);
+        setTier(stack, TierUpgradeRegistry.requireKineticType(stack.getItem()), tier);
     }
 
     public static void setTier(ItemStack stack, BlockEntityType<?> type, Tier tier) {
@@ -75,27 +70,30 @@ public final class TierUpgradeItemData {
         return AttachedTierAuthorization.isRegisteredForItem(stack.getItem(), id) ? TierRegistry.get(id) : null;
     }
 
-    private static BlockEntityType<?> requireKineticType(ItemStack stack) {
-        if (!(stack.getItem() instanceof BlockItem blockItem)) {
-            throw new IllegalArgumentException("Tier upgrade target must be a block item");
-        }
-        if (blockItem.getBlock() instanceof GaugeBlock) {
-            throw new IllegalArgumentException("Create gauges are observation devices and cannot be tier-upgraded");
-        }
-        if (blockItem.getBlock() instanceof TieredNativeKineticBlock) {
-            throw new IllegalArgumentException("Native Create Tiers relay blocks already have an intrinsic tier");
-        }
-        if (!(blockItem.getBlock() instanceof EntityBlock entityBlock)) {
-            throw new IllegalArgumentException("Tier upgrade target must have a block entity");
-        }
+    private static CompoundTag identityData(ItemStack stack) {
+        CompoundTag data = BlockItem.getBlockEntityData(stack);
+        return data == null ? new CompoundTag() : data.copy();
+    }
 
-        BlockEntity blockEntity = entityBlock.newBlockEntity(BlockPos.ZERO, blockItem.getBlock().defaultBlockState());
-        if (!(blockEntity instanceof KineticBlockEntity kinetic)) {
-            throw new IllegalArgumentException("Tier upgrade target must be backed by a Create KineticBlockEntity");
+    /** Do not consume inactive identity as an ordinary untiered schematic material. */
+    public static boolean hasUnresolvedIdentity(ItemStack stack) {
+        CompoundTag data = identityData(stack);
+        return data.contains(UnresolvedTierIdentity.KEY)
+                || data.contains(TIER_KEY) && getTier(stack) == null;
+    }
+
+    public static void preserveUnresolved(ItemStack stack, UnresolvedTierIdentity identity) {
+        if (!(stack.getItem() instanceof BlockItem item)
+                || !identity.blockId().equals(BuiltInRegistries.BLOCK.getKey(item.getBlock()))) return;
+        BlockEntityType<?> type;
+        try {
+            type = TierUpgradeRegistry.requireKineticType(stack.getItem());
+        } catch (IllegalArgumentException incompatible) {
+            // A changed block implementation must not make legitimate loot fail.
+            return;
         }
-        if (kinetic instanceof ITieredBlockEntity tiered && tiered.getTier() != null) {
-            throw new IllegalArgumentException("Native Create Tiers blocks already have an intrinsic tier");
-        }
-        return kinetic.getType();
+        CompoundTag data = identityData(stack);
+        identity.write(data);
+        BlockItem.setBlockEntityData(stack, type, data);
     }
 }

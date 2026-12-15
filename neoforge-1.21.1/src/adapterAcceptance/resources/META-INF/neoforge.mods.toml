@@ -1,0 +1,14 @@
+modLoader="javafml"
+loaderVersion="[1,)"
+license="MIT"
+[[mods]]
+modId="ct_adapter_fixture"
+version="1.0.0"
+displayName="Create Tiers Adapter Acceptance Fixture"
+description="Test-only independent native Create addon."
+[[dependencies.ct_adapter_fixture]]
+modId="createtiers"
+type="required"
+versionRange="[0,)"
+ordering="AFTER"
+side="BOTH"

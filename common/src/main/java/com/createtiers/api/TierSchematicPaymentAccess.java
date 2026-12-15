@@ -7,4 +7,5 @@ import java.util.List;
 public interface TierSchematicPaymentAccess {
     List<ItemStack> createtiers$paidMaterials();
     void createtiers$detachRecovery();
+    java.util.UUID createtiers$paymentTransaction();
 }

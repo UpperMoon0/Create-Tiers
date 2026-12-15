@@ -25,6 +25,7 @@ import com.simibubi.create.content.kinetics.belt.BeltPart;
 import com.simibubi.create.content.kinetics.belt.item.BeltConnectorItem;
 import com.simibubi.create.content.kinetics.simpleRelays.ShaftBlock;
 import com.simibubi.create.content.schematics.cannon.LaunchedItem;
+import com.createtiers.foundation.utility.EscrowRecoveryGameTest;
 import com.simibubi.create.content.schematics.cannon.SchematicannonBlockEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -55,11 +56,12 @@ final class SchematicCannonGameTestSupport {
     private final ItemStack connector = AllItems.BELT_CONNECTOR.asStack();
     private final ItemStack gearbox;
     private SchematicannonBlockEntity cannon;
+    private SchematicCannonPlatform.Deployed blueprint;
     private final ChestBlockEntity chest;
     private final ChestBlockEntity other;
 
     static void run(GameTestHelper helper, Tier firstTier, ItemStack intrinsic) {
-        new SchematicCannonGameTestSupport(helper, firstTier, intrinsic).startAddonPayment();
+        new SchematicCannonGameTestSupport(helper, firstTier, intrinsic).startExternalCompletion(false);
     }
 
     private SchematicCannonGameTestSupport(GameTestHelper helper, Tier firstTier, ItemStack intrinsic) {
@@ -80,6 +82,10 @@ final class SchematicCannonGameTestSupport {
         this.first = TierUpgradeItemData.upgradedCopy(plain, firstTier);
         this.second = TierUpgradeItemData.upgradedCopy(plain, secondTier);
         this.gearbox = TierUpgradeItemData.upgradedCopy(AllItems.VERTICAL_GEARBOX.asStack(), firstTier);
+        // Keep falling water from adjacent or previously run fixtures out of
+        // the flight paths. Even a transient fluid change must abort a shot.
+        for (BlockPos pos : BlockPos.betweenClosed(at(0, 3, 0), at(8, 3, 6)))
+            helper.getLevel().setBlock(pos, Blocks.GLASS.defaultBlockState(), 3);
         BlockPos cannonPos = at(7, 1, 4);
         helper.getLevel().setBlock(cannonPos, AllBlocks.SCHEMATICANNON.getDefaultState(), 3);
         cannon = (SchematicannonBlockEntity) helper.getLevel().getBlockEntity(cannonPos);
@@ -193,7 +199,46 @@ final class SchematicCannonGameTestSupport {
                 "Strict predicates merged different NBT/component variants");
     }
 
+    private void startExternalCompletion(boolean removeStock) {
+        BlockPos source = at(1, 1, 3), target = at(2, 1, 3);
+        helper.getLevel().setBlock(source, Blocks.STONE.defaultBlockState(), 3);
+        chest.setItem(0, new ItemStack(Items.STONE));
+        int tickets = EscrowRecoveryGameTest.livePayments(helper.getLevel());
+        deploy(source, new Vec3i(1, 1, 1), target, () -> {
+            cannon.state = SchematicannonBlockEntity.State.RUNNING;
+            await(() -> "createtiersJournalPending".equals(cannon.statusMsg), 100, "journal admission", () -> {
+                require(cannon.missingItem == null, "Journal wait advertised a missing item");
+                require(EscrowRecoveryGameTest.livePayments(helper.getLevel()) == tickets + 1,
+                        "Expected one outstanding journal payment");
+                Runnable complete = () -> completeExternally(source, target, tickets, removeStock);
+                if (removeStock) {
+                    chest.clearContent();
+                    await(() -> missing(new ItemStack(Items.STONE)), 100, "stock removed during admission", complete);
+                } else {
+                    complete.run();
+                }
+            });
+        });
+    }
+
+    private void completeExternally(BlockPos source, BlockPos target, int tickets, boolean removeStock) {
+        helper.getLevel().setBlock(target, Blocks.STONE.defaultBlockState(), 3);
+        await(this::finished, 60, "advance past externally completed target", () -> {
+            require(cannon.missingItem == null, "Skipped target retained missing stock");
+            require(removeStock ? chest.isEmpty() : chest.getItem(0).is(Items.STONE) && chest.getItem(0).getCount() == 1,
+                    "Skipped target consumed payment");
+            require(EscrowRecoveryGameTest.livePayments(helper.getLevel()) == tickets,
+                    "Skipped target leaked its prepared payment");
+            chest.clearContent();
+            helper.getLevel().setBlock(source, Blocks.AIR.defaultBlockState(), 3);
+            helper.getLevel().setBlock(target, Blocks.AIR.defaultBlockState(), 3);
+            if (removeStock) startAddonPayment();
+            else startExternalCompletion(true);
+        });
+    }
+
     private void startAddonPayment() {
+        com.createtiers.foundation.utility.EscrowRecoveryGameTest.run(helper.getLevel(), cannon.getBlockPos().above(6));
         verifyChecklistPreparation();
         verifyAllocationOrders();
         SchematicCannonPlatform.verifyRollback(helper, cannon);
@@ -371,7 +416,7 @@ final class SchematicCannonGameTestSupport {
                                     assertRefunds();
                                     helper.runAfterDelay(3, () -> {
                                         assertRefunds();
-                                        startRemovedCannonBelt(source, false);
+                                        startRemovedCannonBelt(source, false, false);
                                     });
                                 });
                     });
@@ -400,7 +445,7 @@ final class SchematicCannonGameTestSupport {
     }
 
     /** Test both a pending unloaded flight and a flight whose refund is already refused. */
-    private void startRemovedCannonBelt(BlockPos source, boolean recovering) {
+    private void startRemovedCannonBelt(BlockPos source, boolean recovering, boolean handoff) {
         var level = helper.getLevel();
         BlockPos cannonPos = cannon.getBlockPos();
         clearRecoveryDrops(cannonPos);
@@ -422,6 +467,24 @@ final class SchematicCannonGameTestSupport {
                         LaunchedItem flight = SchematicCannonPlatform.roundTrip(cannon.flyingBlocks.get(0), level);
                         cannon.flyingBlocks.set(0, flight);
                         flight.ticksRemaining = 0;
+                        if (handoff) {
+                            var belt = (LaunchedItem.ForBelt) flight;
+                            EscrowRecoveryGameTest.attached(level, cannonPos.above(8), belt);
+                            try (var gate = SchematicCannonPlatform.denyRecoverySpawns(level, cannonPos.above(8),
+                                    stack -> stack.is(Items.EMERALD))) {
+                                EscrowRecoveryGameTest.betweenBatches(level, cannonPos.above(8), belt, true);
+                                require(gate.attempts() > 0, "Expected a denied attached receipt spawn");
+                            }
+                            level.setBlock(target.east(2), Blocks.BEDROCK.defaultBlockState(), 3);
+                            EscrowRecoveryGameTest.removeDuringSpawn(level, cannonPos, belt);
+                            recreateCannon(cannonPos);
+                            assertRefunds();
+                            SchematicCannonPlatform.reloadRecovery(level);
+                            TierSchematicEscrowData.tick(level);
+                            assertRefunds();
+                            startPartialRollback(source, PartialRollback.OWNED);
+                            return;
+                        }
                         try (var gate = SchematicCannonPlatform.denyRecoverySpawns(level, cannonPos,
                                 s -> isBeltReceipt(s) || ItemStack.matches(tool(4), s))) {
                             if (recovering) {
@@ -472,8 +535,7 @@ final class SchematicCannonGameTestSupport {
                                                 : level.isEmptyBlock(target.east(i)),
                                         "Detached flight placed or modified a destination");
                         }
-                        if (recovering) startPartialRollback(source, PartialRollback.OWNED);
-                        else startRemovedCannonBelt(source, true);
+                        startRemovedCannonBelt(source, true, recovering);
                     });
         });
     }
@@ -594,9 +656,10 @@ final class SchematicCannonGameTestSupport {
                         require(TierSchematicEscrowData.get(level).pendingAt(cannonPos) == 0,
                                 "Completed/conflicted rollback remained in automatic recovery");
                         recreateCannon(cannonPos);
-                        if (mode == PartialRollback.REPLACED_BLOCK)
+                        if (mode == PartialRollback.REPLACED_BLOCK) {
+                            blueprint.cleanup();
                             GameTestSupport.succeed(helper, "schematic-attached-tier-payment-and-safe-data");
-                        else startPartialRollback(source, PartialRollback.values()[mode.ordinal() + 1]);
+                        } else startPartialRollback(source, PartialRollback.values()[mode.ordinal() + 1]);
                     });
         });
     }
@@ -812,14 +875,21 @@ final class SchematicCannonGameTestSupport {
     }
 
     private void deploy(BlockPos source, Vec3i size, BlockPos target, Runnable ready) {
-        SchematicCannonPlatform.Deployed deployed = SchematicCannonPlatform.blueprint(helper.getLevel(), source, size, target);
+        // Native paper/checklist ticks can reopen the file after the initial
+        // ready state. Retain it through the complete shot and any reloads.
+        // A failed flight can leave an old blueprint in the input. Create
+        // reopens it on the paper tick, so explicitly unload it before swapping.
+        require(cannon.flyingBlocks.isEmpty(), "Cannot replace a blueprint during a paid flight");
+        cannon.inventory.setStackInSlot(0, ItemStack.EMPTY);
+        cannon.printer.resetSchematic();
+        if (blueprint != null) blueprint.cleanup();
+        blueprint = SchematicCannonPlatform.blueprint(helper.getLevel(), source, size, target);
         cannon.inventory.setStackInSlot(1, ItemStack.EMPTY);
-        cannon.inventory.setStackInSlot(0, deployed.stack());
+        cannon.inventory.setStackInSlot(0, blueprint.stack());
         cannon.state = SchematicannonBlockEntity.State.RUNNING;
         await(() -> cannon.printer.isLoaded() && cannon.state == SchematicannonBlockEntity.State.PAUSED
                         && "ready".equals(cannon.statusMsg),
                 100, "deployed blueprint initialization", () -> {
-                    deployed.cleanup();
                     cannon.updateChecklist();
                     ready.run();
                 });
@@ -845,7 +915,8 @@ final class SchematicCannonGameTestSupport {
         var entity = helper.getLevel().getBlockEntity(pos);
         require(AllBlocks.BELT.has(state) && state.getValue(BeltBlock.PART) != BeltPart.MIDDLE
                         && sameMaterial(expected, BeltPulleySourcePolicy.sourceStack(entity)),
-                "Printed pulley lost its paid source identity at " + pos);
+                "Printed pulley lost its paid source identity at " + pos + " state=" + state
+                        + " expected=" + expected + " status=" + cannon.statusMsg);
         var shaftDrops = Block.getDrops(state, helper.getLevel(), pos, entity).stream()
                 .filter(BeltPulleySourcePolicy::isShaftStack).toList();
         require(shaftDrops.size() == 1 && shaftDrops.get(0).getCount() == 1 && sameMaterial(expected, shaftDrops.get(0)),

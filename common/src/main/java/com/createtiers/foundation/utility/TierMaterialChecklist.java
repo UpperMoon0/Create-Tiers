@@ -91,7 +91,7 @@ public final class TierMaterialChecklist {
     }
 
     private void charge(long work) {
-        if (work > TierMaterialAllocation.WORK_LIMIT - preparationWork) throw new PreparationLimit();
+        if (work < 0 || work > TierMaterialAllocation.WORK_LIMIT - preparationWork) throw new PreparationLimit();
         preparationWork += work;
     }
 
@@ -101,6 +101,22 @@ public final class TierMaterialChecklist {
         costs.clear();
         indexed.clear();
         stock.clear();
+    }
+
+    /** Charge inventory discovery against the same budget used by checklist preparation and allocation. */
+    public boolean chargeInventoryWork(long work) {
+        if (preparationUnsupported) return false;
+        try {
+            charge(work);
+            return true;
+        } catch (PreparationLimit limit) {
+            unsupported();
+            return false;
+        }
+    }
+
+    public void markInventoryUnsupported() {
+        unsupported();
     }
 
     private TierMaterialAllocation.Plan allocation() {

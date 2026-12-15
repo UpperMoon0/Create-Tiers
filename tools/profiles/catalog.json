@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "profiles": [
+    {
+      "id": "atm10-8.7",
+      "name": "All the Mods 10",
+      "version": "8.7",
+      "target": "neoforge-1.21.1",
+      "loader": "21.1.268",
+      "create": "6.0.10",
+      "provider": {"kind": "curseforge", "project": 925200, "release": 10130060, "server": 10130202, "url": "https://www.curseforge.com/minecraft/modpacks/all-the-mods-10/files/10130202"},
+      "heap_mib": 8192
+    },
+    {
+      "id": "craftoria-1.37.0",
+      "name": "Craftoria",
+      "version": "1.37.0",
+      "target": "neoforge-1.21.1",
+      "loader": null,
+      "create": "6.0.10",
+      "provider": {"kind": "curseforge", "project": 1039252, "release": 8874369, "server": 8874371, "url": "https://www.curseforge.com/minecraft/modpacks/craftoria/files/8874371"},
+      "heap_mib": 8192
+    },
+    {
+      "id": "ftb-continuum-2-1.0.4",
+      "name": "FTB Continuum 2",
+      "version": "1.0.4",
+      "target": "neoforge-1.21.1",
+      "loader": null,
+      "create": "6.0.10",
+      "provider": {"kind": "ftb", "project": 136, "release": 100677, "url": "https://www.feed-the-beast.com/modpacks/136-ftb-continuum-2/versions"},
+      "heap_mib": 8192
+    },
+    {
+      "id": "cozy-create-1.0.0",
+      "name": "Cozy Create",
+      "version": "1.0.0",
+      "target": "forge-1.20.1",
+      "loader": "47.4.28",
+      "create": "6.0.8",
+      "provider": {"kind": "curseforge", "project": 971322, "release": 10207100, "url": "https://www.curseforge.com/minecraft/modpacks/cozy-create/files/10207100"},
+      "heap_mib": 6144
+    }
+  ]
+}

@@ -34,6 +34,7 @@ public class CreateTiersBinding {
                 throw new IllegalArgumentException("Create Tiers tier entry #" + index + " cannot be null");
             }
 
+            BatchRegistrationSchema.validateTier(tierData, index);
             String name = requireString(tierData, "name", index);
             int maxRPM = requireNumber(tierData, "maxRPM", index);
             int maxSU = requireNumber(tierData, "maxSU", index);
@@ -42,7 +43,11 @@ public class CreateTiersBinding {
             String displayName = optionalString(tierData, "displayName", name, index);
 
             ResourceLocation id = ResourceLocation.fromNamespaceAndPath("createtiers", name);
-            Tier tier = createTier(name, maxRPM, maxSU, shaftColor, cogwheelColor, displayName);
+            Tier tier = Tier.builder().name(name).maxRPM(maxRPM).maxSU(maxSU)
+                    .shaftColor(shaftColor).cogwheelColor(cogwheelColor).displayName(displayName)
+                    .specialized(optionalBoolean(tierData, "specialized", false, index))
+                    .components(BatchRegistrationSchema.components(tierData, index))
+                    .visuals(BatchRegistrationSchema.visuals(tierData, index)).build();
             if (registrations.putIfAbsent(id, tier) != null) {
                 throw fieldError(index, "name", "duplicates another tier in this batch");
             }
@@ -121,9 +126,10 @@ public class CreateTiersBinding {
             if (data == null) {
                 throw new IllegalArgumentException("Create Tiers tier upgrade entry #" + index + " cannot be null");
             }
+            BatchRegistrationSchema.validateUpgrade(data, index);
             registrations.add(new TierUpgradeRegistry.Registration(
-                    parseResourceLocation(requireUpgradeString(data, "item", index), "item", false),
-                    parseResourceLocation(requireUpgradeString(data, "tier", index), "tier", true),
+                    parseUpgradeId(data, "item", index, false),
+                    parseUpgradeId(data, "tier", index, true),
                     optionalBoolean(data, "defaultRecipe", true, index)));
         }
 
@@ -218,6 +224,16 @@ public class CreateTiersBinding {
             throw upgradeFieldError(index, key, "must be a non-empty string");
         }
         return string;
+    }
+
+    private static ResourceLocation parseUpgradeId(Map<String, Object> data, String field,
+            int index, boolean defaultTierNamespace) {
+        String value = requireUpgradeString(data, field, index);
+        try {
+            return parseResourceLocation(value, field, defaultTierNamespace);
+        } catch (IllegalArgumentException e) {
+            throw upgradeFieldError(index, field, e.getMessage());
+        }
     }
 
     private static boolean optionalBoolean(Map<String, Object> data, String key, boolean fallback, int index) {

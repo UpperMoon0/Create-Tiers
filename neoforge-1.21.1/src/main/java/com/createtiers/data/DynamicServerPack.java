@@ -5,6 +5,7 @@ import com.createtiers.Compat;
 import com.createtiers.CreateTiers;
 import com.createtiers.api.Tier;
 import com.createtiers.api.TierRegistry;
+import com.createtiers.api.TierComponentFamily;
 import com.createtiers.api.TierUpgradeRegistry;
 import com.createtiers.registry.CreateEncasingVariants;
 import net.minecraft.network.chat.Component;
@@ -102,12 +103,14 @@ public class DynamicServerPack implements PackResources {
         safeNbt.addProperty("replace", false);
         var safeNbtBlocks = new com.google.gson.JsonArray();
         for (Tier tier : TierRegistry.getAllTiers()) {
-            safeNbtBlocks.add("createtiers:rotation_speed_controller_" + tier.getName());
+            if (tier.generates(TierComponentFamily.CONTROLS))
+                safeNbtBlocks.add("createtiers:rotation_speed_controller_" + tier.getName());
         }
         safeNbt.add("values", safeNbtBlocks);
         TAGS.put(Compat.rl("create", BLOCK_TAG_ROOT + "/safe_nbt"), safeNbt);
 
         for (Tier tier : TierRegistry.getAllTiers()) {
+            if (!tier.generates(TierComponentFamily.SHAFTS)) continue;
             JsonObject shaftTag = new JsonObject();
             shaftTag.addProperty("replace", false);
             var values = new com.google.gson.JsonArray();
@@ -119,75 +122,66 @@ public class DynamicServerPack implements PackResources {
     }
 
     private static void addTierBlocks(com.google.gson.JsonArray blocks, Tier tier) {
-        String name = tier.getName();
-        blocks.add("createtiers:shaft_" + name);
-        blocks.add("createtiers:powered_shaft_" + name);
-        blocks.add("createtiers:cogwheel_" + name);
-        blocks.add("createtiers:large_cogwheel_" + name);
-        blocks.add("createtiers:gearbox_" + name);
-
-        CreateEncasingVariants.shaftVariants()
-                .forEach(variant -> blocks.add("createtiers:" + variant.sourcePath() + "_" + name));
-        CreateEncasingVariants.cogwheelVariants()
-                .forEach(variant -> blocks.add("createtiers:" + variant.sourcePath() + "_" + name));
-        CreateEncasingVariants.largeCogwheelVariants()
-                .forEach(variant -> blocks.add("createtiers:" + variant.sourcePath() + "_" + name));
-
-        blocks.add("createtiers:clutch_" + name);
-        blocks.add("createtiers:gearshift_" + name);
-        blocks.add("createtiers:encased_chain_drive_" + name);
-        blocks.add("createtiers:adjustable_chain_gearshift_" + name);
-        blocks.add("createtiers:rotation_speed_controller_" + name);
-        blocks.add("createtiers:metal_girder_encased_shaft_" + name);
+        addFamilyBlocks(blocks, tier, false);
     }
 
     private static void addAxeOrPickaxeTierBlocks(com.google.gson.JsonArray blocks, Tier tier) {
-        String name = tier.getName();
+        addFamilyBlocks(blocks, tier, true);
+    }
 
-        // Mirror the corresponding upstream Create registrations using axeOrPickaxe().
-        blocks.add("createtiers:cogwheel_" + name);
-        blocks.add("createtiers:large_cogwheel_" + name);
-        blocks.add("createtiers:gearbox_" + name);
-
-        CreateEncasingVariants.shaftVariants()
-                .forEach(variant -> blocks.add("createtiers:" + variant.sourcePath() + "_" + name));
-        CreateEncasingVariants.cogwheelVariants()
-                .forEach(variant -> blocks.add("createtiers:" + variant.sourcePath() + "_" + name));
-        CreateEncasingVariants.largeCogwheelVariants()
-                .forEach(variant -> blocks.add("createtiers:" + variant.sourcePath() + "_" + name));
-
-        blocks.add("createtiers:clutch_" + name);
-        blocks.add("createtiers:gearshift_" + name);
-        blocks.add("createtiers:encased_chain_drive_" + name);
-        blocks.add("createtiers:adjustable_chain_gearshift_" + name);
-        blocks.add("createtiers:rotation_speed_controller_" + name);
+    private static void addFamilyBlocks(com.google.gson.JsonArray blocks, Tier tier, boolean axe) {
+        String suffix = "_" + tier.getName();
+        if (tier.generates(TierComponentFamily.SHAFTS)) {
+            if (!axe) {
+                blocks.add("createtiers:shaft" + suffix);
+                blocks.add("createtiers:powered_shaft" + suffix);
+                blocks.add("createtiers:metal_girder_encased_shaft" + suffix);
+            }
+            CreateEncasingVariants.shaftVariants().forEach(v -> blocks.add("createtiers:" + v.sourcePath() + suffix));
+        }
+        if (tier.generates(TierComponentFamily.COGWHEELS)) {
+            blocks.add("createtiers:cogwheel" + suffix);
+            blocks.add("createtiers:large_cogwheel" + suffix);
+            CreateEncasingVariants.cogwheelVariants().forEach(v -> blocks.add("createtiers:" + v.sourcePath() + suffix));
+            CreateEncasingVariants.largeCogwheelVariants().forEach(v -> blocks.add("createtiers:" + v.sourcePath() + suffix));
+        }
+        if (tier.generates(TierComponentFamily.GEARBOXES)) blocks.add("createtiers:gearbox" + suffix);
+        if (tier.generates(TierComponentFamily.CONTROLS)) {
+            blocks.add("createtiers:clutch" + suffix);
+            blocks.add("createtiers:gearshift" + suffix);
+            blocks.add("createtiers:encased_chain_drive" + suffix);
+            blocks.add("createtiers:adjustable_chain_gearshift" + suffix);
+            blocks.add("createtiers:rotation_speed_controller" + suffix);
+        }
     }
 
     private static void generateLootTables() {
         for (Tier tier : TierRegistry.getAllTiers()) {
             String name = tier.getName();
-            generateBlockLootTable("shaft_" + name);
-            generateBlockLootTable("cogwheel_" + name);
-            generateBlockLootTable("large_cogwheel_" + name);
-            generateBlockLootTable("gearbox_" + name);
-
-            for (CreateEncasingVariants.Variant variant : CreateEncasingVariants.shaftVariants()) {
-                generateEncasedBlockLootTable(variant.sourcePath() + "_" + name, "shaft_" + name);
+            if (tier.generates(TierComponentFamily.SHAFTS)) {
+                generateBlockLootTable("shaft_" + name);
+                generateReplacementLootTable("powered_shaft_" + name, "shaft_" + name);
+                for (var variant : CreateEncasingVariants.shaftVariants())
+                    generateReplacementLootTable(variant.sourcePath() + "_" + name, "shaft_" + name);
+                generateMultiDropLootTable("metal_girder_encased_shaft_" + name,
+                        "create:metal_girder", CreateTiers.MOD_ID + ":shaft_" + name);
             }
-            for (CreateEncasingVariants.Variant variant : CreateEncasingVariants.cogwheelVariants()) {
-                generateEncasedBlockLootTable(variant.sourcePath() + "_" + name, "cogwheel_" + name);
+            if (tier.generates(TierComponentFamily.COGWHEELS)) {
+                generateBlockLootTable("cogwheel_" + name);
+                generateBlockLootTable("large_cogwheel_" + name);
+                for (var variant : CreateEncasingVariants.cogwheelVariants())
+                    generateReplacementLootTable(variant.sourcePath() + "_" + name, "cogwheel_" + name);
+                for (var variant : CreateEncasingVariants.largeCogwheelVariants())
+                    generateReplacementLootTable(variant.sourcePath() + "_" + name, "large_cogwheel_" + name);
             }
-            for (CreateEncasingVariants.Variant variant : CreateEncasingVariants.largeCogwheelVariants()) {
-                generateEncasedBlockLootTable(variant.sourcePath() + "_" + name, "large_cogwheel_" + name);
+            if (tier.generates(TierComponentFamily.GEARBOXES)) generateBlockLootTable("gearbox_" + name);
+            if (tier.generates(TierComponentFamily.CONTROLS)) {
+                generateBlockLootTable("clutch_" + name);
+                generateBlockLootTable("gearshift_" + name);
+                generateBlockLootTable("encased_chain_drive_" + name);
+                generateBlockLootTable("adjustable_chain_gearshift_" + name);
+                generateBlockLootTable("rotation_speed_controller_" + name);
             }
-
-            generateBlockLootTable("clutch_" + name);
-            generateBlockLootTable("gearshift_" + name);
-            generateBlockLootTable("encased_chain_drive_" + name);
-            generateBlockLootTable("adjustable_chain_gearshift_" + name);
-            generateBlockLootTable("rotation_speed_controller_" + name);
-            generateMultiDropLootTable("metal_girder_encased_shaft_" + name,
-                    "create:metal_girder", CreateTiers.MOD_ID + ":shaft_" + name);
         }
     }
 
@@ -199,6 +193,7 @@ public class DynamicServerPack implements PackResources {
                 throw new IllegalStateException("Tier upgrade references missing finalized tier: " + upgrade.tierId());
             }
 
+            TierUpgradeRegistry.validateDefaultRecipe(upgrade, tier);
             JsonObject recipe = new JsonObject();
             recipe.addProperty("type", CreateTiers.MOD_ID + ":tier_upgrade");
             recipe.addProperty("tier", upgrade.tierId().toString());
@@ -210,10 +205,11 @@ public class DynamicServerPack implements PackResources {
             ingredients.add(shaft);
             recipe.add("ingredients", ingredients);
 
-            String path = RECIPE_ROOT + "/tier_upgrade/"
-                    + upgrade.tierId().getNamespace() + "/" + upgrade.tierId().getPath() + "/"
-                    + upgrade.itemId().getNamespace() + "/" + upgrade.itemId().getPath();
-            RECIPES.put(Compat.rl(CreateTiers.MOD_ID, path), recipe);
+            String path = RECIPE_ROOT + "/" + GeneratedUpgradeRecipeIds.path(upgrade.tierId(), upgrade.itemId());
+            ResourceLocation id = Compat.rl(CreateTiers.MOD_ID, path);
+            if (RECIPES.putIfAbsent(id, recipe) != null) {
+                throw new IllegalStateException("Duplicate generated tier upgrade recipe: " + id);
+            }
         }
     }
 
@@ -223,7 +219,7 @@ public class DynamicServerPack implements PackResources {
                 createSingleDropLootTable(CreateTiers.MOD_ID + ":" + blockName));
     }
 
-    private static void generateEncasedBlockLootTable(String encasedBlockName, String dropBlockName) {
+    private static void generateReplacementLootTable(String encasedBlockName, String dropBlockName) {
         LOOT_TABLES.put(
                 Compat.rl(CreateTiers.MOD_ID, LOOT_TABLE_ROOT + "/blocks/" + encasedBlockName),
                 createSingleDropLootTable(CreateTiers.MOD_ID + ":" + dropBlockName));

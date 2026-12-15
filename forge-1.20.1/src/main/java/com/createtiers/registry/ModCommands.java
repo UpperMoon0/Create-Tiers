@@ -15,9 +15,12 @@ public class ModCommands {
     
     @SubscribeEvent
     public static void registerCommands(RegisterCommandsEvent event) {
+        com.createtiers.data.ProfileReload.register(event.getDispatcher(),
+                (server, id) -> server.getRecipeManager().byKey(id).orElse(null));
         event.getDispatcher().register(
             Commands.literal("createtiers")
-                .requires(source -> source.hasPermission(2)) // Requires OP level 2
+                .requires(source -> source.hasPermission(2))
+                .then(com.createtiers.foundation.utility.TierSchematicRecoveryCommands.command()) // Requires OP level 2
                 .then(Commands.literal("dumpdata")
                     .executes(context -> {
                         try {

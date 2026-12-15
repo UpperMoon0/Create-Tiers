@@ -15,7 +15,12 @@ import forge_production_acceptance
 class LocalJavaInstallTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.java = self.root / "java"
+        # Exercise the actual worker with the in-process fake launcher. Windows
+        # normally spawns a child, which cannot inherit unittest mocks.
+        if sys.platform == "win32":
+            self.enterContext(patch("graphics_platform.install_in_child",
+                side_effect=lambda *a, **kw: client_acceptance.install_with_local_java(*a, **kw, _worker=True)))
+        self.java = self.root / ("java.exe" if sys.platform == "win32" else "java")
         self.java.write_text("fixture")
         self.java.chmod(0o755)
         self.installation = self.root / "game"

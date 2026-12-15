@@ -2,6 +2,39 @@
 
 ## Unreleased
 
+## 0.3.2
+
+### Added
+
+- Optional client visual role catalog for pack authors via `-Dcreatetiers.dumpVisualRoles=true` (#16).
+- Opt-in independent RPM and SU specialization; ordinary monotonic tier progression remains the default (#17).
+- Selectable shaft, cogwheel, gearbox and control component families, including attached-upgrade-only tiers (#17).
+- Per-tier semantic texture, generated model and partial overrides, with per-model material choices and independent shaft/cogwheel tint controls (#16).
+- Validated Java addon adapters for explicit kinetic components, placement, replacement provenance, authored loot and visual policies (#18).
+- Dedicated-world crash/restart, migration, physical network chunk eviction, client handshake, modpack smoke and benchmark fixtures; independent acceptance sharding and revision-bound evidence (#19).
+
+### Fixed
+
+- Forge now rejects mismatched tier and upgrade definitions during login, before the player enters the world (#19).
+- Validate the native rotation speed controller and adapter source without reading Create server configuration during NeoForge client startup (#18, #27).
+- Prevent a single-player crash when loading generated speed controller recipes before Create's server configuration is ready (#18, #27).
+- Keep the RPM editor title and hint sharp when menu background blur is enabled (#27).
+- Restore stress, member counts and unloaded tier limits even when the first chunk to load predates the network's first tier. Prevent stale power and rotation after removing or replacing a generator at the same position (#11).
+- Resume Schematicannon printing when another player completes a target while the cannon waits for materials (#24–26).
+- Preserve inactive tier/source identity and prevent unintentional removal of generated registry IDs from existing worlds (#12).
+- Index finalized tier and block alias lookups, reject unknown KubeJS fields atomically, and avoid generated recipe/translation key collisions (#13–15, #28).
+- Preserve authorized attached item identity in state-level and contraption loot, honor authored powered-shaft loot, and normalize powered shafts during capture (#20–23).
+- Bound schematic inventory discovery, allocation, compensation and fuel lookups; add durable payment intent, unclean-shutdown quarantine and audited operator acknowledgement (#24–26).
+- Use a compact signed RPM editor for tier-upgraded creative motors as well as controllers (#27).
+- Protect journal frame headers independently from payloads; preserve the original journal on corrupt or untrusted legacy data. Release completed payment evidence and futures while retaining replay identities and pending escrow (#25–26).
+- Show copyable escrow entry/parent UUIDs and quarantine state, document fingerprint-based operator recovery, and test acknowledged stale flight/refund replay after a real restart (#19, #26).
+
+### Compatibility notes
+
+- Preserve existing tier and generated registry IDs during migration. The world manifest detects removed native component families; back up and explicitly migrate a world before changing those IDs.
+- Optional visual declarations fall back to generated assets when resources are missing. Addon adapters require exact declared compatibility; generic attached upgrades do not guarantee addon-specific transformations.
+- Ambiguous schematic crash transactions are quarantined for operator reconciliation, never speculatively refunded.
+
 ## 0.3.1
 
 ### Fixed

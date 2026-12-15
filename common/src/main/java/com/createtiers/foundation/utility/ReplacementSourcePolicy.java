@@ -1,6 +1,7 @@
 package com.createtiers.foundation.utility;
 
 import com.createtiers.api.TieredNativeKineticBlock;
+import com.createtiers.api.TierComponentAdapters;
 import com.createtiers.content.kinetics.TieredShaftBlock;
 import com.simibubi.create.AllBlocks;
 import com.simibubi.create.content.decoration.girder.GirderEncasedShaftBlock;
@@ -36,6 +37,11 @@ public final class ReplacementSourcePolicy {
         if (replacement instanceof TieredNativeKineticBlock) {
             return false;
         }
+
+        ResourceLocation replacementId = BuiltInRegistries.BLOCK.getKey(replacement);
+        if (replacementId == null) return false;
+        if (!"create".equals(replacementId.getNamespace()))
+            return TierComponentAdapters.isReplacement(replacementState, source);
 
         if (AllBlocks.BELT.has(replacementState)) {
             return replacementState.hasProperty(BeltBlock.PART)

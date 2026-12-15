@@ -34,7 +34,9 @@ MAX_FILES = 30000
 def toolchain(java: Path) -> dict:
     java = java.resolve(strict=True)
     root = java.parent.parent
-    return {name: digest(root / name) for name in ("release", "bin/java", "lib/server/libjvm.so")}
+    inputs = ("release", "bin/java.exe", "bin/server/jvm.dll") if os.name == "nt" else (
+        "release", "bin/java", "lib/server/libjvm.so")
+    return {name: digest(root / name) for name in inputs}
 
 
 def strip_capture(text: str) -> str:
@@ -95,11 +97,18 @@ class Exporter:
         return f"{RUNTIME}/{relative}"
 
     def normalize(self, text: str) -> str:
-        text = text.replace(str(self.origin), CASE)
+        if os.name == "nt":
+            # Gradle may quote backslashes in @files or use slash-separated
+            # paths. Only canonicalize paths rooted in this producer's inputs.
+            for base in (self.origin, *self.roots.values()):
+                for prefix in (str(base).replace("\\", "\\\\"), str(base)):
+                    text = re.sub(re.escape(prefix) + r"""[^\s"':;,<>|(){}\[\]]*""",
+                                  lambda m: Path(m.group()).as_posix(), text)
+        text = text.replace(self.origin.as_posix(), CASE)
         # Resolve the most specific declared root first. The capture path is
         # inside its own root and must not be confused with the world.
         for name, root in sorted(self.roots.items(), key=lambda item: -len(str(item[1]))):
-            pattern = re.compile(re.escape(str(root)) + PATH_SUFFIX)
+            pattern = re.compile(re.escape(root.as_posix()) + PATH_SUFFIX)
             text = pattern.sub(lambda match: self.copy(Path(match.group()), name), text)
         return text
 
@@ -178,7 +187,15 @@ def materialize(bundle: Path, output: Path, *, target: str, revision: str, java:
     runtime = (output / "files").resolve()
     origin = (output / "placeholder-world").resolve()
 
-    def expand(value: str) -> str:
+    def expand(value: str, *, argfile: bool = False) -> str:
+        # Inside quoted Java @files, a single Windows backslash introduces
+        # escapes (including newline and tab). Keep argv and other files native.
+        if argfile:
+            return value.replace(RUNTIME, runtime.as_posix()).replace(CASE, origin.as_posix()).replace(
+                JAVA, java.resolve().as_posix())
+        if os.name == "nt":
+            value = re.sub(re.escape(RUNTIME) + PATH_SUFFIX,
+                           lambda m: str(runtime / relative(m.group(1)[1:])), value)
         return value.replace(RUNTIME, str(runtime)).replace(CASE, str(origin)).replace(JAVA, str(java.resolve()))
 
     for name in data["directories"]:
@@ -187,7 +204,7 @@ def materialize(bundle: Path, output: Path, *, target: str, revision: str, java:
         dest = runtime / relative(name)
         dest.parent.mkdir(parents=True, exist_ok=True)
         if name in data["text"]:
-            dest.write_text(expand(src.read_text(encoding="utf-8")), encoding="utf-8")
+            dest.write_text(expand(src.read_text(encoding="utf-8"), argfile=name.endswith(".args")), encoding="utf-8")
         else:
             # The producer archive has been independently rehashed. Hardlinks
             # avoid duplicating immutable classpath bytes on this shard.

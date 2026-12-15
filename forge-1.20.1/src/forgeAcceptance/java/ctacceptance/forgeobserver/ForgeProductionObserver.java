@@ -3,6 +3,8 @@ package ctacceptance.forgeobserver;
 import com.google.gson.Gson;
 import ctacceptance.observer.PartialOrientationChecks;
 import ctacceptance.observer.HardwareFrame;
+import ctacceptance.observer.VisualCustomizationChecks;
+import ctacceptance.fixture.VisualFixtureTier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.core.BlockPos;
@@ -47,6 +49,7 @@ import java.util.concurrent.CompletableFuture;
 @Mod(ForgeProductionObserver.MOD_ID)
 @Mod.EventBusSubscriber(modid = ForgeProductionObserver.MOD_ID, value = Dist.CLIENT)
 public final class ForgeProductionObserver {
+    private static final ctacceptance.observer.RpmInteractionChecks RPM = new ctacceptance.observer.RpmInteractionChecks();
     public static final String MOD_ID = "ct_forge_production_observer";
     private static final ResourceLocation TIER_ID = new ResourceLocation("createtiers", "production_acceptance");
     private static final ResourceLocation SHAFT_ID = new ResourceLocation("create", "shaft");
@@ -58,6 +61,9 @@ public final class ForgeProductionObserver {
             "simple-production-drop", "survival-tool-break", "single-preserved-drop", "dropped-item-replaced");
     private static Object seededTier;
     private static boolean requestedWorld;
+    private static boolean customVisuals, rpmVerified;
+    private static int visualReloads;
+    private static CompletableFuture<Void> visualReload;
     private static String lastScreen;
     private static boolean finished;
     private static CompletableFuture<Map<String, Object>> checks;
@@ -76,6 +82,7 @@ public final class ForgeProductionObserver {
             Class.forName("com.createtiers.api.TierUpgradeRegistry")
                     .getMethod("register", ResourceLocation.class, ResourceLocation.class, boolean.class)
                     .invoke(null, SHAFT_ID, TIER_ID, false);
+            customVisuals = VisualFixtureTier.register();
             System.out.println("CT_FORGE_PRODUCTION_TIER_SEEDED");
         } catch (ReflectiveOperationException failure) {
             throw new IllegalStateException("CT_FORGE_PRODUCTION_SETUP_FAILED", failure);
@@ -110,6 +117,12 @@ public final class ForgeProductionObserver {
                                 .getHolderOrThrow(WorldPresets.FLAT).value().createWorldDimensions());
                 return;
             }
+            if (customVisuals && !rpmVerified && checks != null && checks.isDone() && mc.level != null && mc.player != null) {
+                checks.join();
+                rpmVerified = RPM.advance(mc);
+                if (rpmVerified)
+                    publish("signed-rpm.txt", "motor and controller, stock and upgraded, 16 signed server confirmations");
+            }
             if (checks != null || mc.level == null || mc.player == null || mc.getSingleplayerServer() == null) return;
             var server = mc.getSingleplayerServer();
             var playerId = mc.player.getUUID();
@@ -130,12 +143,28 @@ public final class ForgeProductionObserver {
 
     @SubscribeEvent
     public static void afterWorldHud(RenderGuiEvent.Post event) {
-        if (finished || checks == null || !checks.isDone()) return;
+        if (finished || (customVisuals && !rpmVerified) || checks == null || !checks.isDone()) return;
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null || mc.screen != null || mc.getOverlay() != null) return;
         try {
             Map<String, Object> result = checks.join();
             PartialOrientationChecks.verify();
+            if (customVisuals) {
+                if (visualReload != null) {
+                    if (!visualReload.isDone()) return;
+                    visualReload.join();
+                    visualReload = null;
+                    visualReloads++;
+                }
+                if (!VisualCustomizationChecks.verify(mc, "production_acceptance"))
+                    throw new AssertionError("Visual fixture did not exercise the candidate");
+                publish("custom-visuals-after-reload-" + visualReloads + ".txt",
+                        "independent baked shaft/item sprites, partial override, neutral tint and unchanged control");
+                if (visualReloads < 2) {
+                    visualReload = mc.reloadResourcePacks();
+                    return;
+                }
+            }
             publish("partial-orientation.txt", "actual upstream helper: source Y aligns to positive X/Y/Z; center 0.5/0.5/0.5 preserved");
             HardwareFrame.capture(mc, Path.of(EVIDENCE));
             publish("survival-drop.json", new Gson().toJson(result));

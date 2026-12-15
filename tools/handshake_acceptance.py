@@ -26,17 +26,23 @@ def local_port() -> int:
         sock.bind(("127.0.0.1", 0))
         return sock.getsockname()[1]
 
-def mismatch_evidence(text: str) -> bool:
-    # Reject ordinary network failures. A native diagnostic must actually
-    # refer to the removed tier/registry, or report registry synchronization
-    # failure during the observed connection. Server join count is checked
-    # independently by the live fixture.
-    return any(
-        (re.search(r"createtiers:.*acceptance_low|createtiers:.*registry", line, re.I)
-         and re.search(r"missing|unknown|unregistered|mismatch|failed|reject", line, re.I))
-        or re.search(r"failed to synchroni[sz]e registry data|registry.*(mismatch|missing entries|failed to load)", line, re.I)
-        for line in text.splitlines()
-    )
+def mismatch_evidence(text: str, target: str) -> bool:
+    if target == "forge-1.20.1":
+        return bool(re.search(r"Channels \[createtiers:registry\] rejected their (?:server|client) side version number", text))
+    return target == "neoforge-1.21.1" and any(
+        "registries with unknown keys" in line and re.search(r"createtiers:[a-z_]+_acceptance_low\b", line)
+        for line in text.splitlines())
+
+
+def verify_reconnect(text: str) -> None:
+    if "You logged in from another location" in text or "multiplayer.disconnect.duplicate_login" in text:
+        raise RuntimeError("Second join replaced a live session")
+    events = re.findall(r"CT_WORLD_ACCEPTANCE_(JOIN|LEAVE):(\d+):([0-9a-f-]{36})", text)
+    if ([(kind, number) for kind, number, _ in events] !=
+            [("JOIN", "1"), ("LEAVE", "1"), ("JOIN", "2"), ("LEAVE", "2")]
+            or len({player for _, _, player in events}) != 1):
+        raise RuntimeError(f"Expected two complete sessions for one player, observed {events}")
+
 
 def launch_args(gradle: list[str], target: str, task: str, run: Path) -> list[str]:
     return [*gradle, f":{target}:{task}", "--no-daemon", "--console=plain",
@@ -54,6 +60,11 @@ def wait_ready(process, log: Path, timeout: int) -> None:
 
 def client_run(repo: Path, root: Path, phase: str, port: int, args, gradle: list[str]) -> dict:
     client = create_case(root, phase, eula=True)
+    # Only these disposable profiles are automated. First-run accessibility
+    # onboarding blocks the title-screen join and can stall both real clients.
+    (client / "options.txt").write_text(
+        "onboardAccessibility:false\npauseOnLostFocus:false\nrenderDistance:3\n"
+        "simulationDistance:5\nmaxFps:40\nsoundCategory_master:0.0\n", encoding="utf-8")
     script = startup(client)
     if phase == "handshake-mismatch":
         # Remove one generated tier and all registrations referencing it.
@@ -117,15 +128,18 @@ def main() -> int:
         try:
             wait_ready(process, log, args.timeout)
             for phase in ("handshake-match", "handshake-mismatch"):
+                if phase == "handshake-mismatch":
+                    negative_start = log.stat().st_size
                 receipt = client_run(client_repo, root, phase, port, args, gradle)
                 report["clients"].append(receipt)
             mismatch = report["clients"][-1]
-            text = Path(mismatch["log"]).read_text(errors="replace") + "\n" + log.read_text(errors="replace")
-            if not mismatch_evidence(text):
+            text = Path(mismatch["log"]).read_text(errors="replace") + "\n" + log.read_bytes()[negative_start:].decode(errors="replace")
+            if not mismatch_evidence(text, args.target):
                 raise RuntimeError("Negative client exit lacked a native registry mismatch diagnostic")
             (server / "handshake-finished").touch()
             code = wait_process(process, 120)
             report["server"] = validate_result(server, "handshake", "pass", code, log)
+            verify_reconnect(log.read_text(errors="replace"))
             report["server_log_sha256"] = digest(log)
             report["pass"] = True
             return 0

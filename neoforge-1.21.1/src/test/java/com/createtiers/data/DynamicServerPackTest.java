@@ -11,6 +11,7 @@ import java.util.Set;
 
 import com.createtiers.Compat;
 import com.createtiers.api.Tier;
+import com.createtiers.api.TierComponentFamily;
 import com.createtiers.api.TierRegistry;
 import com.createtiers.api.TierUpgradeRegistry;
 import net.minecraft.resources.ResourceLocation;
@@ -51,6 +52,28 @@ class DynamicServerPackTest {
     }
 
     @Test
+    void disabledFamiliesDoNotCreateMissingBlockTagsOrLoot() {
+        TierRegistry.register(ResourceLocation.fromNamespaceAndPath("createtiers", "attached_only"),
+                Tier.builder().name("attached_only").maxRPM(512).maxSU(2048).components(Set.of()).build());
+        TierRegistry.register(ResourceLocation.fromNamespaceAndPath("createtiers", "controls_only"),
+                Tier.builder().name("controls_only").maxRPM(1024).maxSU(4096)
+                        .components(Set.of(TierComponentFamily.CONTROLS)).build());
+        TierRegistry.freeze();
+        TierUpgradeRegistry.freeze();
+        DynamicServerPack.generateResources();
+        String tags = DynamicServerPack.getTags().values().toString();
+        String loot = DynamicServerPack.getLootTables().keySet().toString();
+        assertFalse(tags.contains("attached_only"));
+        assertFalse(loot.contains("attached_only"));
+        assertTrue(tags.contains("clutch_controls_only"));
+        assertTrue(loot.contains("clutch_controls_only"));
+        assertFalse(tags.contains("shaft_controls_only"));
+        assertFalse(loot.contains("shaft_controls_only"));
+        assertFalse(tags.contains("cogwheel_controls_only"));
+        assertFalse(loot.contains("gearbox_controls_only"));
+    }
+
+    @Test
     void exposesMinecraft121ResourcesThroughPackApiAfterFreeze() throws Exception {
         TierRegistry.freeze();
         TierUpgradeRegistry.freeze();
@@ -78,6 +101,13 @@ class DynamicServerPackTest {
         var recipeSupplier = pack.getResource(PackType.SERVER_DATA, defaultUpgrade);
         var clutchLootSupplier = pack.getResource(PackType.SERVER_DATA, clutchLoot);
         var girderLootSupplier = pack.getResource(PackType.SERVER_DATA, girderLoot);
+
+        var poweredLoot = pack.getResource(PackType.SERVER_DATA, ResourceLocation.fromNamespaceAndPath(
+                "createtiers", "loot_table/blocks/powered_shaft_basic.json"));
+        assertNotNull(poweredLoot);
+        String poweredJson = new String(poweredLoot.get().readAllBytes(), StandardCharsets.UTF_8);
+        assertTrue(poweredJson.contains("createtiers:shaft_basic"));
+        assertTrue(poweredJson.contains("minecraft:survives_explosion"));
 
         assertNotNull(tagSupplier);
         assertNotNull(axeTagSupplier);

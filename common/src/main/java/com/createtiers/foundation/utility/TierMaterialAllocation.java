@@ -61,11 +61,19 @@ public final class TierMaterialAllocation {
         WorkLimit() { super(null, null, false, false); }
     }
 
-    private static final class Budget {
+    static final class Budget {
         long used;
-        void spend(long amount) {
-            if (amount < 0 || amount > WORK_LIMIT - used) throw new WorkLimit();
+
+        long remaining() { return WORK_LIMIT - used; }
+
+        boolean trySpend(long amount) {
+            if (amount < 0 || amount > remaining()) return false;
             used += amount;
+            return true;
+        }
+
+        void spend(long amount) {
+            if (!trySpend(amount)) throw new WorkLimit();
         }
     }
 

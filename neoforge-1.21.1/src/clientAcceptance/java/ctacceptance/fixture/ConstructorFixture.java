@@ -19,6 +19,7 @@ public final class ConstructorFixture {
                         .getMethod("register", ResourceLocation.class, tier)
                         .invoke(null, ResourceLocation.fromNamespaceAndPath("createtiers", "acceptance"), value);
                 if (!Boolean.getBoolean("ct.acceptance.failConstructor")) {
+                    VisualFixtureTier.register();
                     // The healthy case uses only the candidate; historical error controls
                     // must never depend on the newer attached-upgrade API.
                     var register = Class.forName("com.createtiers.api.TierUpgradeRegistry")

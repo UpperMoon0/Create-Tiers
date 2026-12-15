@@ -13,3 +13,16 @@ CreateTiers.registerTierUpgrade(
     'create:shaft',
     'gametest_native'
 )
+
+CreateTiers.registerTierUpgrade('create:rotation_speed_controller', 'gametest_native')
+
+// Native registry coverage for independent limits and selective component generation.
+CreateTiers.registerTiers([
+    { name: 'gametest_attached_only', maxRPM: 128, maxSU: 8192, specialized: true, components: [] },
+    { name: 'gametest_shaft_only', maxRPM: 1024, maxSU: 8192, components: ['shafts'] },
+    { name: 'gametest_cog_only', maxRPM: 1024, maxSU: 12288, components: ['cogwheels'] },
+    { name: 'gametest_controls_only', maxRPM: 1024, maxSU: 16384, components: ['gearboxes', 'controls'] }
+])
+CreateTiers.registerTierUpgrade('create:shaft', 'gametest_attached_only', false)
+
+CreateTiers.registerTierUpgrade('ct_adapter_fixture:relay', 'gametest_native', false)

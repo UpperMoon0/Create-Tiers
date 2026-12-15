@@ -200,7 +200,7 @@ public class ModClient {
         }
 
         private void applyTierColor() {
-            rotatingModel.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, tier.getShaftColor()));
+            rotatingModel.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, tier.getRenderedShaftColor()));
             rotatingModel.setChanged();
         }
 
@@ -244,7 +244,7 @@ public class ModClient {
             }
 
             private void applyTierColor() {
-                rotatingModel.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, tier.getShaftColor()));
+                rotatingModel.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, tier.getRenderedShaftColor()));
                 rotatingModel.setChanged();
             }
 
@@ -285,7 +285,7 @@ public class ModClient {
 
             private void applyTierColor() {
                 if (tier != null) {
-                    rotatingModel.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, tier.getShaftColor()));
+                    rotatingModel.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, tier.getRenderedShaftColor()));
                     rotatingModel.setChanged();
                 }
             }
@@ -355,9 +355,9 @@ public class ModClient {
             }
 
             private void applyTierColor() {
-                rotatingModel.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, tier.getCogwheelColor()));
+                rotatingModel.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, tier.getRenderedCogwheelColor()));
                 rotatingModel.setChanged();
-                additionalShaft.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, tier.getShaftColor()));
+                additionalShaft.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, tier.getRenderedShaftColor()));
                 additionalShaft.setChanged();
             }
 
@@ -426,9 +426,9 @@ public class ModClient {
             }
 
             private void applyTierColor() {
-                rotatingModel.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, tier.getCogwheelColor()));
+                rotatingModel.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, tier.getRenderedCogwheelColor()));
                 rotatingModel.setChanged();
-                additionalShaft.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, tier.getShaftColor()));
+                additionalShaft.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, tier.getRenderedShaftColor()));
                 additionalShaft.setChanged();
             }
 
@@ -535,14 +535,14 @@ public class ModClient {
 
             private void applyTierColor() {
                 if (tier != null) {
-                    rotatingModel.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, tier.getCogwheelColor()));
+                    rotatingModel.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, tier.getRenderedCogwheelColor()));
                     rotatingModel.setChanged();
                     if (rotatingTopShaft != null) {
-                        rotatingTopShaft.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, tier.getShaftColor()));
+                        rotatingTopShaft.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, tier.getRenderedShaftColor()));
                         rotatingTopShaft.setChanged();
                     }
                     if (rotatingBottomShaft != null) {
-                        rotatingBottomShaft.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, tier.getShaftColor()));
+                        rotatingBottomShaft.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, tier.getRenderedShaftColor()));
                         rotatingBottomShaft.setChanged();
                     }
                 }
@@ -646,14 +646,14 @@ public class ModClient {
 
             private void applyTierColor() {
                 if (tier != null) {
-                    rotatingModel.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, tier.getCogwheelColor()));
+                    rotatingModel.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, tier.getRenderedCogwheelColor()));
                     rotatingModel.setChanged();
                     if (rotatingTopShaft != null) {
-                        rotatingTopShaft.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, tier.getShaftColor()));
+                        rotatingTopShaft.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, tier.getRenderedShaftColor()));
                         rotatingTopShaft.setChanged();
                     }
                     if (rotatingBottomShaft != null) {
-                        rotatingBottomShaft.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, tier.getShaftColor()));
+                        rotatingBottomShaft.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, tier.getRenderedShaftColor()));
                         rotatingBottomShaft.setChanged();
                     }
                 }
