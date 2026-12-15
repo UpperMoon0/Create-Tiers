@@ -19,6 +19,9 @@ import net.minecraft.network.chat.Component;
 import com.createtiers.foundation.utility.WorldAcceptanceFaults;
 import com.simibubi.create.AllBlocks;
 import com.simibubi.create.AllItems;
+import com.simibubi.create.content.contraptions.ControlledContraptionEntity;
+import com.simibubi.create.content.contraptions.bearing.MechanicalBearingBlockEntity;
+import com.simibubi.create.content.contraptions.bearing.BearingBlock;
 import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
 import com.simibubi.create.content.kinetics.belt.BeltBlockEntity;
 import com.simibubi.create.content.kinetics.belt.item.BeltConnectorItem;
@@ -522,10 +525,61 @@ public final class PersistedWorldAcceptance {
             return;
         }
         if (!elapsed(40)) return;
+        verifyMovingShaft(0, true, false);
+        verifyMovingShaft(1, true, true);
+        verifyMovingShaft(2, false, true);
+        System.out.println("CT_WORLD_MOVEMENT_PASS:powered-rotated-blocked-no-drops");
         verifyExplosions();
         verifyEscrowCommands();
         System.out.println("CT_WORLD_LOOT_PASS:attached-default-authored-empty-decay");
         pass("clean checkpoint distinguished from abrupt process exit; actual explosion and authored loot verified");
+    }
+
+    private void verifyMovingShaft(int index, boolean drops, boolean blocked) {
+        var origin = CANNON.offset(16 * index, 32, 16);
+        var destination = origin.east(5);
+        var rule = level.getGameRules().getRule(net.minecraft.world.level.GameRules.RULE_DOBLOCKDROPS);
+        boolean previous = rule.get();
+        try {
+            rule.set(drops, server);
+            level.setBlock(origin.below(), AllBlocks.MECHANICAL_BEARING.getDefaultState()
+                    .setValue(BearingBlock.FACING, Direction.UP), 3);
+            var bearing = (MechanicalBearingBlockEntity) level.getBlockEntity(origin.below());
+            if (blocked) {
+                placeShaft(origin, tier(TIER), Direction.Axis.X);
+                level.setBlock(destination, Blocks.BEDROCK.defaultBlockState(), 3);
+            } else {
+                level.setBlock(origin, nativeBlock("powered_shaft_gametest_native").defaultBlockState()
+                        .setValue(ShaftBlock.AXIS, Direction.Axis.X), 3);
+            }
+            bearing.assemble();
+            var moving = level.getEntitiesOfClass(ControlledContraptionEntity.class, new AABB(origin).inflate(2));
+            require(moving.size() == 1 && level.getBlockState(origin).isAir(), "Bearing did not capture shaft");
+            var entity = moving.get(0);
+            // Drive the native entity to a deterministic final pose in this tick.
+            // The bearing performs the real spawn, storage setup and disassembly.
+            entity.setPos(destination.getX(), destination.getY(), destination.getZ());
+            entity.setAngle(90);
+            bearing.disassemble();
+            require(entity.isRemoved() && level.getBlockState(origin).isAir(), "Moving shaft left duplicate source");
+            var loot = level.getEntitiesOfClass(ItemEntity.class, new AABB(destination).inflate(2));
+            if (blocked) {
+                require(level.getBlockState(destination).is(Blocks.BEDROCK), "Obstruction replaced");
+                require(loot.size() == (drops ? 1 : 0), "Blocked shaft drop count " + loot.size());
+                if (drops) {
+                    var item = loot.get(0).getItem();
+                    require(item.is(AllBlocks.SHAFT.get().asItem()) && item.getCount() == 1
+                            && tier(TIER).equals(TierUpgradeItemData.getTier(item)), "Wrong moving shaft payment");
+                }
+            } else {
+                var restored = level.getBlockState(destination);
+                require(restored.is(nativeBlock("shaft_gametest_native"))
+                        && restored.getValue(ShaftBlock.AXIS) == Direction.Axis.Z && loot.isEmpty(),
+                        "Powered shaft did not restore as rotated ordinary shaft");
+            }
+        } finally {
+            rule.set(previous, server);
+        }
     }
 
     /** Isolated high-altitude fixtures, with real Minecraft explosion/drop evaluation. */
