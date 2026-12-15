@@ -76,7 +76,8 @@ public abstract class KineticNetworkMixin implements TierNetworkPersistenceAcces
         // without changing this total. Never rotate merely for a no-op update.
         raw = TierNetworkSnapshot.nonNegative(raw);
         if (previous != null && previous.generation().equals(createtiers$generation)
-                && previous.rawCapacity() != raw)
+                && (previous.rawCapacity() != raw || previous.size() != getSize()
+                    || !previous.limits().equals(limits)))
             createtiers$generation = UUID.randomUUID();
         createtiers$snapshotDirty = false;
         createtiers$snapshot = limits.isEmpty() ? null : new TierNetworkSnapshot(createtiers$generation,
@@ -85,7 +86,7 @@ public abstract class KineticNetworkMixin implements TierNetworkPersistenceAcces
                 && id != null && !members.isEmpty()
                 && members.keySet().iterator().next().getLevel() instanceof ServerLevel level) {
             TierNetworkData data = TierNetworkData.get(level);
-            if (createtiers$snapshot != null) data.record(id, createtiers$generation);
+            if (createtiers$snapshot != null) data.record(id, createtiers$snapshot);
             else if (previous != null) data.invalidate(id);
         }
         // No comparator notification or chunk request from this metadata-only

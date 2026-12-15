@@ -868,6 +868,9 @@ public final class PersistedWorldAcceptance {
     // recovery here and source-first recovery for the edited network.
     private static final BlockPos REMOVED_SOURCE = MOTOR.south(1024);
     private static final BlockPos REDUCED_SOURCE = REMOVED_SOURCE.south(4);
+    private static final BlockPos LATE_SOURCE = REMOVED_SOURCE.south(1024);
+    private static final BlockPos LATE_LIMITER = LATE_SOURCE.east(NETWORK_SPAN);
+    private static final BlockPos STALE_RECEIVER = LATE_LIMITER.east(NETWORK_SPAN);
     private UUID removalGeneration, capacityGeneration;
 
     private KineticNetwork networkAt(BlockPos pos) {
@@ -961,6 +964,13 @@ public final class PersistedWorldAcceptance {
                 ((IAttachedTierBlockEntity) level.getBlockEntity(MOTOR.east())).clearAttachedTier();
                 level.setBlock(RECEIVER.east(), AllBlocks.ENCASED_FAN.getDefaultState()
                         .setValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.FACING, Direction.EAST), 3);
+                // Three independently unloadable regions. The middle shaft only
+                // acquires a low tier after the remote consumer has saved.
+                for (int x = 0; x <= 2 * NETWORK_SPAN; x += 16) force(LATE_SOURCE.east(x), true);
+                level.setBlock(LATE_SOURCE, AllBlocks.CREATIVE_MOTOR.getDefaultState()
+                        .setValue(CreativeMotorBlock.FACING, Direction.EAST), 3);
+                for (int x = 1; x <= 2 * NETWORK_SPAN; x++)
+                    placeShaft(LATE_SOURCE.east(x), x == 2 * NETWORK_SPAN ? tier(TIER) : null, Direction.Axis.X);
                 for (int x = 0; x <= NETWORK_SPAN; x += 16) force(REMOVED_SOURCE.east(x), true);
                 for (var source : new BlockPos[]{REMOVED_SOURCE, REDUCED_SOURCE}) {
                     level.setBlock(source, AllBlocks.CREATIVE_MOTOR.getDefaultState()
@@ -972,6 +982,8 @@ public final class PersistedWorldAcceptance {
             } else if (step == 5 && elapsed(40)) {
                 assertNetwork(true);
                 require(networkAt(MOTOR).calculateStress() > 0, "Remote fan must consume stress");
+                require(networkAt(LATE_SOURCE).calculateCapacity() == tier(TIER).getMaxSU(), "Missing initial high cap");
+                for (int x = NETWORK_SPAN + 16; x <= 2 * NETWORK_SPAN; x += 16) force(LATE_SOURCE.east(x), false);
                 removalGeneration = authorizedGeneration(REMOVED_SOURCE);
                 capacityGeneration = authorizedGeneration(REDUCED_SOURCE);
                 for (int x = 16; x <= NETWORK_SPAN; x += 16) {
@@ -979,10 +991,13 @@ public final class PersistedWorldAcceptance {
                     force(REMOVED_SOURCE.east(x), false);
                 }
                 next();
-            } else if (step == 6 && !level.isLoaded(RECEIVER) && !level.isLoaded(REMOVED_SOURCE.east(NETWORK_SPAN))) {
+            } else if (step == 6 && !level.isLoaded(STALE_RECEIVER) && !level.isLoaded(RECEIVER) && !level.isLoaded(REMOVED_SOURCE.east(NETWORK_SPAN))) {
                 var motor = (KineticBlockEntity) level.getBlockEntity(MOTOR);
                 require(networkAt(MOTOR).calculateCapacity() == tier(LOW).getMaxSU(), "Lost remote cap");
                 var data = TierNetworkData.get(level);
+                ((IAttachedTierBlockEntity) level.getBlockEntity(LATE_LIMITER)).setAttachedTier(tier(LOW));
+                require(networkAt(LATE_SOURCE).calculateCapacity() == tier(LOW).getMaxSU(), "Late limiter not applied");
+                for (int x = 0; x <= NETWORK_SPAN; x += 16) force(LATE_SOURCE.east(x), false);
                 long removalId = networkAt(REMOVED_SOURCE).id;
                 require(data.matches(removalId, removalGeneration), "Removal precondition already invalidated");
                 require(level.destroyBlock(REMOVED_SOURCE, false), "Could not remove the isolated generator");
@@ -1017,6 +1032,7 @@ public final class PersistedWorldAcceptance {
 
     private void runDisconnectedRestart() {
         if (step == 0) {
+            force(STALE_RECEIVER, true);
             force(REMOVED_SOURCE.east(NETWORK_SPAN), true);
             force(MOTOR, true);
             next();
@@ -1026,6 +1042,9 @@ public final class PersistedWorldAcceptance {
                 var remote = networkAt(source.east(NETWORK_SPAN));
                 require(remote.calculateCapacity() == 0, "Stale generator credited for " + source);
             }
+            require(!level.isLoaded(LATE_SOURCE) && !level.isLoaded(LATE_LIMITER)
+                    && networkAt(STALE_RECEIVER).calculateCapacity() == 0, "Stale consumer credited offline power");
+            force(LATE_SOURCE, true);
             System.out.println("CT_WORLD_NETWORK_SOURCE_PASS:consumer-first-restart");
             require(networkAt(MOTOR).calculateCapacity() == tier(LOW).getMaxSU(), "Lost offline cap after edit");
             for (int x = 0; x <= NETWORK_SPAN; x += 16) {
@@ -1034,6 +1053,10 @@ public final class PersistedWorldAcceptance {
             }
             next();
         } else if (step == 2 && elapsed(40)) {
+            var late = networkAt(LATE_SOURCE);
+            require(!level.isLoaded(LATE_LIMITER) && late == networkAt(STALE_RECEIVER)
+                    && late.calculateCapacity() == tier(LOW).getMaxSU(), "Returning motor bypassed late offline limiter");
+            System.out.println("CT_WORLD_NETWORK_LATE_LIMIT_PASS:consumer-motor-limiter");
             require(level.isEmptyBlock(REMOVED_SOURCE), "Generator removal did not persist");
             var restored = networkAt(MOTOR);
             require(restored == networkAt(RECEIVER.east()) && restored.members.size() == NETWORK_SPAN + 2

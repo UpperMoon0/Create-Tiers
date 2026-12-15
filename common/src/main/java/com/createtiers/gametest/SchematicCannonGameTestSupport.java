@@ -61,7 +61,7 @@ final class SchematicCannonGameTestSupport {
     private final ChestBlockEntity other;
 
     static void run(GameTestHelper helper, Tier firstTier, ItemStack intrinsic) {
-        new SchematicCannonGameTestSupport(helper, firstTier, intrinsic).startExternalCompletion();
+        new SchematicCannonGameTestSupport(helper, firstTier, intrinsic).startExternalCompletion(false);
     }
 
     private SchematicCannonGameTestSupport(GameTestHelper helper, Tier firstTier, ItemStack intrinsic) {
@@ -199,7 +199,7 @@ final class SchematicCannonGameTestSupport {
                 "Strict predicates merged different NBT/component variants");
     }
 
-    private void startExternalCompletion() {
+    private void startExternalCompletion(boolean removeStock) {
         BlockPos source = at(1, 1, 3), target = at(2, 1, 3);
         helper.getLevel().setBlock(source, Blocks.STONE.defaultBlockState(), 3);
         chest.setItem(0, new ItemStack(Items.STONE));
@@ -210,18 +210,30 @@ final class SchematicCannonGameTestSupport {
                 require(cannon.missingItem == null, "Journal wait advertised a missing item");
                 require(EscrowRecoveryGameTest.livePayments(helper.getLevel()) == tickets + 1,
                         "Expected one outstanding journal payment");
-                helper.getLevel().setBlock(target, Blocks.STONE.defaultBlockState(), 3);
-                await(this::finished, 60, "advance past externally completed target", () -> {
-                    require(chest.getItem(0).is(Items.STONE) && chest.getItem(0).getCount() == 1,
-                            "Skipped target consumed payment");
-                    require(EscrowRecoveryGameTest.livePayments(helper.getLevel()) == tickets,
-                            "Skipped target leaked its prepared payment");
+                Runnable complete = () -> completeExternally(source, target, tickets, removeStock);
+                if (removeStock) {
                     chest.clearContent();
-                    helper.getLevel().setBlock(source, Blocks.AIR.defaultBlockState(), 3);
-                    helper.getLevel().setBlock(target, Blocks.AIR.defaultBlockState(), 3);
-                    startAddonPayment();
-                });
+                    await(() -> missing(new ItemStack(Items.STONE)), 100, "stock removed during admission", complete);
+                } else {
+                    complete.run();
+                }
             });
+        });
+    }
+
+    private void completeExternally(BlockPos source, BlockPos target, int tickets, boolean removeStock) {
+        helper.getLevel().setBlock(target, Blocks.STONE.defaultBlockState(), 3);
+        await(this::finished, 60, "advance past externally completed target", () -> {
+            require(cannon.missingItem == null, "Skipped target retained missing stock");
+            require(removeStock ? chest.isEmpty() : chest.getItem(0).is(Items.STONE) && chest.getItem(0).getCount() == 1,
+                    "Skipped target consumed payment");
+            require(EscrowRecoveryGameTest.livePayments(helper.getLevel()) == tickets,
+                    "Skipped target leaked its prepared payment");
+            chest.clearContent();
+            helper.getLevel().setBlock(source, Blocks.AIR.defaultBlockState(), 3);
+            helper.getLevel().setBlock(target, Blocks.AIR.defaultBlockState(), 3);
+            if (removeStock) startAddonPayment();
+            else startExternalCompletion(true);
         });
     }
 

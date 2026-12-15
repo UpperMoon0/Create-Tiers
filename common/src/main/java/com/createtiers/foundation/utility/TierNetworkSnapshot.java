@@ -61,18 +61,22 @@ public record TierNetworkSnapshot(UUID generation, float rawCapacity, int size, 
         tag.putLong("NetworkId", stored.networkId());
         tag.putUUID("Generation", snapshot.generation());
         tag.putFloat("RawCapacity", snapshot.rawCapacity());
-        tag.putInt("Size", snapshot.size());
         tag.putFloat("MemberCapacity", stored.member().rawCapacity());
         tag.putInt("MemberLimit", stored.member().limit());
+        snapshot.writeConstraints(tag);
+        outer.put(KEY, tag);
+    }
+
+    void writeConstraints(CompoundTag tag) {
+        tag.putInt("Size", size);
         ListTag counts = new ListTag();
-        snapshot.limits().entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(entry -> {
+        limits.entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(entry -> {
             CompoundTag value = new CompoundTag();
             value.putInt("Limit", entry.getKey());
             value.putInt("Count", entry.getValue());
             counts.add(value);
         });
         tag.put("Limits", counts);
-        outer.put(KEY, tag);
     }
 
     public static Stored read(CompoundTag outer) {
@@ -89,6 +93,15 @@ public record TierNetworkSnapshot(UUID generation, float rawCapacity, int size, 
         int size = tag.getInt("Size"), ownLimit = tag.getInt("MemberLimit");
         if (size <= 0 || !Float.isFinite(raw) || raw < 0 || !Float.isFinite(member)
                 || member < 0 || member > raw || ownLimit < UNTIERED) return null;
+        Map<Integer, Integer> limits = readLimits(tag);
+        if (limits == null || ownLimit >= 0 && !limits.containsKey(ownLimit)) return null;
+        return new Stored(tag.getLong("NetworkId"),
+                new TierNetworkSnapshot(tag.getUUID("Generation"), raw, size, limits),
+                new Member(member, ownLimit));
+    }
+
+    static Map<Integer, Integer> readLimits(CompoundTag tag) {
+        int size = tag.getInt("Size");
         ListTag counts = tag.getList("Limits", Tag.TAG_COMPOUND);
         Map<Integer, Integer> limits = new HashMap<>();
         long total = 0;
@@ -98,9 +111,6 @@ public record TierNetworkSnapshot(UUID generation, float rawCapacity, int size, 
             if (limit < 0 || count <= 0 || (total += count) > size
                     || limits.putIfAbsent(limit, count) != null) return null;
         }
-        if (limits.isEmpty() || ownLimit >= 0 && !limits.containsKey(ownLimit)) return null;
-        return new Stored(tag.getLong("NetworkId"),
-                new TierNetworkSnapshot(tag.getUUID("Generation"), raw, size, limits),
-                new Member(member, ownLimit));
+        return limits.isEmpty() ? null : limits;
     }
 }

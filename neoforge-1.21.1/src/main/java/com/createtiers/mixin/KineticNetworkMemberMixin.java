@@ -56,13 +56,9 @@ public abstract class KineticNetworkMemberMixin implements TierNetworkMemberAcce
         TierNetworkSnapshot.Stored stored = createtiers$fromDisk;
         if (stored != null && network.id != null && network.id.longValue() == stored.networkId()) {
             var self = (KineticBlockEntity) (Object) this;
-            if (self.getLevel() instanceof net.minecraft.server.level.ServerLevel server
-                    && !TierNetworkData.get(server).matches(stored.networkId(), stored.snapshot().generation())) {
-                // Neither raw nor Create's capped capacity is safe. Keep restrictions
-                // but never publish the rejected generation again.
-                var conservative = new TierNetworkSnapshot(java.util.UUID.randomUUID(), 0,
-                        stored.snapshot().size(), stored.snapshot().limits());
-                stored = new TierNetworkSnapshot.Stored(stored.networkId(), conservative, stored.member());
+            if (self.getLevel() instanceof net.minecraft.server.level.ServerLevel server) {
+                var seed = TierNetworkData.get(server).seed(stored.networkId(), stored.snapshot());
+                stored = new TierNetworkSnapshot.Stored(stored.networkId(), seed, stored.member());
                 createtiers$fromDisk = stored;
             }
             ((TierNetworkPersistenceAccess) network).createtiers$seed(stored.snapshot());

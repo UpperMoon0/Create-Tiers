@@ -10,6 +10,28 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class TierNetworkSnapshotTest {
     @Test
+    void staleConsumerRestoresNewMembershipWithoutCreditingOfflineGeneration() {
+        var stale = new TierNetworkSnapshot(UUID.randomUUID(), 8192, 2, Map.of(4096, 1));
+        var current = new TierNetworkSnapshot(UUID.randomUUID(), 8192, 3, Map.of(4096, 1, 512, 1));
+        var data = new TierNetworkData();
+        data.record(42, stale);
+        data.record(42, current);
+        var restored = new TierNetworkData();
+        restored.readAuthority(data.writeAuthority(new CompoundTag()));
+        assertEquals(current, restored.seed(42, current));
+        var seed = restored.seed(42, stale);
+        assertEquals(0f, seed.rawCapacity());
+        assertNotEquals(stale.generation(), seed.generation());
+        assertEquals(3, seed.size());
+        assertEquals(current.limits(), seed.limits());
+        // Both original members return before the newly added limiter.
+        var offline = new HashMap<>(seed.limits());
+        TierNetworkSnapshot.removeLimit(offline, 4096);
+        TierNetworkSnapshot.removeLimit(offline, TierNetworkSnapshot.UNTIERED);
+        assertEquals(512f, new TierNetworkSnapshot(seed.generation(), 8192, seed.size(), offline).effectiveCapacity());
+    }
+
+    @Test
     void rawGenerationSurvivesCappedNetworkNbtRoundtrip() {
         var snapshot = new TierNetworkSnapshot(UUID.randomUUID(), 10000, 3, Map.of(512, 1, 4096, 1));
         var stored = new TierNetworkSnapshot.Stored(42L, snapshot, new TierNetworkSnapshot.Member(8000, -1));

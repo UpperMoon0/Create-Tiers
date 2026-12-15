@@ -77,6 +77,13 @@ public abstract class TierMaterialChecklistInventoryMixin implements TierSchemat
 
     @Inject(method = "tickPrinter", at = @At("RETURN"))
     private void createtiers$reportUnsupportedAllocation(CallbackInfo ci) {
+        // A rejected target no longer needs its missing stock. Create only
+        // advances the printer on the next iteration when missingItem is null.
+        if (blockSkipped && missingItem != null && state != SchematicannonBlockEntity.State.STOPPED) {
+            missingItem = null;
+            state = SchematicannonBlockEntity.State.RUNNING;
+            sendUpdate = true;
+        }
         if (blockSkipped || state == SchematicannonBlockEntity.State.STOPPED || hasCreativeCrate) {
             createtiers$retryJournal = false;
             createtiers$payment.abandonPrepared((SchematicannonBlockEntity) (Object) this);
