@@ -12,7 +12,7 @@ import java.util.Set;
 /** Shared strict key contract for both loader-specific KubeJS bindings. */
 final class BatchRegistrationSchema {
     private static final Set<String> TIER_KEYS = Set.of(
-            "name", "maxRPM", "maxSU", "shaftColor", "cogwheelColor", "displayName", "specialized", "components", "visuals");
+            "name", "level", "maxRPM", "maxSU", "shaftColor", "cogwheelColor", "displayName", "specialized", "components", "visuals");
     private static final Set<String> UPGRADE_KEYS = Set.of("item", "tier", "defaultRecipe");
 
     private BatchRegistrationSchema() {}

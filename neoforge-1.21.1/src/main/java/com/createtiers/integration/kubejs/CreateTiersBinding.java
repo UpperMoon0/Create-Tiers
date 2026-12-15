@@ -36,6 +36,11 @@ public class CreateTiersBinding {
 
             BatchRegistrationSchema.validateTier(tierData, index);
             String name = requireString(tierData, "name", index);
+            if (tierData.containsKey("level")) {
+                requireNumber(tierData, "level", index);
+                LOGGER.warn("Ignoring legacy 'level' in tier entry #{} ({}). Remove 'level' from the startup script "
+                        + "and restart the game and server. Progression uses maxRPM and maxSU.", index, name);
+            }
             int maxRPM = requireNumber(tierData, "maxRPM", index);
             int maxSU = requireNumber(tierData, "maxSU", index);
             int shaftColor = optionalNumber(tierData, "shaftColor", 0xFFFFFF, index);

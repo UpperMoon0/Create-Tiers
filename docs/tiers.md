@@ -72,6 +72,25 @@ CreateTiers.registerTiers([
 
 Neither specialization is automatically an upgrade of the other. Pack authors control recipes independently; an explicit capability dominance check is available in Java via `Tier.dominatesOrEquals(other)`. This opt-in does not rename existing registry entries or alter saved tier identity.
 
+### Migrating startup scripts with `level`
+
+In `kubejs/startup_scripts`, remove only the obsolete `level` property from each
+`registerTiers` entry. Keep the name, limits, colors and other settings unchanged.
+For example, replace `{name: 'basic', level: 1, maxRPM: 64, maxSU: 2048}` with
+`{name: 'basic', maxRPM: 64, maxSU: 2048}`. Both resolve to `createtiers:basic`
+with 64 RPM and 2048 SU under the compatibility reader.
+
+This also works for packs upgrading through 0.3.2 if you remove the field **before**
+launching that version. The compatibility reader in this change accepts a legacy
+whole 32-bit number alongside modern entries, logs the entry index and name, and
+ignores its value. It never sets rank or overrides limits. Strings such as `"1"`,
+fractions, unknown keys and invalid limits reject the whole batch. This exception
+applies only to tier entries, never to upgrades or positional overloads.
+
+Update every client and the dedicated server together. Fully restart them so the
+startup registry is rebuilt. `/reload` cannot re-register tiers. Check the startup
+log for any remaining legacy warnings before opening an existing world.
+
 ### Naming and limits
 
 Tier IDs and generated names must be unique. Generated names must be valid lowercase Minecraft resource paths. `maxRPM` and `maxSU` must be positive whole 32-bit integers. Colors must be 24-bit RGB values from `0x000000` through `0xFFFFFF`. Batch numeric parsing rejects fractional and overflowing values instead of truncating them. In `registerTiers`, a supplied `displayName` must be a non-empty string; custom namespaces must also be valid Minecraft namespaces.

@@ -30,6 +30,7 @@ import java.util.concurrent.CompletableFuture;
 /** Independent observer of actual displayed frames; never depends on fixture events. */
 public final class ClientObservation {
     private static final ctacceptance.observer.RpmInteractionChecks RPM = new ctacceptance.observer.RpmInteractionChecks();
+    private static final RendererChecks RENDERER = new RendererChecks();
     private static final String SENTINEL = "CT_SENTINEL_CONSTRUCTOR_FAILURE";
     private static final String[] FAMILIES = {
             "shaft", "cogwheel", "large_cogwheel",
@@ -123,6 +124,7 @@ public final class ClientObservation {
         validateAddonItemColors(mc);
         if (VisualCustomizationChecks.verify(mc, "acceptance"))
             publish("custom-visuals-after-reload-" + reloads + ".txt", "independent baked shaft/item sprites, partial override, neutral tint and unchanged control");
+        RENDERER.verify(mc.level);
         PartialOrientationChecks.verify();
         publish("partial-orientation-after-reload-" + reloads + ".txt",
                 "actual upstream helper: source Y aligns to positive X/Y/Z; center 0.5/0.5/0.5 preserved");
@@ -164,6 +166,7 @@ public final class ClientObservation {
                         throw new IllegalStateException("Could not place " + sample.block());
                     }
                 }
+                RENDERER.place(player.serverLevel(), origin.south(4));
                 placement.complete(null);
             } catch (RuntimeException failure) {
                 placement.completeExceptionally(failure);

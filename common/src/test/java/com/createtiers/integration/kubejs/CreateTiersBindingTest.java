@@ -34,6 +34,43 @@ class CreateTiersBindingTest {
     }
 
     @Test
+    void mixedLegacyAndCurrentEntriesPreserveIdsAndLimits() {
+        CreateTiersBinding.registerTiers(List.of(
+                Map.of("name", "basic", "level", 1.0, "maxRPM", 64, "maxSU", 2048),
+                Map.of("name", "advanced", "maxRPM", 128, "maxSU", 4096)));
+        assertEquals(2, TierRegistry.size());
+        Tier basic = TierRegistry.get(ResourceLocation.tryParse("createtiers:basic"));
+        assertEquals(64, basic.getMaxRPM());
+        assertEquals(2048, basic.getMaxSU());
+        Tier advanced = TierRegistry.get(ResourceLocation.tryParse("createtiers:advanced"));
+        assertEquals(128, advanced.getMaxRPM());
+        assertEquals(4096, advanced.getMaxSU());
+        assertTrue(advanced.dominatesOrEquals(basic));
+    }
+
+    @Test
+    void legacyFieldDoesNotWeakenValidationOrCommitPartialBatches() {
+        CreateTiersBinding.registerTier("existing", 32, 1024);
+        for (Object level : new Object[]{"1", true, null, 1.5, Double.NaN, Double.POSITIVE_INFINITY, 2147483648L}) {
+            Map<String, Object> invalid = new HashMap<>(Map.of("name", "bad", "maxRPM", 128, "maxSU", 4096));
+            invalid.put("level", level);
+            var failure = assertThrows(IllegalArgumentException.class, () -> CreateTiersBinding.registerTiers(List.of(
+                    Map.of("name", "basic", "maxRPM", 64, "maxSU", 2048), invalid)));
+            assertTrue(failure.getMessage().contains("level"));
+            assertEquals(1, TierRegistry.size());
+        }
+        for (var invalid : List.<Map<String, Object>>of(
+                Map.of("name", "bad", "level", 2, "maxRPM", 128, "maxSU", 4096, "levle", 2),
+                Map.of("name", "bad", "level", 2, "maxRPM", 0, "maxSU", 4096),
+                Map.of("name", "bad", "maxRPM", 128, "maxSU", -1))) {
+            assertThrows(IllegalArgumentException.class, () -> CreateTiersBinding.registerTiers(List.of(
+                    Map.of("name", "basic", "level", 1, "maxRPM", 64, "maxSU", 2048), invalid)));
+            assertEquals(1, TierRegistry.size());
+            assertEquals(32, CreateTiersBinding.getTier("existing").getMaxRPM());
+        }
+    }
+
+    @Test
     void malformedLaterBatchEntryDoesNotPartiallyRegisterEarlierEntries() {
         List<Map<String, Object>> tiers = List.of(
                 Map.of("name", "basic", "maxRPM", 256, "maxSU", 1024),
