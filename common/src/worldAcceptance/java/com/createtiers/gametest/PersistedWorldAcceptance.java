@@ -282,7 +282,13 @@ public final class PersistedWorldAcceptance {
             case "none" -> { }
             default -> throw new AssertionError("Unknown save ordering " + ordering);
         }
-        durableResult("crash", stage + " save=" + ordering + " " + snapshot(), transaction);
+        String resources = snapshot();
+        if ("all".equals(ordering) && ("refund-spawn".equals(stage) || "receipt-retirement".equals(stage))) {
+            try {
+                Files.writeString(run.resolve("saved-refund.txt"), resources, StandardOpenOption.CREATE_NEW);
+            } catch (IOException failure) { throw new IllegalStateException(failure); }
+        }
+        durableResult("crash", stage + " save=" + ordering + " " + resources, transaction);
         System.out.println("CT_WORLD_ACCEPTANCE_CRASH:" + stage + ":" + transaction);
         System.out.flush();
         // This abrupt termination exists solely in the separately compiled
@@ -317,6 +323,20 @@ public final class PersistedWorldAcceptance {
                 require(journal.isAmbiguous(transaction()) && journal.blockedAt(level, CANNON),
                         "Unclean paid transaction was not quarantined after native restart");
                 require(journal.inspect(transaction()) != null, "Lost journal ownership evidence");
+                // Chunk access is synchronous, but the saved ItemEntity arrives separately.
+                // An all-save must restore exactly the resources recorded at the fault.
+                if (phase.equals("recover-refund-spawn") || phase.equals("recover-receipt-retirement")) {
+                    if (!level.areEntitiesLoaded(new ChunkPos(CANNON).toLong())) {
+                        require(ticks < 200, "Refund entity chunk never loaded");
+                        return;
+                    }
+                    if ("all".equals(control.getProperty("save"))) {
+                        try {
+                            require(Files.readString(run.resolve("saved-refund.txt")).equals(snapshot()),
+                                    "Restored refund differs from the fully saved crash snapshot");
+                        } catch (IOException failure) { throw new IllegalStateException(failure); }
+                    }
+                }
                 before = snapshot();
                 String replay = replayKind();
                 if (replay != null) {
@@ -891,6 +911,23 @@ public final class PersistedWorldAcceptance {
         return network;
     }
 
+    // A loaded chunk can expose the saved network ID before Create has
+    // initialized the block entity. Observe registration without creating
+    // a network, loading neighbors, or waiting for a particular capacity.
+    private boolean restartMembersReady(BlockPos... positions) {
+        for (BlockPos pos : positions) {
+            var chunk = TierNetworkLookup.loadedChunk(level, pos);
+            var be = chunk == null ? null : chunk.getBlockEntities().get(pos);
+            if (be instanceof KineticBlockEntity member) {
+                var network = TierNetworkLookup.find(member);
+                if (network != null && network.members.containsKey(member)) continue;
+            }
+            require(!elapsed(200), "Timed out waiting for Create to register " + pos + " in " + phase);
+            return false;
+        }
+        return true;
+    }
+
     private UUID authorizedGeneration(BlockPos source) {
         var network = networkAt(source);
         var remote = (KineticBlockEntity) level.getBlockEntity(source.east(NETWORK_SPAN));
@@ -993,6 +1030,8 @@ public final class PersistedWorldAcceptance {
                 require(!level.isLoaded(MOTOR), "Partial restart unexpectedly loaded distant generator");
                 next();
             } else if (step == 1 && elapsed(30)) {
+                require(!level.isLoaded(MOTOR), "Receiver restart loaded distant generator");
+                if (!restartMembersReady(RECEIVER)) return;
                 assertNetwork(false);
                 for (int x = 0; x <= NETWORK_SPAN; x += 16) force(MOTOR.east(x), true);
                 next();
@@ -1143,6 +1182,8 @@ public final class PersistedWorldAcceptance {
             next();
         } else if (step == 1 && elapsed(30)) {
             require(!level.isLoaded(REMOVED_SOURCE) && !level.isLoaded(RECEIVER), "Unexpected endpoint loaded");
+            if (!restartMembersReady(MOTOR, REDUCED_SOURCE.east(NETWORK_SPAN),
+                    STALE_RECEIVER, UNTIERED_RECEIVER, MORE_DEMAND, LESS_DEMAND)) return;
             assertRetired(REVOKED_RECEIVER);
             assertRetired(REMOVED_SOURCE.east(NETWORK_SPAN));
             System.out.println("CT_WORLD_REVOKED:detached-and-stopped");
