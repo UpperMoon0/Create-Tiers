@@ -64,6 +64,31 @@ The [client probe](forge.md#machine-part-checks)
 prints `CT_TRANSMISSION_PONDER_PASS` after checking automatic cartridge scenes
 and the flipped mount. Test the actual simulation boundary separately below.
 
+### Dedicated transmission restart regression
+
+Run both commands from the repository root with fresh output directories.
+Pass the acceptance flag only if you accept the Minecraft EULA.
+
+```sh
+python3 tools/transmission_restart.py --target forge-1.20.1 --output build/restart-forge --accept-eula
+python3 tools/transmission_restart.py --target neoforge-1.21.1 --output build/restart-neo --accept-eula
+```
+
+Each run starts three separate dedicated server processes using the same disposable
+world and the [mill reducer startup script](../../examples/kubejs/transmission.js).
+Eight assemblies cover forward and reverse drive, a bare shaft and a simulated
+4 SU per RPM load, and either one or both halves beyond block-ticking range.
+The first process saves the running assemblies. The second starts with a
+temporary region ticket that keeps the receiving shafts ticking while the
+drive chunk stays loaded at `FULL`. It checks for zero speed, capacity and
+billing for 40 ticks on a two-shaft line, then saves again without waking the drive.
+The third boot repeats the stopped checks before restoring ticking and checking
+speed and input draw.
+The load is reapplied after reconnection because a bare shaft has no intrinsic
+stress cost. Look for `CT_RESTART` in each phase log under
+`transmission/evidence/`. The manual check below also covers player movement
+and the goggle display.
+
 ### Manual simulation-distance and restart check
 
 Run separately on each loader in a disposable dedicated world. Install the

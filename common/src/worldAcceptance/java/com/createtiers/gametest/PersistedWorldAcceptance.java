@@ -83,6 +83,7 @@ public final class PersistedWorldAcceptance {
     private final Path run;
     private final Properties control = new Properties();
     private final String phase;
+    private final TransmissionRestart transmission = new TransmissionRestart();
     private int ticks, step, stepTick;
     private boolean finished;
     private UUID playerId;
@@ -156,6 +157,10 @@ public final class PersistedWorldAcceptance {
             else if (phase.startsWith("recover-")) runRecovery();
             else if (phase.startsWith("replay-")) runAcknowledgedReplay();
             else if (phase.startsWith("migration-")) runMigration();
+            else if (phase.equals("transmission-seed") || phase.equals("transmission-resave")
+                    || phase.equals("transmission-restart")) {
+                if (transmission.tick(level, phase, ticks)) pass("transmission boundary");
+            }
             else if (phase.startsWith("network-")) runNetwork();
             else if (phase.equals("clean-seed")) runCleanSeed();
             else if (phase.equals("clean-recover")) runCleanRecovery();
