@@ -30,6 +30,7 @@ import java.util.concurrent.CompletableFuture;
 /** Independent observer of actual displayed frames; never depends on fixture events. */
 public final class ClientObservation {
     private static final ctacceptance.observer.RpmInteractionChecks RPM = new ctacceptance.observer.RpmInteractionChecks();
+    private static final RendererChecks RENDERER = new RendererChecks();
     private static final String SENTINEL = "CT_SENTINEL_CONSTRUCTOR_FAILURE";
     private static final String[] FAMILIES = {
             "shaft", "cogwheel", "large_cogwheel",
@@ -88,6 +89,8 @@ public final class ClientObservation {
     private static void healthyFrame(Minecraft mc) {
         if (!requestedWorld && mc.screen instanceof TitleScreen) {
             requestedWorld = true;
+            // Keep Jade tooltips from requesting retired glyphs during forced atlas reloads.
+            if (!System.getProperty("ct.acceptance.renderer", "").isEmpty()) mc.options.hideGui = true;
             // A fresh disposable world, not a pre-existing user installation.
             mc.createWorldOpenFlows().createFreshLevel("ct-acceptance",
                     new LevelSettings("CT Acceptance", GameType.CREATIVE, false, Difficulty.PEACEFUL,
@@ -117,12 +120,16 @@ public final class ClientObservation {
             reload = null;
             reloads++;
         }
+        if (!System.getProperty("ct.acceptance.renderer", "").isEmpty() && !MachinePartChecks.ready(mc)) return;
         // Validate the actual baked block and inventory models and both tint
         // handlers on initial join and after each completed real resource reload.
         validateModels(mc);
         validateAddonItemColors(mc);
         if (VisualCustomizationChecks.verify(mc, "acceptance"))
             publish("custom-visuals-after-reload-" + reloads + ".txt", "independent baked shaft/item sprites, partial override, neutral tint and unchanged control");
+        RENDERER.verify(mc.level);
+        if (!System.getProperty("ct.acceptance.renderer", "").isEmpty())
+            TintSample.verify(mc, Path.of(EVIDENCE, "tints-" + reloads + ".png"), SHAFT_COLOR, COG_COLOR);
         PartialOrientationChecks.verify();
         publish("partial-orientation-after-reload-" + reloads + ".txt",
                 "actual upstream helper: source Y aligns to positive X/Y/Z; center 0.5/0.5/0.5 preserved");
@@ -135,6 +142,7 @@ public final class ClientObservation {
         } else {
             // Same asynchronous resource reload used by F3+T; no test-only model
             // generation shortcut. The next rendered frame is checked after it completes.
+            MachinePartChecks.reset();
             reload = mc.reloadResourcePacks();
         }
     }
@@ -164,6 +172,7 @@ public final class ClientObservation {
                         throw new IllegalStateException("Could not place " + sample.block());
                     }
                 }
+                RENDERER.place(player.serverLevel(), origin.south(4));
                 placement.complete(null);
             } catch (RuntimeException failure) {
                 placement.completeExceptionally(failure);

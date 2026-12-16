@@ -22,6 +22,7 @@ public class Tier implements Comparable<Tier> {
     private final boolean specialized;
     private final Set<TierComponentFamily> components;
     private final TierVisuals visuals;
+    private final Integer legacyLevel;
 
     /**
      * Creates a new Tier.
@@ -50,6 +51,13 @@ public class Tier implements Comparable<Tier> {
 
     public Tier(String name, int maxRPM, int maxSU, int shaftColor, int cogwheelColor,
             String displayName, boolean specialized, Set<TierComponentFamily> components, TierVisuals visuals) {
+        this(name, maxRPM, maxSU, shaftColor, cogwheelColor, displayName, specialized, components, visuals, null);
+    }
+
+    private Tier(String name, int maxRPM, int maxSU, int shaftColor, int cogwheelColor,
+            String displayName, boolean specialized, Set<TierComponentFamily> components,
+            TierVisuals visuals, Integer legacyLevel) {
+        this.legacyLevel = legacyLevel;
         this.name = name;
         this.maxRPM = maxRPM;
         this.maxSU = maxSU;
@@ -64,6 +72,10 @@ public class Tier implements Comparable<Tier> {
     public Tier(String name, int maxRPM, int maxSU) {
         this(name, maxRPM, maxSU, 0xFFFFFF, 0xFFFFFF, null);
     }
+
+    /** Legacy script lookup only. Never participates in identity, ordering or progression. */
+    @Deprecated
+    public Integer getTier() { return legacyLevel; }
 
     public String getName() { return name; }
     public int getMaxRPM() { return maxRPM; }
@@ -160,6 +172,13 @@ public class Tier implements Comparable<Tier> {
         private String displayName = null;
         private boolean specialized = false;
         private Set<TierComponentFamily> components = EnumSet.allOf(TierComponentFamily.class);
+        private Integer legacyLevel;
+
+        public Builder legacyLevel(Integer value) {
+            legacyLevel = value;
+            return this;
+        }
+
         private TierVisuals visuals = TierVisuals.DEFAULT;
 
         public Builder name(String name) {
@@ -214,7 +233,7 @@ public class Tier implements Comparable<Tier> {
         }
 
         public Tier build() {
-            return new Tier(name, maxRPM, maxSU, shaftColor, cogwheelColor, displayName, specialized, components, visuals);
+            return new Tier(name, maxRPM, maxSU, shaftColor, cogwheelColor, displayName, specialized, components, visuals, legacyLevel);
         }
     }
 }

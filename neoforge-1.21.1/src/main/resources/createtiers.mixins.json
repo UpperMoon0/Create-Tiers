@@ -46,8 +46,16 @@
     "GeneratedPackOrderMixin"
   ],
   "client": [
+    "TierPonderIndexMixin",
+    "TierPonderLevelMixin",
+    "TierPonderUIMixin",
     "AbstractBlockEntityVisualAccessor",
     "BeltVisualMixin",
+    "VisualFactoryPartsMixin",
+    "FlywheelPartsMixin",
+    "FallbackPartsMixin",
+    "WheelRendererPartsMixin",
+    "WheelVisualPartsMixin",
     "KineticBlockEntityRendererTierColorMixin",
     "ItemColorsTierMixin",
     "ModelManagerMixin",

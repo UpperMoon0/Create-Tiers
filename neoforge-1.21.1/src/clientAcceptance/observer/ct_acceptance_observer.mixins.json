@@ -6,6 +6,7 @@
   "client": [
     "LoadingMessageEntryMixin",
     "MinecraftFrameMixin",
+    "PartObserverMixin",
     "ItemRendererAccessor"
   ],
   "injectors": {

@@ -1,5 +1,6 @@
 package com.createtiers;
 
+import com.createtiers.content.transmission.TransmissionDrive;
 import com.createtiers.api.TierUpgradeRegistry;
 import com.createtiers.foundation.utility.TierSchematicEscrowData;
 import net.minecraft.server.level.ServerLevel;
@@ -28,7 +29,10 @@ public class CreateTiersNeoForge {
         ModRecipes.register(modEventBus);
         modEventBus.addListener(this::commonSetup);
         NeoForge.EVENT_BUS.addListener((LevelTickEvent.Post event) -> {
-            if (event.getLevel() instanceof ServerLevel server) TierSchematicEscrowData.tick(server);
+            if (event.getLevel() instanceof ServerLevel server) {
+                TransmissionDrive.endLevelTick(server);
+                TierSchematicEscrowData.tick(server);
+            }
         });
 
         CreateTiers.LOGGER.info("Create Tiers (NeoForge 1.21.1) initialized");

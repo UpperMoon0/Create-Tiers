@@ -22,6 +22,15 @@ and commit match. Missing, extra, malformed, or stale receipts still fail the fi
 required runtime gate. Each runtime run also writes
 `build/runtime-evidence/<target>/result.json` and `process.log`.
 
+### Mechanical transmission
+
+Both loaders must report `CREATE_TIERS_SCENARIO_PASS:mechanical-transmission`.
+The test drives the same automatic cartridge from opposite clutches. A 64 RPM
+input must produce 32 RPM in one orientation and 128 RPM in the other.
+It also checks replacement, overload recovery and what happens when either
+half stops ticking. Look for the marker in each loader's `process.log` after
+the simulation boundary checks finish.
+
 ### Create-native transformation tier preservation
 
 Runtime GameTests cover ordinary attached tiers across Create transformations that replace block-entity types:

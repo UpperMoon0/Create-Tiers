@@ -1,6 +1,9 @@
 package com.createtiers.mixin;
 
 import com.createtiers.client.AllTieredPartialModels;
+import com.createtiers.client.PartRendering;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.createtiers.client.AttachedTierVisuals;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.simibubi.create.content.kinetics.KineticDebugger;
@@ -25,6 +28,24 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(value = SafeBlockEntityRenderer.class, remap = false)
 public abstract class SafeBlockEntityRendererTierAccentMixin {
 
+    @WrapOperation(method = "render", remap = true, at = @At(value = "INVOKE", remap = false,
+            target = "Lcom/simibubi/create/foundation/blockEntity/renderer/SafeBlockEntityRenderer;renderSafe("
+                    + "Lnet/minecraft/world/level/block/entity/BlockEntity;FLcom/mojang/blaze3d/vertex/PoseStack;"
+                    + "Lnet/minecraft/client/renderer/MultiBufferSource;II)V"))
+    private void createtiers$scope(SafeBlockEntityRenderer<?> renderer, BlockEntity be, float partial,
+            PoseStack pose, MultiBufferSource buffers, int light, int overlay, Operation<Void> original) {
+        if (!PartRendering.active()) {
+            original.call(renderer, be, partial, pose, buffers, light, overlay);
+            return;
+        }
+        var previous = PartRendering.enter(be);
+        try {
+            original.call(renderer, be, partial, pose, buffers, light, overlay);
+        } finally {
+            PartRendering.exit(previous);
+        }
+    }
+
     @Inject(method = "render", remap = true, at = @At("TAIL"))
     private void createtiers$renderAttachedTierAccent(BlockEntity blockEntity, float partialTicks, PoseStack poseStack,
             MultiBufferSource bufferSource, int light, int overlay, CallbackInfo ci) {
@@ -40,6 +61,8 @@ public abstract class SafeBlockEntityRendererTierAccentMixin {
             return;
         }
 
+        if (PartRendering.customMachine(kinetic, AttachedTierVisuals.getAttachedTier(kinetic)))
+            return;
         Color color = AttachedTierVisuals.getRenderedColor(kinetic);
         if (color == null) {
             return;

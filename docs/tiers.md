@@ -2,6 +2,11 @@
 
 [All guides](README.md) · [Project home](../README.md)
 
+Ordinary tiers with shafts get reversible [mechanical transmissions](transmissions.md)
+automatically. Use `CreateTiers.configureTransformers({automatic: false})` to opt out,
+or `CreateTiers.registerTransformer({...})` after registering the two tiers to override a pair.
+Choose these settings [before opening a world](migration.md#transmissions-in-035).
+
 ## Registering tiers
 
 Tiers must exist before Minecraft freezes the block/item registries. Register them in KubeJS `startup_scripts` or from another mod during initialization. Runtime datapacks cannot create new tier block registry entries.
@@ -72,6 +77,46 @@ CreateTiers.registerTiers([
 
 Neither specialization is automatically an upgrade of the other. Pack authors control recipes independently; an explicit capability dominance check is available in Java via `Tier.dominatesOrEquals(other)`. This opt-in does not rename existing registry entries or alter saved tier identity.
 
+### Migrating startup scripts with `level`
+
+In `kubejs/startup_scripts`, remove only the obsolete `level` property from each
+`registerTiers` entry. Keep the name, limits, colors and other settings unchanged.
+For example, replace `{name: 'basic', level: 1, maxRPM: 64, maxSU: 2048}` with
+`{name: 'basic', maxRPM: 64, maxSU: 2048}`. Both resolve to `createtiers:basic`
+with 64 RPM and 2048 SU under the compatibility reader.
+
+If you pass through 0.3.2 or 0.3.3, migrate the scripts **before** launching
+those versions. The compatibility reader in 0.3.5 accepts a legacy
+whole 32-bit number alongside modern entries, logs the entry index and name, and
+retains the number only for legacy lookup. It never sets rank or overrides limits.
+Strings such as `"1"`, fractions, unknown keys and invalid limits reject the whole
+batch. Upgrade entries still reject `level`.
+
+Older positional calls also work without editing the script. For example,
+`CreateTiers.registerTier('basic', 1, 64, 2048, 0xff6600, 'Basic')` keeps 64 RPM
+and 2048 SU. To migrate, use
+`CreateTiers.registerTierStyled('basic', 64, 2048, 0xff6600, 'Basic')`.
+Use `registerCustomTierStyled` for namespaced calls. Keep the old arguments
+intact until you change methods. Scripts using `getTierByLevel(1)` should switch
+to a named lookup before removing the number. Only explicitly supplied levels
+are searchable. Duplicate levels return the first tier in registry order and
+missing levels return null. Startup never rewrites your files.
+
+The following signatures remain available for older scripts.
+
+- `registerTier(name, level, maxRPM, maxSU)`
+- `registerTier(name, level, maxRPM, maxSU, color)`
+- `registerTier(name, level, maxRPM, maxSU, color, displayName)`
+- `registerTier(name, level, maxRPM, maxSU, shaftColor, cogwheelColor)`
+- `registerTier(name, level, maxRPM, maxSU, shaftColor, cogwheelColor, displayName)`
+- `registerCustomTier(namespace, name, level, maxRPM, maxSU, color)`
+- `registerCustomTier(namespace, name, level, maxRPM, maxSU, shaftColor, cogwheelColor)`
+- `getTierByLevel(level)`
+
+Update every client and the dedicated server together. Fully restart them so the
+startup registry is rebuilt. `/reload` cannot re-register tiers. Check the startup
+log for any remaining legacy warnings before opening an existing world.
+
 ### Naming and limits
 
 Tier IDs and generated names must be unique. Generated names must be valid lowercase Minecraft resource paths. `maxRPM` and `maxSU` must be positive whole 32-bit integers. Colors must be 24-bit RGB values from `0x000000` through `0xFFFFFF`. Batch numeric parsing rejects fractional and overflowing values instead of truncating them. In `registerTiers`, a supplied `displayName` must be a non-empty string; custom namespaces must also be valid Minecraft namespaces.
@@ -86,6 +131,9 @@ Batch declarations reject unknown keys before committing any entries. Check the 
 
 | API | Purpose / constraints |
 | --- | --- |
+| `configureTransformers({ automatic?, includeSpecialized?, excludePairs? })` | Set [automatic pairing rules](transmissions.md#automatic-pairs) after registering tiers. Each call replaces all previous options. Omitted options revert to defaults. |
+| `registerTransformer({ name, inputTier, outputTier, ... })` | Register a [cartridge profile](transmissions.md#configure-a-cartridge) after both tiers exist. An explicit profile suppresses automatic pairing in both directions. |
+| `getTierByLevel(level)` | Legacy lookup for tiers registered with an explicit numeric level. [Migrate to named lookups](#migrating-startup-scripts-with-level) before removing levels. |
 | `registerTier(name, maxRPM, maxSU)` | Register a `createtiers:<name>` tier with white default colors. |
 | `registerTierStyled(name, maxRPM, maxSU, color, displayName)` | Register one tier using the same RGB color for shaft and cogwheel. |
 | `registerTierStyled(name, maxRPM, maxSU, shaftColor, cogwheelColor, displayName)` | Register one tier with separate 24-bit RGB colors. |

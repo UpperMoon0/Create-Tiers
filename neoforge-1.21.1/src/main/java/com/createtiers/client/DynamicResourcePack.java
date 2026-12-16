@@ -124,6 +124,7 @@ public class DynamicResourcePack implements PackResources {
     public static void clear() {
         synchronized (GENERATION_LOCK) {
             MODELS.clear();
+            PartTextures.clear();
             BLOCKSTATES.clear();
             LANGUAGES.clear();
             GRAYSCALE_CACHE.clear();
@@ -215,6 +216,7 @@ public class DynamicResourcePack implements PackResources {
         ensureResourcesGenerated();
 
         // Handle models - Minecraft requests "models/block/shaft.json"
+        if (path.startsWith("textures/block/parts/")) return PartTextures.get(location);
         if (path.startsWith("models/") && path.endsWith(".json")) {
             // Remove .json extension for key lookup
             String modelPath = path.substring(0, path.length() - 5);
@@ -297,28 +299,10 @@ public class DynamicResourcePack implements PackResources {
 
                 CreateTiers.LOGGER.debug("Grayscaling texture {} from {}", location, usedLoc);
 
-                try (InputStream is = originalResource.open()) {
-                    NativeImage image = NativeImage.read(is);
-                    int width = image.getWidth();
-                    int height = image.getHeight();
-
-                    for (int x = 0; x < width; x++) {
-                        for (int y = 0; y < height; y++) {
-                            int rgba = image.getPixelRGBA(x, y);
-                            int a = (rgba >> 24) & 0xFF;
-                            int b = (rgba >> 16) & 0xFF;
-                            int g = (rgba >> 8) & 0xFF;
-                            int r = rgba & 0xFF;
-
-                            int gray = (int) (0.2126 * r + 0.7152 * g + 0.0722 * b);
-                            int newRgba = (a << 24) | (gray << 16) | (gray << 8) | gray;
-                            image.setPixelRGBA(x, y, newRgba);
-                        }
-                    }
-
+                try (InputStream is = originalResource.open(); NativeImage image = NativeImage.read(is)) {
+                    TierTintMask.apply(image);
                     byte[] bytes = image.asByteArray();
                     GRAYSCALE_CACHE.put(location, bytes);
-                    image.close();
                     return new ByteArrayInputStream(bytes);
                 }
             } catch (Exception e) {
@@ -371,6 +355,7 @@ public class DynamicResourcePack implements PackResources {
 
         // List grayscale textures
         if (path.equals("textures") || path.startsWith("textures/")) {
+            PartTextures.list(path, output);
             GRAYSCALE_TEXTURES.forEach(loc -> {
                 if (loc.getPath().startsWith(path)) {
                     output.accept(loc, getGrayscaleTextureStream(loc));

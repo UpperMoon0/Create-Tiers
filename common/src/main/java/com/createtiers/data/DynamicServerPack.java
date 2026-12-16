@@ -82,6 +82,7 @@ public class DynamicServerPack implements PackResources {
             addTierBlocks(blocks, tier);
         }
 
+        TransmissionData.blocks().forEach(name -> blocks.add("createtiers:" + name));
         mineablePickaxe.add("values", blocks);
         TAGS.put(Compat.rl("minecraft", "tags/blocks/mineable/pickaxe"), mineablePickaxe);
 
@@ -151,6 +152,7 @@ public class DynamicServerPack implements PackResources {
     }
 
     private static void generateLootTables() {
+        TransmissionData.blocks().forEach(DynamicServerPack::generateBlockLootTable);
         for (Tier tier : TierRegistry.getAllTiers()) {
             String name = tier.getName();
             if (tier.generates(TierComponentFamily.SHAFTS)) {
@@ -181,6 +183,7 @@ public class DynamicServerPack implements PackResources {
     }
 
     private static void generateDefaultTierUpgradeRecipes() {
+        TransmissionData.recipes(RECIPES, false);
         for (TierUpgradeRegistry.Registration upgrade : TierUpgradeRegistry.getAll()) {
             if (!upgrade.defaultRecipe()) {
                 continue;

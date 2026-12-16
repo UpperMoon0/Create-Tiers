@@ -1,0 +1,302 @@
+<!doctype html><meta charset="utf-8" /><meta
+  name="viewport"
+  content="width=device-width,initial-scale=1"
+/><title>Create Tiers • Part finder</title>
+<style>
+  body {
+    background: #101820;
+    color: #eff4f7;
+    font: 16px/1.5 system-ui;
+    margin: 3% auto;
+    max-width: 1040px;
+    padding: 0 4%;
+  }
+  h1 {
+    margin: 0;
+    font-size: 34px;
+  }
+  b,
+  h3 {
+    color: #ffcb88;
+  }
+  small,
+  p {
+    color: #becfdc;
+  }
+  input,
+  button,
+  select {
+    font: inherit;
+    padding: 8px 12px;
+    border-radius: 6px;
+    color: inherit;
+    background: #253746;
+    border: 1px solid #536777;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+  button {
+    cursor: pointer;
+  }
+  button:hover,
+  button[aria-current="true"] {
+    background: #145d60;
+  }
+  main {
+    display: grid;
+    grid-template-columns: 38% 1fr;
+    gap: 18px;
+    margin-top: 18px;
+  }
+  nav {
+    max-height: 64vh;
+    overflow: auto;
+  }
+  nav button {
+    display: block;
+    text-align: left;
+    width: 100%;
+    font: 14px/1.6 monospace;
+    margin-bottom: 5px;
+    overflow-wrap: anywhere;
+  }
+  article {
+    background: #1b2a36;
+    padding: 18px;
+    border-radius: 10px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  pre {
+    white-space: pre-wrap;
+    word-break: break-word;
+    background: #0f1922;
+    color: #94ead8;
+    padding: 14px;
+  }
+  h3 {
+    margin: 4px 0 10px;
+  }
+  #q {
+    width: 100%;
+    margin: 8px 0;
+  }
+  label {
+    display: block;
+    margin-top: 12px;
+  }
+  code {
+    color: #a4ece0;
+  }
+  @media (max-width: 700px) {
+    main {
+      display: block;
+    }
+    nav {
+      max-height: 30vh;
+    }
+    article {
+      margin-top: 10px;
+    }
+  }
+</style>
+<b>CREATE TIERS &nbsp; / &nbsp; PACK MAKER TOOLS</b>
+<h1>Part finder</h1>
+<p id="status"></p>
+<button onclick="search('crushing_wheel')">Crushing wheel</button>
+<button onclick="search('hose_pulley')">Hose pulley</button>
+<button onclick="search('mechanical_mixer')">Mixer</button>
+<button onclick="search('')">All models</button>
+<input
+  id="q"
+  placeholder="Search model IDs, materials, elements or texture names"
+  aria-label="Filter models"
+/>
+<small id="count"></small>
+<main>
+  <nav id="list"></nav>
+  <article id="detail"></article>
+</main>
+<details open>
+  <summary>Load another visual-roles.json</summary>
+  <p>
+    This page already contains the exported models. After changing resource
+    packs, press F3+T in Minecraft, wait for the reload and run
+    <code>/createtiers visuals open</code> again. To inspect another export
+    here, choose its JSON file. Files stay in this browser.
+  </p>
+  <input type="file" id="file" accept=".json" />
+</details>
+<p>
+  Model IDs are asset names. A block must be eligible for upgrades and request
+  that model through a supported renderer. Verify the block ID with F3+H. Static
+  body and inventory models are separate. Empty elements means no named JSON
+  elements were found.
+</p>
+<script type="application/json" id="catalog">
+  __CT_CATALOG__
+</script>
+<script>
+  const $ = (id) => document.getElementById(id),
+    el = (t, s) => {
+      let n = document.createElement(t);
+      n.textContent = s;
+      return n;
+    };
+  let rows = [];
+  function load(data, title) {
+    if (!data.$createPartials)
+      throw Error("Expected a Create Tiers dump including $createPartials");
+    const aliases =
+      data.$movingParts ||
+      Object.values(data).find((t) => t.movingParts)?.movingParts ||
+      {};
+    const map = new Map();
+    function add(owner, name, v) {
+      if (!v?.model || v.unavailable) return;
+      if (name !== v.model) map.delete(v.model);
+      map.set(
+        name === v.model ? v.model : JSON.stringify([owner, name, v.model]),
+        { ...v, owner, name },
+      );
+    }
+    for (const [id, v] of Object.entries(data.$createPartials)) add("", id, v);
+    for (const [id, parts] of Object.entries(data.$components || {}))
+      for (const [key, v] of Object.entries(parts)) add(id, key, v);
+    for (const [id, parts] of Object.entries(aliases))
+      for (const [key, v] of Object.entries(parts))
+        add(id === "parts" ? "" : id, key, { ...v, shared: id === "parts" });
+    rows = [...map.values()].sort((a, b) => a.model.localeCompare(b.model));
+    $("status").textContent =
+      title +
+      "   •   " +
+      Object.keys(data.$createPartials).length +
+      " Create partials plus available body and inventory entries";
+    search(
+      rows.some((r) => r.model.includes("crushing_wheel"))
+        ? "crushing_wheel"
+        : "",
+    );
+  }
+  function search(s) {
+    $("q").value = s;
+    filter();
+  }
+  function filter() {
+    const words = $("q").value.toLowerCase().trim().split(/\s+/);
+    let found = rows.filter((x) =>
+      words.every((w) => JSON.stringify(x).toLowerCase().includes(w)),
+    );
+    $("count").textContent = found.length + " matching models";
+    $("detail").textContent =
+      "No match. Try a shorter word or load your own catalog.";
+    let list = $("list");
+    list.replaceChildren();
+    list.scrollTop = 0;
+    for (const r of found) {
+      const kind = r.shared ? "Shared" : r.owner ? r.name : "";
+      let b = el("button", kind ? kind + " · " + r.model : r.model);
+      list.append(b);
+      b.onclick = () => {
+        list.querySelector("[aria-current]")?.removeAttribute("aria-current");
+        b.setAttribute("aria-current", "true");
+        show(r);
+      };
+    }
+    list.firstChild?.click();
+  }
+  function show(r) {
+    let box = $("detail");
+    box.replaceChildren(el("h3", r.model));
+    let block = el("input", "");
+    block.placeholder = r.shared ? "All machines" : "namespace:block_id";
+    block.value =
+      r.owner ||
+      {
+        crushing_wheel: "create:crushing_wheel",
+        hose_pulley: "create:hose_pulley",
+      }[r.model.split("/")[1]] ||
+      "";
+    let slot = el("select", "");
+    slot.add(new Option("Whole part", ""));
+    for (let [k, v] of Object.entries(r.materials || {}))
+      slot.add(new Option("Slot " + k + " → " + v, k));
+    for (let k of new Set(r.elements || []))
+      slot.add(new Option("Element → " + k, k));
+    let paint = el("input", "");
+    paint.type = "color";
+    paint.value = "#ff7733";
+    let hint = el("p", "");
+    let preview = el("pre", "");
+    let copy = el("button", "Copy snippet");
+    copy.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(preview.textContent);
+        copy.textContent = "Copied";
+      } catch {
+        window.getSelection().selectAllChildren(preview);
+        copy.textContent = "Selected — press Ctrl+C or Cmd+C";
+      }
+    };
+    box.append(
+      el("b", "Part key  ·  " + r.name),
+      el("label", "Block ID"),
+      block,
+      el("label", "Choose what to tint"),
+      slot,
+      el("label", "Tint"),
+      paint,
+      hint,
+      preview,
+      copy,
+    );
+    function update() {
+      let shared = r.shared && !block.value;
+      hint.textContent = shared
+        ? "Merge inside visuals.parts to share across machines, or enter a block ID for one machine."
+        : "Merge inside visuals.components for your tier";
+      copy.disabled = !shared && !block.value;
+      copy.textContent = "Copy snippet";
+      let style = "{ color: 0x" + paint.value.slice(1) + " }";
+      if (slot.value)
+        style =
+          "{ materials: { " +
+          JSON.stringify(slot.value) +
+          ": " +
+          style +
+          " } }";
+      preview.textContent = shared
+        ? JSON.stringify(r.name) + ": " + style
+        : block.value
+          ? JSON.stringify(block.value) +
+            ": {\n  " +
+            JSON.stringify(r.name) +
+            ": " +
+            style +
+            "\n}"
+          : "Enter the target block ID first.";
+    }
+    for (const n of [slot, paint, block]) n.oninput = update;
+    update();
+    box.append(
+      el("p", "Materials"),
+      el(
+        "pre",
+        Object.entries(r.materials || {})
+          .map(([k, v]) => k + " → " + v)
+          .join("\n") || "None",
+      ),
+      el("p", "Named elements"),
+      el("code", [...new Set(r.elements || [])].join(", ") || "None"),
+    );
+  }
+  $("q").oninput = filter;
+  $("file").onchange = async (e) => {
+    try {
+      load(JSON.parse(await e.target.files[0].text()), "Local pack");
+    } catch (err) {
+      $("status").textContent = err.message;
+    }
+  };
+  load(JSON.parse($("catalog").textContent), "Exported client resources");
+</script>

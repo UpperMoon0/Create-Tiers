@@ -66,6 +66,7 @@ public class ModClient {
 
     @SubscribeEvent
     public static void registerRenderers(EntityRenderersEvent.RegisterRenderers event) {
+        event.registerBlockEntityRenderer(com.createtiers.registry.ModBlocks.TRANSMISSION.get(), TransmissionRenderer::new);
         event.registerBlockEntityRenderer(ModBlocks.TIERED_SHAFT.get(), TieredKineticBlockEntityRenderer::new);
         event.registerBlockEntityRenderer(ModBlocks.TIERED_POWERED_SHAFT.get(), TieredKineticBlockEntityRenderer::new);
         event.registerBlockEntityRenderer(ModBlocks.TIERED_COGWHEEL.get(), TieredKineticBlockEntityRenderer::new);
@@ -103,6 +104,13 @@ public class ModClient {
                 }
             });
         });
+        for (var id : PartModels.bodies()) {
+            if (!BuiltInRegistries.BLOCK.containsKey(id)) continue;
+            for (var state : BuiltInRegistries.BLOCK.get(id).getStateDefinition().getPossibleStates()) {
+                modelRegistry.computeIfPresent(BlockModelShaper.stateToModelLocation(id, state),
+                        (key, model) -> new PartBodyModel(model));
+            }
+        }
         wrapTierUpgradeItemModels(modelRegistry);
     }
 
@@ -126,6 +134,7 @@ public class ModClient {
 
     @SubscribeEvent
     public static void registerRelayLayers(net.neoforged.fml.event.lifecycle.FMLClientSetupEvent event) {
+        event.enqueueWork(TransmissionPonder::register);
         // Create's clutch and gearshift faceplates use transparent pixels over recessed shafts.
         // Sharing their blockstates does not carry over the per-block render layer.
         event.enqueueWork(() -> {
@@ -213,7 +222,7 @@ public class ModClient {
         }
 
         private void applyTierColor() {
-            rotatingModel.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, tier.getRenderedShaftColor()));
+            rotatingModel.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, PartRendering.color(blockEntity, tier, "powered_shaft", tier.getRenderedShaftColor())));
             rotatingModel.setChanged();
         }
 
@@ -257,7 +266,7 @@ public class ModClient {
             }
 
             private void applyTierColor() {
-                rotatingModel.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, tier.getRenderedShaftColor()));
+                rotatingModel.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, PartRendering.color(blockEntity, tier, "shaft", tier.getRenderedShaftColor())));
                 rotatingModel.setChanged();
             }
 
@@ -298,7 +307,7 @@ public class ModClient {
 
             private void applyTierColor() {
                 if (tier != null) {
-                    rotatingModel.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, tier.getRenderedShaftColor()));
+                    rotatingModel.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, PartRendering.color(blockEntity, tier, "shaft", tier.getRenderedShaftColor())));
                     rotatingModel.setChanged();
                 }
             }
@@ -368,9 +377,9 @@ public class ModClient {
             }
 
             private void applyTierColor() {
-                rotatingModel.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, tier.getRenderedCogwheelColor()));
+                rotatingModel.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, PartRendering.color(blockEntity, tier, "cogwheel_shaftless", tier.getRenderedCogwheelColor())));
                 rotatingModel.setChanged();
-                additionalShaft.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, tier.getRenderedShaftColor()));
+                additionalShaft.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, PartRendering.color(blockEntity, tier, "cogwheel_shaft", tier.getRenderedShaftColor())));
                 additionalShaft.setChanged();
             }
 
@@ -439,9 +448,9 @@ public class ModClient {
             }
 
             private void applyTierColor() {
-                rotatingModel.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, tier.getRenderedCogwheelColor()));
+                rotatingModel.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, PartRendering.color(blockEntity, tier, "large_cogwheel_shaftless", tier.getRenderedCogwheelColor())));
                 rotatingModel.setChanged();
-                additionalShaft.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, tier.getRenderedShaftColor()));
+                additionalShaft.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, PartRendering.color(blockEntity, tier, "cogwheel_shaft", tier.getRenderedShaftColor())));
                 additionalShaft.setChanged();
             }
 
@@ -548,14 +557,14 @@ public class ModClient {
 
             private void applyTierColor() {
                 if (tier != null) {
-                    rotatingModel.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, tier.getRenderedCogwheelColor()));
+                    rotatingModel.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, PartRendering.color(blockEntity, tier, "cogwheel_shaftless", tier.getRenderedCogwheelColor())));
                     rotatingModel.setChanged();
                     if (rotatingTopShaft != null) {
-                        rotatingTopShaft.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, tier.getRenderedShaftColor()));
+                        rotatingTopShaft.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, PartRendering.color(blockEntity, tier, "shaft_half", tier.getRenderedShaftColor())));
                         rotatingTopShaft.setChanged();
                     }
                     if (rotatingBottomShaft != null) {
-                        rotatingBottomShaft.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, tier.getRenderedShaftColor()));
+                        rotatingBottomShaft.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, PartRendering.color(blockEntity, tier, "shaft_half", tier.getRenderedShaftColor())));
                         rotatingBottomShaft.setChanged();
                     }
                 }
@@ -659,14 +668,14 @@ public class ModClient {
 
             private void applyTierColor() {
                 if (tier != null) {
-                    rotatingModel.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, tier.getRenderedCogwheelColor()));
+                    rotatingModel.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, PartRendering.color(blockEntity, tier, "large_cogwheel_shaftless", tier.getRenderedCogwheelColor())));
                     rotatingModel.setChanged();
                     if (rotatingTopShaft != null) {
-                        rotatingTopShaft.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, tier.getRenderedShaftColor()));
+                        rotatingTopShaft.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, PartRendering.color(blockEntity, tier, "shaft_half", tier.getRenderedShaftColor())));
                         rotatingTopShaft.setChanged();
                     }
                     if (rotatingBottomShaft != null) {
-                        rotatingBottomShaft.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, tier.getRenderedShaftColor()));
+                        rotatingBottomShaft.setColor(AttachedTierVisuals.getRenderedColor(blockEntity, PartRendering.color(blockEntity, tier, "shaft_half", tier.getRenderedShaftColor())));
                         rotatingBottomShaft.setChanged();
                     }
                 }

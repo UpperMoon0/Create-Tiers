@@ -26,6 +26,7 @@ public class CommonCreativeTab {
                     return new ItemStack(AllBlocks.LARGE_COGWHEEL.get());
                 })
                 .displayItems((parameters, output) -> {
+                    ModBlocks.TRANSMISSION_ITEMS.forEach(output::accept);
                     ModBlocks.SHAFT_ITEMS.forEach(output::accept);
                     ModBlocks.COGWHEEL_ITEMS.forEach(output::accept);
                     ModBlocks.LARGE_COGWHEEL_ITEMS.forEach(output::accept);

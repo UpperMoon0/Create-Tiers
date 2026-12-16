@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+## 0.3.5
+
+### Before opening a world
+
+Back up the world and startup scripts. Ordinary tiers with shafts now generate reversible transmission pairs and recipes by default. To keep only manually declared profiles, add `CreateTiers.configureTransformers({automatic: false})` to the startup script on both sides before the first launch. Removing generated IDs later can block world loading even if nobody placed the parts. See [world migration](docs/migration.md#transmissions-in-035).
+
+### Added
+
+- Connect separate kinetic networks with [mechanical transmissions](docs/transmissions.md). Configure ratios, SU limits, efficiency, reverse drive, redstone control and overload recovery.
+- Explore tiered parts, mixed-network limits and transmission assembly with [Ponder](docs/gameplay.md#ponder).
+- Customize individual moving parts, static bodies and inventory models. Use [Part Finder](docs/visuals.md#find-a-part-in-your-pack) to inspect the active resource pack and copy KubeJS snippets.
+
+### Fixed
+
+- Keep transmission outputs and downstream shafts stopped across server restarts until the drive resumes ticking. This also covers unpowered receivers saved by earlier drafts.
+- Respect downstream tier limits when billing or tripping. Stop transfer when either half stops ticking, even at zero load.
+- Accept [legacy KubeJS levels and positional registrations](docs/tiers.md#migrating-startup-scripts-with-level) again. Level lookups remain available while RPM and SU determine progression.
+- Preserve brighter highlights on default shaft and cogwheel tints. Explicit texture overrides retain their own colors.
+- Defer server configuration access when validating Create hose pulley upgrades on the client.
+
 ## 0.3.4
 
 This release includes the changes prepared for 0.3.2 and 0.3.3. Neither version was published.
@@ -26,13 +46,13 @@ This release includes the changes prepared for 0.3.2 and 0.3.3. Neither version 
 - Prevent a single-player crash when loading generated speed controller recipes before Create's server configuration is ready (#18, #27).
 - Keep the RPM editor title and hint sharp when menu background blur is enabled (#27).
 - Restore stress, member counts and unloaded tier limits even when the first chunk to load predates the network's first tier. Prevent stale power and rotation after removing or replacing a generator at the same position (#11).
-- Resume Schematicannon printing when another player completes a target while the cannon waits for materials (#24–26).
+- Resume Schematicannon printing when another player completes a target while the cannon waits for materials (#24â€“26).
 - Preserve inactive tier/source identity and prevent unintentional removal of generated registry IDs from existing worlds (#12).
-- Index finalized tier and block alias lookups, reject unknown KubeJS fields atomically, and avoid generated recipe/translation key collisions (#13–15, #28).
-- Preserve authorized attached item identity in state-level and contraption loot, honor authored powered-shaft loot, and normalize powered shafts during capture (#20–23).
-- Bound schematic inventory discovery, allocation, compensation and fuel lookups; add durable payment intent, unclean-shutdown quarantine and audited operator acknowledgement (#24–26).
+- Index finalized tier and block alias lookups, reject unknown KubeJS fields atomically, and avoid generated recipe/translation key collisions (#13â€“15, #28).
+- Preserve authorized attached item identity in state-level and contraption loot, honor authored powered-shaft loot, and normalize powered shafts during capture (#20â€“23).
+- Bound schematic inventory discovery, allocation, compensation and fuel lookups; add durable payment intent, unclean-shutdown quarantine and audited operator acknowledgement (#24â€“26).
 - Use a compact signed RPM editor for tier-upgraded creative motors as well as controllers (#27).
-- Protect journal frame headers independently from payloads; preserve the original journal on corrupt or untrusted legacy data. Release completed payment evidence and futures while retaining replay identities and pending escrow (#25–26).
+- Protect journal frame headers independently from payloads; preserve the original journal on corrupt or untrusted legacy data. Release completed payment evidence and futures while retaining replay identities and pending escrow (#25â€“26).
 - Show copyable escrow entry/parent UUIDs and quarantine state, document fingerprint-based operator recovery, and test acknowledged stale flight/refund replay after a real restart (#19, #26).
 
 ### Compatibility notes

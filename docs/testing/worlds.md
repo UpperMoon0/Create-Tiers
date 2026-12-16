@@ -45,6 +45,81 @@ position and angle, and disassembles it through the bearing. It checks rotated
 powered shaft recovery, exactly one paid shaft at an obstruction and zero
 items with block drops disabled. The pose is deterministic within one tick.
 
+## Transmission checks
+
+The `mechanical-transmission` GameTest in [runtime verification](runtime.md)
+checks a loaded pair, including efficiency, a downstream SU bottleneck and
+recovery, redstone, manual trips, immediate cartridge replacement, reverse
+drive and zero borrowed capacity in offline snapshots.
+
+[TransmissionBoundaryChecks](../../common/src/main/java/com/createtiers/gametest/TransmissionBoundaryChecks.java)
+then pauses only the clutch ticker or both block entity tickers for two ticks.
+The level and receiving shaft keep ticking. The test requires zero input draw,
+zero output capacity and stopped rotation, then checks that restoring the tickers
+and demand brings back 128 RPM and 512 SU. It also pauses both halves with a
+spinning shaft at zero demand. The shaft must stop and resume without drawing SU.
+This deterministic check leaves the chunks loaded and their tickets unchanged.
+
+The [client probe](forge.md#machine-part-checks)
+prints `CT_TRANSMISSION_PONDER_PASS` after checking automatic cartridge scenes
+and the flipped mount. Test the actual simulation boundary separately below.
+
+### Dedicated transmission restart regression
+
+Run both commands from the repository root with fresh output directories.
+Pass the acceptance flag only if you accept the Minecraft EULA.
+
+```sh
+python3 tools/transmission_restart.py --target forge-1.20.1 --output build/restart-forge --accept-eula
+python3 tools/transmission_restart.py --target neoforge-1.21.1 --output build/restart-neo --accept-eula
+```
+
+Each run starts three separate dedicated server processes using the same disposable
+world and the [mill reducer startup script](../../examples/kubejs/transmission.js).
+Eight assemblies cover forward and reverse drive, a bare shaft and a simulated
+4 SU per RPM load, and either one or both halves beyond block-ticking range.
+The first process saves the running assemblies. The second starts with a
+temporary region ticket that keeps the receiving shafts ticking while the
+drive chunk stays loaded at `FULL`. It checks for zero speed, capacity and
+billing for 40 ticks on a two-shaft line, then saves again without waking the drive.
+The third boot repeats the stopped checks before restoring ticking and checking
+speed and input draw.
+The load is reapplied after reconnection because a bare shaft has no intrinsic
+stress cost. Look for `CT_RESTART` in each phase log under
+`transmission/evidence/`. The manual check below also covers player movement
+and the goggle display.
+
+### Manual simulation-distance and restart check
+
+Run separately on each loader in a disposable dedicated world. Install the
+[mill reducer](../../examples/kubejs/transmission.js) on both sides. Set view
+distance above simulation distance, stay clear of spawn and forced chunks,
+and use one player so another ticket cannot keep the assembly ticking.
+
+1. Drive a clutch and cartridge at 64 RPM with a load of 4 SU per RPM.
+   Verify 32 RPM at the load and 160 SU of input draw with goggles.
+2. Place the clutch and cartridge across a chunk edge. Move toward the load
+   until the clutch is loaded outside block-ticking range while the cartridge
+   and load still tick. Verify the load stops and input billing clears.
+   Repeat with the drive reversed so the cartridge is the half outside range.
+   Driving the cartridge at 32 RPM should give 64 RPM and 320 SU of input
+   draw with the same load before the interruption.
+3. Place both halves together just outside the load’s chunk. Move until both
+   halves are loaded outside block-ticking range while the adjacent load
+   still ticks. Confirm the load stops and no borrowed SU remains available.
+4. Repeat both boundary cases with just a shaft on the output, drawing 0 SU.
+   Confirm it spins at 32 RPM in forward drive before crossing the boundary,
+   then stops at **0 RPM** while the shaft still ticks. A zero SU reading
+   alone cannot establish that rotation stopped.
+5. Return to ticking range after each case. Verify the original speed and
+   draw resume once, without duplicate billing. Repeat after saving and
+   restarting with only the load in ticking range. It must stay stopped
+   until the pair and its source are active again.
+
+Record the build, chunk positions, server-side ticking status for each half,
+observed RPM and SU, and restart results. Seeing a chunk on screen alone
+does not establish that its block entities are ticking.
+
 ## Run the restart matrix
 
 Plan the required persisted-world matrix without launching:
@@ -178,9 +253,9 @@ python3 tools/world_acceptance.py --target forge-1.20.1 --output build/reuse-cle
 
 The independent addon test mod `ct_adapter_fixture` is loaded only by the
 native GameTest server; it is not included in either published JAR. Its
-42nd native test exercises the explicit addon adapter through real placement,
+native test exercises the explicit addon adapter through real placement,
 transformation, source identity, authored loot and rejection of an
 undeclared destination. Both loader logs must contain
-`CT_ADDON_ACCEPTANCE_PASS:explicit-adapter` in addition to the existing
-44 scenario markers. The separate fixture pack descriptors ensure real
+`CT_ADDON_ACCEPTANCE_PASS:explicit-adapter` in addition to all scenario markers
+in [the runtime harness](../../tools/runtime_verification.py). The separate fixture pack descriptors ensure real
 Minecraft loot-table loading rather than synthetic drops.

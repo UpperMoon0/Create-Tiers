@@ -1,3 +1,4 @@
+import java.time.Duration
 plugins {
     id 'java-library'
     id 'maven-publish'
@@ -281,7 +282,7 @@ tasks.named(clientAcceptance.compileJavaTaskName, JavaCompile).configure {
     options.compilerArgs += ['-proc:none']
 }
 
-['fixture', 'observer'].each { kind ->
+['fixture', 'observer', 'legacy'].each { kind ->
     tasks.register("clientAcceptance${kind.capitalize()}Jar", Jar) {
         group = 'verification'
         description = "Build the test-only native client ${kind} mod."
@@ -291,6 +292,61 @@ tasks.named(clientAcceptance.compileJavaTaskName, JavaCompile).configure {
             include "ctacceptance/${kind}/**"
         }
         from(layout.projectDirectory.dir("src/clientAcceptance/${kind}"))
+    }
+}
+
+// Disposable client runs. Never load the deliberately broken addon in normal runs.
+if (providers.gradleProperty('rendererProbe').isPresent()) {
+    def mode = providers.gradleProperty('rendererProbe').get()
+    if (!(mode in ['legacy', 'flywheel', 'fallback'])) throw new GradleException('Unknown rendererProbe mode')
+    def runDir = layout.buildDirectory.dir("renderer-probe/${mode}/${UUID.randomUUID()}").get().asFile
+    def stageProbe = tasks.register('stageRendererProbe', Copy) {
+        if (mode == 'legacy') {
+            from tasks.named('clientAcceptanceLegacyJar')
+        } else {
+            from tasks.named('clientAcceptanceFixtureJar'), tasks.named('clientAcceptanceObserverJar')
+        }
+        into new File(runDir, 'mods')
+        doLast {
+            logger.lifecycle("Renderer probe directory: ${runDir}")
+            if (mode == 'legacy') return
+            new File(runDir, 'options.txt').text =
+                    'enableVsync:false\npauseOnLostFocus:false\ntutorialStep:none\nonboardAccessibility:false\nrenderDistance:5\n'
+            def scripts = new File(runDir, 'kubejs/startup_scripts')
+            scripts.mkdirs()
+            new File(scripts, 'parts.js').text = rootProject.file('common/src/clientAcceptance/parts.js').getText('UTF-8')
+            new File(runDir, 'config').mkdirs()
+            new File(runDir, 'config/flywheel-client.toml').text =
+                    mode == 'fallback' ? 'backend = "flywheel:off"\n' : 'backend = "DEFAULT"\n'
+            new File(runDir, 'stop-request').createNewFile()
+        }
+    }
+    neoForge.runs.client {
+        gameDirectory = runDir
+        if (mode != 'legacy') {
+            systemProperty 'ct.acceptance.mode', 'healthy'
+            systemProperty 'ct.acceptance.seedTier', 'true'
+            systemProperty 'ct.acceptance.resultDir', runDir.absolutePath
+            systemProperty 'ct.acceptance.renderer', mode
+        }
+    }
+    tasks.named('runClient').configure {
+        dependsOn stageProbe
+        timeout = Duration.ofMinutes(5)
+        if (mode == 'legacy') ignoreExitValue = true
+        doLast {
+            if (mode == 'legacy') {
+                def log = new File(runDir, 'logs/latest.log').getText('UTF-8')
+                if (executionResult.get().exitValue == 0 || !log.contains('ModClient.registerRenderers(')
+                        || !log.readLines().any { it.contains('InjectionError:') && it.contains('legacyPartial')
+                            && it.contains('ct_legacy_renderer.mixins.json') && it.contains('(0/1) succeeded') }) {
+                    throw new GradleException('Expected the legacy redirect to fail during renderer registration')
+                }
+            } else if (!new File(runDir, 'healthy-rendered.txt').isFile()) {
+                throw new GradleException("Client exited before completing the ${mode} reload checks")
+            }
+            logger.lifecycle("Renderer probe passed: ${mode}")
+        }
     }
 }
 

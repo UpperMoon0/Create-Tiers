@@ -23,9 +23,19 @@ public abstract class KineticNetworkMemberMixin implements TierNetworkMemberAcce
     @Unique private TierNetworkSnapshot.Stored createtiers$onSuspend;
     @Unique private Long createtiers$nativeReceipt;
     @Unique private java.util.UUID createtiers$sourceEpoch;
+    @Unique private boolean createtiers$dormant;
+
+    @Override
+    public boolean createtiers$dormantTransmission() { return createtiers$dormant; }
+
+    @Inject(method = "setSpeed", at = @At("HEAD"))
+    private void createtiers$resumeRotation(float speed, CallbackInfo ci) {
+        if (speed != 0) createtiers$dormant = false;
+    }
 
     @Inject(method = "setNetwork", at = @At("RETURN"))
     private void createtiers$rememberSource(Long networkId, CallbackInfo ci) {
+        if (networkId == null) createtiers$dormant = false;
         createtiers$sourceEpoch = TierNetworkLookup.sourceEpoch((KineticBlockEntity) (Object) this);
     }
 
@@ -59,6 +69,8 @@ public abstract class KineticNetworkMemberMixin implements TierNetworkMemberAcce
         createtiers$validateSavedSource();
         createtiers$nativeReceipt = self.hasNetwork() && !tag.contains("CreateTiersNetwork") ? self.network : null;
         createtiers$fromDisk = self.hasNetwork() ? TierNetworkSnapshot.read(tag) : null;
+        createtiers$dormant = createtiers$fromDisk != null && createtiers$fromDisk.borrowed();
+        if (createtiers$dormant) TierNetworkSnapshot.suspendRotation(self);
     }
 
     @Inject(method = "write", at = @At("RETURN"))
@@ -72,8 +84,11 @@ public abstract class KineticNetworkMemberMixin implements TierNetworkMemberAcce
             return;
         }
         KineticNetwork network = TierNetworkLookup.find(self);
-        if (network != null)
-            TierNetworkSnapshot.write(tag, ((TierNetworkPersistenceAccess) network).createtiers$snapshotFor(self));
+        var stored = network == null ? null : ((TierNetworkPersistenceAccess) network).createtiers$snapshotFor(self);
+        // FULL border chunks can save without ever joining the live network.
+        if (stored == null && createtiers$fromDisk != null && createtiers$fromDisk.borrowed())
+            stored = createtiers$fromDisk;
+        TierNetworkSnapshot.write(tag, stored);
     }
 
     @WrapOperation(method = "initialize", at = @At(value = "INVOKE",

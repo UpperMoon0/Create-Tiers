@@ -52,6 +52,8 @@ public final class TierUpgradeTintedItemModel extends BakedModelWrapper<BakedMod
 
     @Override
     public List<BakedModel> getRenderPasses(ItemStack stack, boolean fabulous) {
+        var custom = PartRendering.inventory(stack);
+        if (custom != null) return List.of(custom);
         List<BakedModel> passes = originalModel.getRenderPasses(stack, fabulous);
         if (passes.size() == 1 && passes.get(0) == originalModel) {
             return List.of(this);

@@ -1,5 +1,6 @@
 package com.createtiers;
 
+import com.createtiers.content.transmission.TransmissionDrive;
 import com.createtiers.api.TierUpgradeRegistry;
 import com.createtiers.api.TierRegistry;
 import net.minecraftforge.network.NetworkRegistry;
@@ -37,8 +38,10 @@ public class CreateTiersForge {
 
         MinecraftForge.EVENT_BUS.register(this);
         MinecraftForge.EVENT_BUS.addListener((TickEvent.LevelTickEvent event) -> {
-            if (event.phase == TickEvent.Phase.END && event.level instanceof ServerLevel server)
+            if (event.phase == TickEvent.Phase.END && event.level instanceof ServerLevel server) {
+                TransmissionDrive.endLevelTick(server);
                 TierSchematicEscrowData.tick(server);
+            }
         });
 
         CreateTiers.LOGGER.info("Create Tiers (Forge 1.20.1) initialized");

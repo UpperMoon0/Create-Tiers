@@ -191,12 +191,17 @@ def prepared_command(spec_file: Path, case: Path, target: str, phase: str):
 def phase_run(repo: Path, case: Path, target: str, phase: str, *,
               gradle: list[str], timeout: int, expected: str = "pass",
               transaction: str | None = None, ordering: str = "all",
-              authorized: bool = True, prepared: Path | None = None) -> dict:
+              authorized: bool = True, prepared: Path | None = None,
+              startup_script: Path | None = None) -> dict:
     evidence = case / "evidence"
     log = evidence / f"{phase}.log"
     if log.exists():
         raise ValueError(f"Refusing to overwrite evidence {log}")
-    profile = startup(case, authorized)
+    if startup_script is None:
+        profile = startup(case, authorized)
+    else:
+        profile = case / "kubejs/startup_scripts/ct_acceptance.js"
+        shutil.copyfile(startup_script, profile)
     control = {"nonce": (case / ".ct-acceptance").read_text().strip(), "phase": phase, "save": ordering}
     if transaction is not None:
         control["transaction"] = str(uuid.UUID(transaction))

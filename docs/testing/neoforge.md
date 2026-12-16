@@ -4,6 +4,41 @@
 
 Run commands from the repository root.
 
+## Renderer migration probes
+
+Use JDK 21 and a graphical desktop. Each command creates a fresh instance in
+`neoforge-1.21.1/build/renderer-probe/<mode>/<uuid>`. Test mods stay out of the
+release JAR. See [mixin guidance](../addons.md#migrating-renderer-mixins-for-032).
+
+~~~sh
+./gradlew :neoforge-1.21.1:runClient -PrendererProbe=legacy
+./gradlew :neoforge-1.21.1:runClient -PrendererProbe=flywheel
+./gradlew :neoforge-1.21.1:runClient -PrendererProbe=fallback
+~~~
+
+The legacy client intentionally crashes. Gradle checks the nonzero exit and
+`logs/latest.log` for `ModClient.registerRenderers` and the fixture's
+`legacyPartial` injection error with `(0/1) succeeded`. To check a historical
+build, put only `build/client-acceptance/ct-acceptance-legacy.jar` from the
+NeoForge subproject into that build's clean client mods folder.
+
+The two healthy runs require the requested visualization state, a joined world,
+and `healthy-rendered.txt` after two resource reloads. At join and after each
+reload the observer checks positive X/Y/Z partial orientation, model centers,
+and client speeds on six gearboxes and eighteen output shafts. Each casing axis
+has a +16 and a -16 RPM input. These assertions check transforms and kinetic
+state. The observer also renders shaft and cogwheel inventory models into a separate
+target and checks for highlights near the configured colors in `tints-0.png`
+through `tints-2.png`. It does not measure in-world animation frame angles.
+
+### Historical local checks on 0.3.2 and 0.3.3 development builds
+
+On Minecraft 1.21.1, NeoForge 21.1.228, Create 6.0.10-280, Flywheel 1.0.6 and
+legacy fixture 1.0, both Create Tiers 0.3.2 (`c4020b7`) and the 0.3.3 development
+build failed as expected during renderer registration before world join.
+The 0.3.3 development build passed both healthy modes with fixture and observer
+1.0. The failure reproduction uses a minimal addon with the reported redirect.
+
 ## Native NeoForge client acceptance (#4)
 
 The required native NeoForge stage builds the exact candidate and two isolated test mods using `:neoforge-1.21.1:clientAcceptanceArtifacts`. The fixture seeds one tier through the public API and optionally throws `CT_SENTINEL_CONSTRUCTOR_FAILURE`. An independently packaged observer records the actual NeoForge error row after the frame reaches the display, without relying on fixture events. The required distributed stage captures a nonblank native Windows GPU framebuffer while the client is alive, and validates the renderer and frame digest. X11/Xvfb capture is available only for local diagnostics and historical Linux pipelines; logs alone cannot satisfy either assertion.
@@ -105,3 +140,17 @@ xvfb-run -a -s '-screen 0 1440x900x24' /tmp/ct-acceptance-venv/bin/python \
 ~~~
 
 Use fresh evidence and installation paths for each run. Results record exact commit, versions, artifact SHA-256 values, rendered error text, reload assertions, screenshots and failure classifications. CI uploads these results, process logs and crash reports, not world saves or the launcher installation.
+
+## Machine part checks
+
+Run each mode separately with a graphical desktop.
+
+```sh
+./gradlew :neoforge-1.21.1:runClient -PrendererProbe=flywheel
+./gradlew :neoforge-1.21.1:runClient -PrendererProbe=fallback
+```
+
+The disposable client loads [the startup fixture](../../common/src/clientAcceptance/parts.js),
+checks legacy argument order, observes moving models on placed machines, and
+checks casing and item sprites. Repeat with your own pack to assess artistic
+fit and compatibility with additional renderers.

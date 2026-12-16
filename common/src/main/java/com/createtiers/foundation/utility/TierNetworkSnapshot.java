@@ -23,7 +23,22 @@ public record TierNetworkSnapshot(UUID generation, float rawCapacity, int size, 
 
     public record Member(float rawCapacity, int limit) {}
 
-    public record Stored(long networkId, TierNetworkSnapshot snapshot, Member member) {}
+    public record Stored(long networkId, TierNetworkSnapshot snapshot, Member member, boolean borrowed, float savedRPM) {
+        public Stored(long networkId, TierNetworkSnapshot snapshot, Member member) {
+            this(networkId, snapshot, member, false, 0);
+        }
+
+        public Stored(long networkId, TierNetworkSnapshot snapshot, Member member, boolean borrowed) {
+            this(networkId, snapshot, member, borrowed, 0);
+        }
+    }
+
+    /** Drop borrowed rotation, retaining the network ID and debit for native addSilently. */
+    public static void suspendRotation(KineticBlockEntity member) {
+        member.setSpeed(0);
+        member.source = null;
+        member.updateSpeed = true;
+    }
 
     public static float nonNegative(float value) {
         if (Float.isNaN(value) || value < 0) return 0;
@@ -46,10 +61,13 @@ public record TierNetworkSnapshot(UUID generation, float rawCapacity, int size, 
         if (limit >= 0) counts.computeIfPresent(limit, (key, count) -> count == 1 ? null : count - 1);
     }
 
+    public float tierLimit() {
+        return limits.isEmpty() ? Float.MAX_VALUE
+                : limits.keySet().stream().mapToInt(Integer::intValue).min().orElseThrow();
+    }
+
     public float effectiveCapacity() {
-        float raw = nonNegative(rawCapacity);
-        int limit = limits.keySet().stream().mapToInt(Integer::intValue).min().orElse(Integer.MAX_VALUE);
-        return limits.isEmpty() ? raw : Math.min(raw, (float) limit);
+        return Math.min(nonNegative(rawCapacity), tierLimit());
     }
 
     public static void write(CompoundTag outer, Stored stored) {
@@ -63,6 +81,13 @@ public record TierNetworkSnapshot(UUID generation, float rawCapacity, int size, 
         tag.putFloat("RawCapacity", snapshot.rawCapacity());
         tag.putFloat("MemberCapacity", stored.member().rawCapacity());
         tag.putInt("MemberLimit", stored.member().limit());
+        // Explicit false distinguishes ordinary zero-SU sources from ambiguous legacy saves.
+        tag.putBoolean("BorrowedRotation", stored.borrowed());
+        if (stored.borrowed()) {
+            // A border chunk can save repeatedly before initialize consumes its
+            // debit. Keep the receipt RPM isolated from Create's live Speed.
+            if (stored.savedRPM() != 0) tag.putFloat("DebitRPM", stored.savedRPM());
+        }
         snapshot.writeConstraints(tag);
         outer.put(KEY, tag);
     }
@@ -95,9 +120,18 @@ public record TierNetworkSnapshot(UUID generation, float rawCapacity, int size, 
                 || member < 0 || member > raw || ownLimit < UNTIERED) return null;
         Map<Integer, Integer> limits = readLimits(tag);
         if (limits == null || ownLimit >= 0 && !limits.containsKey(ownLimit)) return null;
+        // Legacy shutdown could revoke both native and raw capacity before the
+        // consumer saved, leaving only Speed and Source. Revalidate this ambiguous
+        // receiver once, without suppressing independent generators or positive SU.
+        float speed = outer.getFloat("Speed");
+        boolean borrowed = tag.contains("BorrowedRotation", Tag.TAG_BYTE)
+                ? tag.getBoolean("BorrowedRotation")
+                : raw == 0 && Float.isFinite(speed) && speed != 0
+                    && (outer.contains("Source") || outer.getFloat("DriveRPM") != 0);
+        float debitRPM = tag.contains("DebitRPM", Tag.TAG_FLOAT) ? tag.getFloat("DebitRPM") : outer.getFloat("Speed");
         return new Stored(tag.getLong("NetworkId"),
                 new TierNetworkSnapshot(tag.getUUID("Generation"), raw, size, limits),
-                new Member(member, ownLimit));
+                new Member(member, ownLimit), borrowed, borrowed && Float.isFinite(debitRPM) ? debitRPM : 0);
     }
 
     static Map<Integer, Integer> readLimits(CompoundTag tag) {

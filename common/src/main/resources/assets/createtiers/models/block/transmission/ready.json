@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {"green": "minecraft:block/emerald_block", "iron": "create:block/industrial_iron_block", "particle": "#iron"},
+  "elements": [
+    {"name":"ready","from":[3,16,6],"to":[5,16.5,10],"faces":{"up":{"texture":"#green","uv":[7,6,9,10]},"down":{"texture":"#green","uv":[7,6,9,10]},"east":{"texture":"#green","uv":[6,7.0,10,7.5]},"west":{"texture":"#green","uv":[6,7.0,10,7.5]},"north":{"texture":"#green","uv":[7,7.0,9,7.5]},"south":{"texture":"#green","uv":[7,7.0,9,7.5]}}}
+  ]
+}

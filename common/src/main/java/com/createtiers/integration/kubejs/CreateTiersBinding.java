@@ -37,6 +37,12 @@ public class CreateTiersBinding {
 
             BatchRegistrationSchema.validateTier(tierData, index);
             String name = requireString(tierData, "name", index);
+            Integer legacyLevel = null;
+            if (tierData.containsKey("level")) {
+                legacyLevel = requireNumber(tierData, "level", index);
+                LOGGER.warn("Ignoring legacy 'level' for progression in tier entry #{} ({}). Remove 'level' from the startup script "
+                        + "and restart the game and server. Progression uses maxRPM and maxSU.", index, name);
+            }
             int maxRPM = requireNumber(tierData, "maxRPM", index);
             int maxSU = requireNumber(tierData, "maxSU", index);
             int shaftColor = optionalNumber(tierData, "shaftColor", 0xFFFFFF, index);
@@ -44,7 +50,7 @@ public class CreateTiersBinding {
             String displayName = optionalString(tierData, "displayName", name, index);
 
             ResourceLocation id = rl("createtiers", name);
-            Tier tier = Tier.builder().name(name).maxRPM(maxRPM).maxSU(maxSU)
+            Tier tier = Tier.builder().legacyLevel(legacyLevel).name(name).maxRPM(maxRPM).maxSU(maxSU)
                     .shaftColor(shaftColor).cogwheelColor(cogwheelColor).displayName(displayName)
                     .specialized(optionalBoolean(tierData, "specialized", false, index))
                     .components(BatchRegistrationSchema.components(tierData, index))
@@ -62,10 +68,56 @@ public class CreateTiersBinding {
         registerTierStyled(name, maxRPM, maxSU, 0xFFFFFF, 0xFFFFFF, name);
     }
 
-    /**
-     * Styled direct registration uses a distinct method name so removed level-based
-     * overloads cannot be silently reinterpreted as color arguments.
-     */
+    // The old positional API always had level before RPM. Keep these arities
+    // separate from registerTierStyled so an old argument cannot shift a limit.
+    @Deprecated
+    public static void registerTier(String name, int level, int rpm, int su) {
+        registerTier(name, level, rpm, su, 0xffffff);
+    }
+
+    @Deprecated
+    public static void registerTier(String name, int level, int rpm, int su, int color) {
+        registerTier(name, level, rpm, su, color, color, name);
+    }
+
+    @Deprecated
+    public static void registerTier(String name, int level, int rpm, int su, int color, String label) {
+        registerTier(name, level, rpm, su, color, color, label);
+    }
+
+    @Deprecated
+    public static void registerTier(String name, int level, int rpm, int su, int shaft, int cog) {
+        registerTier(name, level, rpm, su, shaft, cog, name);
+    }
+
+    @Deprecated
+    public static void registerTier(String name, int level, int rpm, int su, int shaft, int cog, String label) {
+        requireDirectName(name, "name");
+        LOGGER.warn("Legacy level for {}. Use registerTierStyled(name, rpm, su, shaft, cog, label) and restart.", name);
+        TierRegistry.register(rl("createtiers", name), Tier.builder().name(name).legacyLevel(level)
+                .maxRPM(rpm).maxSU(su).shaftColor(shaft).cogwheelColor(cog).displayName(label).build());
+    }
+
+    @Deprecated
+    public static void registerCustomTier(String namespace, String name, int level, int rpm, int su, int color) {
+        registerCustomTier(namespace, name, level, rpm, su, color, color);
+    }
+
+    @Deprecated
+    public static void registerCustomTier(String namespace, String name, int level, int rpm, int su, int shaft, int cog) {
+        requireDirectName(namespace, "namespace");
+        requireDirectName(name, "name");
+        LOGGER.warn("Legacy level for {}:{}. Use registerCustomTierStyled without level and restart.", namespace, name);
+        TierRegistry.register(rl(namespace, name), Tier.builder().name(name).legacyLevel(level)
+                .maxRPM(rpm).maxSU(su).shaftColor(shaft).cogwheelColor(cog).build());
+    }
+
+    @Deprecated
+    public static Tier getTierByLevel(int level) {
+        return TierRegistry.getAllTiers().stream().filter(tier -> Integer.valueOf(level).equals(tier.getTier()))
+                .findFirst().orElse(null);
+    }
+
     public static void registerTierStyled(String name, int maxRPM, int maxSU, int color, String displayName) {
         registerTierStyled(name, maxRPM, maxSU, color, color, displayName);
     }
@@ -159,6 +211,14 @@ public class CreateTiersBinding {
             throw new IllegalArgumentException("Unknown Create Tiers tier: " + tierId);
         }
         return TierUpgradeItemData.upgradedCopy(new ItemStack(input), resolvedTier);
+    }
+
+    public static void configureTransformers(Map<String, Object> options) {
+        com.createtiers.api.Transmission.configure(options);
+    }
+
+    public static void registerTransformer(Map<String, Object> definition) {
+        com.createtiers.api.Transmission.register(definition);
     }
 
     public static Tier getTier(String name) {

@@ -1,6 +1,7 @@
 package com.createtiers.api;
 
 import com.simibubi.create.AllBlocks;
+import com.simibubi.create.content.fluids.hosePulley.HosePulleyBlockEntity;
 import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
 import com.simibubi.create.content.kinetics.speedController.SpeedControllerBlockEntity;
 import com.simibubi.create.foundation.block.IBE;
@@ -139,7 +140,7 @@ public final class TierUpgradeRegistry {
                     "Tier upgrade item '" + itemId + "' must have a block entity");
         }
 
-        if (isNativeSpeedController(block)) return ((IBE<?>) block).getBlockEntityType();
+        if (isConfigDependentNativeBlock(block)) return ((IBE<?>) block).getBlockEntityType();
         BlockEntity blockEntity = entityBlock.newBlockEntity(BlockPos.ZERO, block.defaultBlockState());
         if (!(blockEntity instanceof KineticBlockEntity kinetic)) {
             throw new IllegalArgumentException(
@@ -152,15 +153,17 @@ public final class TierUpgradeRegistry {
         return kinetic.getType();
     }
 
-    // The native controller reads Create's server config in addBehaviours.
-    // NeoForge has no server config during client common setup. Both upgrade
-    // and adapter validation must avoid constructing that exact native type.
-    static boolean isNativeSpeedController(Block block) {
-        if (block != AllBlocks.ROTATION_SPEED_CONTROLLER.get()) return false;
-        if (!(block instanceof IBE<?> provider)
-                || provider.getBlockEntityClass() != SpeedControllerBlockEntity.class
+    // Both native entities access server config while constructing their behaviours.
+    // Common setup runs before the client has that config. Check exact registered types
+    // here and keep the full construction check for other blocks, including addons.
+    static boolean isConfigDependentNativeBlock(Block block) {
+        Class<? extends KineticBlockEntity> expected;
+        if (block == AllBlocks.ROTATION_SPEED_CONTROLLER.get()) expected = SpeedControllerBlockEntity.class;
+        else if (block == AllBlocks.HOSE_PULLEY.get()) expected = HosePulleyBlockEntity.class;
+        else return false;
+        if (!(block instanceof IBE<?> provider) || provider.getBlockEntityClass() != expected
                 || !provider.getBlockEntityType().isValid(block.defaultBlockState()))
-            throw new IllegalArgumentException("Invalid native rotation speed controller type");
+            throw new IllegalArgumentException("Invalid native block entity type for " + block);
         return true;
     }
 

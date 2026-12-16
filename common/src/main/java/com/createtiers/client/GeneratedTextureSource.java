@@ -34,6 +34,10 @@ final class GeneratedTextureSource {
     static @Nullable IoSupplier<InputStream> metadata(ResourceManager manager, ResourceLocation generated) {
         Source source = find(manager, generated);
         if (source == null) return null;
+        return metadata(manager, source);
+    }
+
+    static @Nullable IoSupplier<InputStream> metadata(ResourceManager manager, Source source) {
         var metadata = manager.getResource(Compat.withSuffix(source.location(), ".mcmeta"));
         if (metadata.isEmpty()) return null;
         // Minecraft permits metadata in the image's pack or a higher-priority

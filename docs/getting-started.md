@@ -29,7 +29,9 @@ CreateTiers.registerTierUpgrades([
 
 Tier and upgrade declarations belong in **`kubejs/startup_scripts`** because they affect registries and generated resources. Changing them requires a **full game/server restart**; `/reload` is not sufficient. Ship the same startup declarations to the modpack client and dedicated server so both sides build the same tier registry and generated block/item set.
 
-Forge 1.20.1 checks the tier IDs, names, limits, specialization, generated components and upgrade declarations during login. A `createtiers:registry` channel rejection means the two sides need compatible builds and matching startup definitions. Compare the client and server startup scripts and addon versions, then restart both. Registration order, colors and client resource packs do not affect this check.
+The three tiers above also generate three transmission clutches and three reversible cartridges. Configure [automatic pairs](transmissions.md#automatic-pairs) before [opening the world](migration.md#transmissions-in-035) if you want different pairings.
+
+Forge 1.20.1 checks the tier IDs, names, limits, specialization, generated components, upgrade declarations and resolved transmission profiles during login. A `createtiers:registry` channel rejection means the two sides need compatible builds and matching startup definitions. Compare the client and server startup scripts and addon versions, then restart both. Registration order, colors and client resource packs do not affect this check.
 
 Tiers without the `shafts` component must use `defaultRecipe: false` and a custom recipe. A fallback recipe consumes the generated tier shaft, so registration rejects the entire upgrade batch if that ingredient would be missing.
 

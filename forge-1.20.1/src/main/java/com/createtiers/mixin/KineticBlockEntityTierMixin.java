@@ -214,7 +214,13 @@ public abstract class KineticBlockEntityTierMixin implements IAttachedTierBlockE
 
     @Inject(method = "read", at = @At("RETURN"))
     private void createtiers$readAttachedTier(CompoundTag tag, boolean clientPacket, CallbackInfo ci) {
+        Tier previous = createtiers$attachedTier;
         createtiers$loadPersistedIdentity(tag);
+        if (clientPacket && previous != createtiers$attachedTier
+                && ((previous != null && previous.getVisuals().hasParts())
+                    || (createtiers$attachedTier != null && createtiers$attachedTier.getVisuals().hasParts()))) {
+            ((KineticBlockEntity) (Object) this).requestModelDataUpdate();
+        }
         AdjustableKineticTierPolicy.refresh((KineticBlockEntity) (Object) this, getTier());
     }
 

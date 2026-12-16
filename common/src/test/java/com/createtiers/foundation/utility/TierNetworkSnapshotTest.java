@@ -101,6 +101,45 @@ class TierNetworkSnapshotTest {
     }
 
     @Test
+    void borrowedRotationSurvivesConsumerFirstSaveAndLegacyDetection() {
+        var snapshot = new TierNetworkSnapshot(UUID.randomUUID(), 0, 2, Map.of(512, 1));
+        var member = new TierNetworkSnapshot.Member(0, -1);
+        var outer = new CompoundTag();
+        var network = new CompoundTag();
+        network.putLong("Id", 42);
+        outer.put("Network", network);
+        // A suspended output may already have withdrawn all of its live capacity.
+        var borrowed = new TierNetworkSnapshot.Stored(42, snapshot, member, true);
+        TierNetworkSnapshot.write(outer, borrowed);
+        assertEquals(borrowed, TierNetworkSnapshot.read(outer));
+        TierNetworkSnapshot.write(outer, new TierNetworkSnapshot.Stored(42, snapshot, member));
+        assertFalse(TierNetworkSnapshot.read(outer).borrowed());
+        outer.putFloat("Speed", -32);
+        outer.putLong("Source", 24);
+        assertFalse(TierNetworkSnapshot.read(outer).borrowed()); // explicit zero-SU generator network
+        var receipt = outer.getCompound("CreateTiersNetwork");
+        receipt.remove("BorrowedRotation");
+        outer.remove("Source");
+        assertFalse(TierNetworkSnapshot.read(outer).borrowed()); // independent generator
+        outer.putLong("Source", 24);
+        receipt.putFloat("RawCapacity", 512);
+        assertFalse(TierNetworkSnapshot.read(outer).borrowed());
+        receipt.putFloat("RawCapacity", 0);
+        network.putFloat("Capacity", 512);
+        assertTrue(TierNetworkSnapshot.read(outer).borrowed());
+        network.putFloat("Capacity", 0);
+        assertTrue(TierNetworkSnapshot.read(outer).borrowed()); // legacy post-withdrawal save
+        var pending = TierNetworkSnapshot.read(outer);
+        assertEquals(-32, pending.savedRPM());
+        outer.putFloat("Speed", 0);
+        outer.remove("Source");
+        network.putFloat("Capacity", 0);
+        TierNetworkSnapshot.write(outer, pending);
+        assertEquals(0, outer.getFloat("Speed"));
+        assertEquals(pending, TierNetworkSnapshot.read(outer));
+    }
+
+    @Test
     void returningLimitsAreCountedRatherThanPermanentlyRetained() {
         Map<Integer, Integer> offline = new HashMap<>();
         TierNetworkSnapshot.addLimit(offline, 512);

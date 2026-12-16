@@ -15,6 +15,8 @@ public abstract class SmartBlockEntityTierNetworkMixin {
     @Inject(method = "onChunkUnloaded", at = @At("HEAD"))
     private void createtiers$suspendTierNetwork(CallbackInfo ci) {
         if (!((Object) this instanceof KineticBlockEntity kinetic)) return;
+        if (kinetic instanceof com.createtiers.content.transmission.TransmissionDrive drive)
+            drive.suspendTransfer();
         KineticNetwork network = TierNetworkLookup.find(kinetic);
         if (network != null) ((TierNetworkPersistenceAccess) network).createtiers$suspend(kinetic);
     }
