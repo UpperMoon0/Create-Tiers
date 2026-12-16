@@ -119,7 +119,14 @@ class TierNetworkSnapshotTest {
         outer.putLong("Source", 24);
         outer.putFloat("Speed", -32);
         assertTrue(TierNetworkSnapshot.read(outer).borrowed());
-        assertEquals(-32, TierNetworkSnapshot.read(outer).savedRPM());
+        var pending = TierNetworkSnapshot.read(outer);
+        assertEquals(-32, pending.savedRPM());
+        outer.putFloat("Speed", 0);
+        outer.remove("Source");
+        network.putFloat("Capacity", 0);
+        TierNetworkSnapshot.write(outer, pending);
+        assertEquals(0, outer.getFloat("Speed"));
+        assertEquals(pending, TierNetworkSnapshot.read(outer));
     }
 
     @Test

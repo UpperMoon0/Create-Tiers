@@ -81,7 +81,12 @@ public record TierNetworkSnapshot(UUID generation, float rawCapacity, int size, 
         tag.putFloat("RawCapacity", snapshot.rawCapacity());
         tag.putFloat("MemberCapacity", stored.member().rawCapacity());
         tag.putInt("MemberLimit", stored.member().limit());
-        if (stored.borrowed()) tag.putBoolean("BorrowedRotation", true);
+        if (stored.borrowed()) {
+            tag.putBoolean("BorrowedRotation", true);
+            // A border chunk can save repeatedly before initialize consumes its
+            // debit. Keep the receipt RPM isolated from Create's live Speed.
+            if (stored.savedRPM() != 0) tag.putFloat("DebitRPM", stored.savedRPM());
+        }
         snapshot.writeConstraints(tag);
         outer.put(KEY, tag);
     }
@@ -119,9 +124,10 @@ public record TierNetworkSnapshot(UUID generation, float rawCapacity, int size, 
         boolean borrowed = tag.getBoolean("BorrowedRotation")
                 || (raw == 0 && outer.getCompound("Network").getFloat("Capacity") > 0
                     && (outer.contains("Source") || outer.getFloat("DriveRPM") != 0));
+        float debitRPM = tag.contains("DebitRPM", Tag.TAG_FLOAT) ? tag.getFloat("DebitRPM") : outer.getFloat("Speed");
         return new Stored(tag.getLong("NetworkId"),
                 new TierNetworkSnapshot(tag.getUUID("Generation"), raw, size, limits),
-                new Member(member, ownLimit), borrowed, borrowed ? outer.getFloat("Speed") : 0);
+                new Member(member, ownLimit), borrowed, borrowed && Float.isFinite(debitRPM) ? debitRPM : 0);
     }
 
     static Map<Integer, Integer> readLimits(CompoundTag tag) {

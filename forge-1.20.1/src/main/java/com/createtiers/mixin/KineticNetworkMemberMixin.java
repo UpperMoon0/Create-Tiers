@@ -73,8 +73,11 @@ public abstract class KineticNetworkMemberMixin implements TierNetworkMemberAcce
             return;
         }
         KineticNetwork network = TierNetworkLookup.find(self);
-        if (network != null)
-            TierNetworkSnapshot.write(tag, ((TierNetworkPersistenceAccess) network).createtiers$snapshotFor(self));
+        var stored = network == null ? null : ((TierNetworkPersistenceAccess) network).createtiers$snapshotFor(self);
+        // FULL border chunks can save without ever joining the live network.
+        if (stored == null && createtiers$fromDisk != null && createtiers$fromDisk.borrowed())
+            stored = createtiers$fromDisk;
+        TierNetworkSnapshot.write(tag, stored);
     }
 
     @WrapOperation(method = "initialize", at = @At(value = "INVOKE",
