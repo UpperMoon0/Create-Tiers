@@ -1,6 +1,7 @@
 """Compare complete isolated evidence with diagnostic shared-stop probes."""
 import argparse
 import json
+import re
 from pathlib import Path
 
 from group_probe import analyze
@@ -32,6 +33,12 @@ def read_groups(root, target, revision):
                 raise ValueError("Reused group transaction")
             seen.add(row["transaction"])
     return data["groups"]
+
+
+def native_snapshot(detail):
+    # Java Properties.store escapes punctuation (including hex tint prefixes).
+    # Console snapshots are plain text. Decode the snapshot, never the evidence.
+    return re.sub(r"\\([:=#!\\])", r"\1", detail.split(" ", 2)[2])
 
 
 def compare(snapshot, member):
@@ -70,7 +77,7 @@ def main():
                 seconds=[r["seconds"] for r in receipts], statuses=[r["status"] for r in receipts])
             if spec["family"] != "crash":
                 continue
-            snapshot = receipts[0]["detail"].split(" ", 2)[2].replace(r"\:", ":").replace(r"\=", "=")
+            snapshot = native_snapshot(receipts[0]["detail"])
             for direction in ("forward", "reverse"):
                 group = groups[direction + "-" + spec["order"]]
                 member = group["members"][spec["boundary"]]

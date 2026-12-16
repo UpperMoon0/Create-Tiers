@@ -8,11 +8,22 @@ import compare_restarts
 import graphics_installation as graphics
 import graphics_setup_probe as setup
 from group_probe import analyze
+from refund_negative_probe import change_count
 from handshake_acceptance import launch_seal
 from world_acceptance import BOUNDARIES
 
 
 class ExperimentTests(unittest.TestCase):
+    def test_mutates_count_only(self):
+        snapshot = "{shaft/Tier{name='tier', maxRPM=1024, maxSU=4096}=2}"
+        self.assertEqual(change_count(snapshot), snapshot[:-2] + "3}")
+        with self.assertRaises(ValueError):
+            change_count("{}")
+
+    def test_native_snapshot_decodes_properties_tints(self):
+        raw = r"refund-spawn save\=all {create\:shaft/Tier{shaftColor\=\#66CCFF}\=2}"
+        self.assertEqual(compare_restarts.native_snapshot(raw), "{create:shaft/Tier{shaftColor=#66CCFF}=2}")
+
     def test_changed_refund_is_attributed_only_to_its_transaction(self):
         records = []
         for i, stage in enumerate(BOUNDARIES):
