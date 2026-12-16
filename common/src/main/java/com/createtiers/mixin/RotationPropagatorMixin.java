@@ -3,6 +3,10 @@ package com.createtiers.mixin;
 import com.createtiers.api.ITieredBlockEntity;
 import com.createtiers.api.Tier;
 import com.createtiers.api.TierLimitPolicy;
+import com.createtiers.api.TierNetworkMemberAccess;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
 import com.createtiers.content.kinetics.TieredSpeedControllerBlock;
 import com.simibubi.create.content.kinetics.RotationPropagator;
 import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
@@ -24,6 +28,19 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 
 @Mixin(value = RotationPropagator.class, remap = false)
 public abstract class RotationPropagatorMixin {
+
+    // A sleeping receiver keeps its network ID only to retire unloaded stress and
+    // limits. It has no active edge. Let Create's ordinary setSource/setSpeed path
+    // wake it instead of diagnosing a conflicting speed in a closed kinetic loop.
+    @WrapOperation(method = "propagateNewSource", at = @At(value = "INVOKE",
+            target = "Ljava/lang/Long;equals(Ljava/lang/Object;)Z"))
+    private static boolean createtiers$sameActiveNetwork(Long network, Object other, Operation<Boolean> original,
+            @Local(ordinal = 1) KineticBlockEntity receiver) {
+        if (receiver instanceof TierNetworkMemberAccess member && member.createtiers$dormantTransmission()
+                && !receiver.hasSource() && !receiver.isSource() && receiver.getTheoreticalSpeed() == 0)
+            return false;
+        return original.call(network, other);
+    }
 
     /**
      * Create's speed-controller coupling checks the exact vanilla block entry.
