@@ -382,6 +382,10 @@ if (providers.gradleProperty('ctWorldAcceptanceDir').isPresent()) {
             client {
                 gameDirectory = acceptanceDir
                 systemProperty 'ct.worldAcceptanceDir', acceptanceDir.absolutePath
+                if (providers.gradleProperty('ctWorldAcceptanceLaunchFile').isPresent()) {
+                    systemProperty 'ct.worldAcceptanceLaunchFile', file(providers.gradleProperty('ctWorldAcceptanceLaunchFile').get()).absolutePath
+                    systemProperty 'ct.worldAcceptanceTarget', project.name
+                }
             }
         }
     }

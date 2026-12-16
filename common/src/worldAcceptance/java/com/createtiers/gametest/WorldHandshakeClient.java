@@ -32,6 +32,7 @@ public final class WorldHandshakeClient {
         String phase = control.getProperty("phase");
         if (!"handshake-match".equals(phase) && !"handshake-mismatch".equals(phase))
             throw new IllegalStateException("Not a dedicated client fixture");
+        PreparedWorldLaunch.capture(run);
         mismatch = phase.endsWith("mismatch");
         if (!control.getProperty("address").matches("127\\.0\\.0\\.1:[0-9]{1,5}"))
             throw new IllegalStateException("Acceptance clients only connect to their local test server");

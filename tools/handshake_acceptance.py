@@ -18,7 +18,7 @@ import time
 
 from world_acceptance import (
     TARGETS, STARTUP, AUTHORIZATION, create_case, digest, properties, spawn,
-    startup, stop_process, validate_result, wait_process, write_properties,
+    prepared_command, startup, stop_process, validate_result, wait_process, write_properties,
 )
 
 def local_port() -> int:
@@ -58,6 +58,21 @@ def wait_ready(process, log: Path, timeout: int) -> None:
         time.sleep(0.25)
     raise TimeoutError(f"Dedicated server readiness timed out: {log}")
 
+def launch_seal(spec, target, original):
+    data = json.loads(spec.read_text(encoding="utf-8"))
+    if (data["target"] != target or Path(data["cwd"]) != original or data["schema"] != 1
+            or not Path(data["command"][0]).is_absolute()):
+        raise ValueError("Wrong client capture")
+    paths = [spec, Path(data["command"][0])]
+    for arg in data["command"]:
+        if arg.startswith("@"):
+            path = Path(arg[1:])
+            if path.resolve().parent != spec.parent / ".prepared-runtime-args":
+                raise ValueError("Unexpected client launch file")
+            paths.append(path)
+    return [digest(path) for path in paths]
+
+
 def client_run(repo: Path, root: Path, phase: str, port: int, args, gradle: list[str]) -> dict:
     client = create_case(root, phase, eula=True)
     # Only these disposable profiles are automated. First-run accessibility
@@ -76,9 +91,21 @@ def client_run(repo: Path, root: Path, phase: str, port: int, args, gradle: list
                                                        "address": f"127.0.0.1:{port}"})
     log = client / "evidence/client.log"
     prefix = ["xvfb-run", "-a"] if args.xvfb else []
+    command = launch_args(gradle, args.target, "runClient", client)
+    cwd, env = repo, None
+    spec = root / ".prepared-runtime.json"
+    match = root / "handshake-match"
+    if args.reuse_client and client == match:
+        command.append(f"-PctWorldAcceptanceLaunchFile={spec}")
+    elif args.reuse_client:
+        if launch_seal(spec, args.target, match) != args.client_seal:
+            raise ValueError("Client launch changed, rebuild required")
+        command, env = prepared_command(spec, client, args.target, phase)
+        cwd = client
+    began = time.monotonic()
     with log.open("x", encoding="utf-8") as out:
-        code = wait_process(spawn(prefix + launch_args(gradle, args.target, "runClient", client), repo, out),
-                            args.timeout)
+        code = wait_process(spawn(prefix + command, cwd, out, env=env), args.timeout)
+    seconds = round(time.monotonic() - began, 2)
     data = properties(client / "result.properties")
     expected = "pass" if phase == "handshake-match" else "rejected"
     text = log.read_text(errors="replace")
@@ -86,7 +113,9 @@ def client_run(repo: Path, root: Path, phase: str, port: int, args, gradle: list
         raise RuntimeError(f"Client {phase} failed: {data}; {log}")
     if f"CT_WORLD_CLIENT_RESULT:{expected}:" not in text:
         raise RuntimeError("Missing actual client result marker")
-    return {**data, "exit_code": code, "log": str(log), "log_sha256": digest(log),
+    if args.reuse_client and client == match:
+        args.client_seal = launch_seal(spec, args.target, match)
+    return {**data, "seconds": seconds, "prepared": cwd == client, "exit_code": code, "log": str(log), "log_sha256": digest(log),
             "profile_sha256": digest(script)}
 
 def main() -> int:
@@ -96,6 +125,8 @@ def main() -> int:
     parser.add_argument("--timeout", type=int, default=600)
     parser.add_argument("--gradle")
     parser.add_argument("--gradle-arg", action="append", default=[])
+    parser.add_argument("--reuse-client", action="store_true",
+                        help="Experiment: relocate the matching client's launch for a fresh negative JVM")
     parser.add_argument("--xvfb", action="store_true")
     parser.add_argument("--accept-eula", action="store_true", required=True)
     args = parser.parse_args()
