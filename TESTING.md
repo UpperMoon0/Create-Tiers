@@ -12,6 +12,7 @@ passed for its exact final head; see [CI status](#ci-status).
 - [NeoForge client and compatibility](docs/testing/neoforge.md)
 - [Dedicated worlds and modpacks](docs/testing/worlds.md)
 - [CI and test evidence](docs/testing/evidence.md)
+- [CI setup and shared restart experiment](docs/testing/ci-experiment.md)
 
 ## Build and test from the repository root
 
