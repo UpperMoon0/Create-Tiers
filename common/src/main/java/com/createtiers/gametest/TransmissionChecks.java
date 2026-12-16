@@ -1,9 +1,10 @@
 package com.createtiers.gametest;
 
 import com.createtiers.CreateTiers;
+import com.createtiers.api.Tier;
+import com.createtiers.content.transmission.TransmissionEntity;
 import com.createtiers.content.transmission.TransmissionDrive;
 import com.simibubi.create.AllBlocks;
-import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
 import com.simibubi.create.content.kinetics.motor.CreativeMotorBlockEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -13,6 +14,53 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 
 final class TransmissionChecks {
+    // GameTest force-loads its chunks. Skip just the controller ticker to model the
+    // loaded, non-ticking side of simulation distance without changing world tickets.
+    private static void checkSimulationBoundary(GameTestHelper h, TransmissionDrive clutch, TransmissionDrive cartridge) {
+        var level = h.getLevel();
+        var origin = clutch.getBlockPos().above(12);
+        var input = origin.east(7 - ((origin.getX() + 8) & 15));
+        var output = input.east();
+        var motor = input.west();
+        level.setBlockAndUpdate(input, clutch.getBlockState());
+        level.removeBlockEntity(input);
+        class PausableClutch extends TransmissionEntity {
+            boolean paused;
+            PausableClutch() { super(input, clutch.getBlockState()); }
+            @Override public void tick() {
+                if (!paused) super.tick();
+            }
+        }
+        var controller = new PausableClutch();
+        level.setBlockEntity(controller);
+        level.setBlockAndUpdate(output, cartridge.getBlockState());
+        var driven = (TransmissionDrive) level.getBlockEntity(output);
+        level.setBlockAndUpdate(motor, AllBlocks.CREATIVE_MOTOR.getDefaultState()
+                .setValue(BlockStateProperties.FACING, Direction.EAST));
+        var source = (CreativeMotorBlockEntity) level.getBlockEntity(motor);
+        source.generatedSpeed.setValue(64);
+        source.updateGeneratedRotation();
+        h.runAfterDelay(10, () -> {
+            if (Math.abs(driven.getSpeed()) != 32) h.fail("Cross-chunk transmission did not start");
+            driven.getOrCreateNetwork().updateStressFor(driven, 2);
+        });
+        h.runAfterDelay(15, () -> {
+            if (controller.drawSU() <= 0) h.fail("Missing cross-chunk input bill");
+            controller.paused = true;
+        });
+        h.runAfterDelay(19, () -> {
+            if (level.getBlockEntity(input) != controller || driven.getGeneratedSpeed() != 0
+                    || driven.calculateAddedStressCapacity() != 0 || controller.calculateStressApplied() != 0)
+                h.fail("Non-ticking controller retained power or demand");
+            controller.paused = false;
+        });
+        h.runAfterDelay(26, () -> {
+            if (Math.abs(driven.getSpeed()) != 32) h.fail("Cross-chunk transmission did not restart");
+            for (var pos : new BlockPos[]{motor, input, output})
+                level.removeBlock(pos, false);
+        });
+    }
+
     static void run(GameTestHelper h) {
         var recipes = h.getLevel().getRecipeManager();
         if (recipes.byKey(CreateTiers.asResource("transmission_input_gametest_native")).isEmpty()
@@ -36,10 +84,10 @@ final class TransmissionChecks {
                 .defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.EAST));
         h.setBlock(output, BuiltInRegistries.BLOCK.get(CreateTiers.asResource("transmission_cartridge_test_reducer"))
                 .defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.EAST));
-        h.setBlock(shaft, AllBlocks.SHAFT.getDefaultState().setValue(BlockStateProperties.AXIS, Direction.Axis.X));
+        var load = GameTestSupport.placeTieredKinetic(h, shaft, new Tier("weak_shaft", 256, 128));
         var clutch = (TransmissionDrive) h.getBlockEntity(input);
         var cartridge = (TransmissionDrive) h.getBlockEntity(output);
-        var load = (KineticBlockEntity) h.getBlockEntity(shaft);
+        checkSimulationBoundary(h, clutch, cartridge);
         h.runAfterDelay(10, () -> {
             if (!clutch.hasNetwork() || !cartridge.hasNetwork() || clutch.network.equals(cartridge.network)
                     || Math.abs(load.getSpeed()) != 32)
@@ -54,15 +102,18 @@ final class TransmissionChecks {
         h.runAfterDelay(15, () -> {
             if (Math.abs(clutch.drawSU() - 160) > .01 || Math.abs(clutch.getOrCreateNetwork().calculateStress() - 160) > .01)
                 h.fail("Wrong efficiency bill " + clutch.drawSU() + "/" + clutch.getOrCreateNetwork().calculateStress());
-            load.getOrCreateNetwork().updateStressFor(load, 20);
+            load.getOrCreateNetwork().updateStressFor(load, 8);
         });
         h.runAfterDelay(20, () -> {
-            if (!load.isOverStressed() || clutch.isOverStressed() || clutch.drawSU() != 0)
+            if (!load.isOverStressed() || clutch.isOverStressed() || clutch.drawSU() != 0
+                    || clutch.status() != TransmissionDrive.State.OVERLOADED
+                    || clutch.getOrCreateNetwork().calculateStress() != 0)
                 h.fail("Overload was not isolated");
             load.getOrCreateNetwork().updateStressFor(load, 0);
         });
         h.runAfterDelay(25, () -> {
-            if (load.getSpeed() == 0) h.fail("Did not recover");
+            if (load.getSpeed() == 0 || clutch.status() != TransmissionDrive.State.RUNNING)
+                h.fail("Did not recover");
             h.setBlock(input.above(), Blocks.REDSTONE_BLOCK.defaultBlockState());
         });
         h.runAfterDelay(30, () -> {

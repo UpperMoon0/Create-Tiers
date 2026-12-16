@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.3.5
+
+- Added configurable transmissions and automatic reversible cartridges for eligible shaft tiers.
+- Transmissions respect downstream tier limits when billing or tripping and stop when the clutch stops ticking.
+- Added Ponder scenes for tier variants and mixed networks.
+
 ## 0.3.3
 
 This release includes the changes prepared for 0.3.2, which was never published.

@@ -3,6 +3,7 @@ package com.createtiers.content.transmission;
 import com.createtiers.api.ITieredBlockEntity;
 import com.createtiers.api.Tier;
 import com.createtiers.api.Transmission;
+import com.createtiers.api.TierNetworkPersistenceAccess;
 import com.createtiers.foundation.utility.TierNetworkLookup;
 import com.createtiers.registry.ModBlocks;
 import com.simibubi.create.content.kinetics.base.GeneratingKineticBlockEntity;
@@ -22,6 +23,7 @@ public abstract class TransmissionDrive extends GeneratingKineticBlockEntity imp
     private State state = State.UNPAIRED;
     private float generated, supplied, billed;
     private int retry;
+    private long lastControlTick = Long.MIN_VALUE;
     private float shownRPM, shownSU, shownCapacity;
     private boolean reverse;
     private float slide, previousSlide;
@@ -73,7 +75,15 @@ public abstract class TransmissionDrive extends GeneratingKineticBlockEntity imp
             stop(State.UNPAIRED);
             return;
         }
-        if (!part().input()) return;
+        long now = level.getGameTime();
+        if (!part().input()) {
+            // Across simulation distance the clutch can remain loaded without ticking.
+            // Allow cartridge-first tick order, but never persist a controller heartbeat.
+            if (mate.lastControlTick < now - 1 || mate.lastControlTick > now)
+                halt(mate, State.IDLE);
+            return;
+        }
+        lastControlTick = now;
         var profile = mate.mounted();
         // Cartridge-first placement and clutch replacement can change the receiving tier.
         if (profile.input() != getTier()) {
@@ -111,8 +121,10 @@ public abstract class TransmissionDrive extends GeneratingKineticBlockEntity imp
         }
         float rpm = from.getTheoreticalSpeed();
         float previous = from.billed * Math.abs(rpm);
-        var flow = profile.plan(backwards, rpm, from.capacity, from.stress, previous,
-                to.hasNetwork() ? to.stress : 0);
+        float demand = to.hasNetwork() ? to.stress : 0;
+        var raw = profile.plan(backwards, rpm, from.capacity, from.stress, previous, demand);
+        var flow = destination == null ? raw : raw.limitedBy(
+                ((TierNetworkPersistenceAccess) destination).createtiers$tierLimit(), demand);
         if (flow.rpm() == 0 || (flow.overload() && profile.trip())) {
             level.playSound(null, worldPosition, net.minecraft.sounds.SoundEvents.IRON_TRAPDOOR_CLOSE,
                     net.minecraft.sounds.SoundSource.BLOCKS, .6f, .85f);
@@ -121,12 +133,12 @@ public abstract class TransmissionDrive extends GeneratingKineticBlockEntity imp
             halt(mate, State.TRIPPED);
             return;
         }
-        if (from.stress - previous > from.capacity || flow.available() <= 0) {
+        if (from.stress - previous > from.capacity || raw.available() <= 0) {
             halt(mate, State.OVERLOADED);
             return;
         }
         from.bill(flow.draw() / Math.abs(rpm));
-        to.drive(flow.rpm(), flow.available() / Math.abs(flow.rpm()));
+        to.drive(flow.rpm(), raw.available() / Math.abs(flow.rpm()));
         var next = flow.overload() ? State.OVERLOADED : State.RUNNING;
         from.display(next, backwards, flow.rpm(), flow.draw(), flow.available());
         to.display(next, backwards, flow.rpm(), flow.draw(), flow.available());

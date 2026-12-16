@@ -182,7 +182,14 @@ public record Transmission(String name, Tier input, Tier output, double ratio, i
         throw new IllegalArgumentException("Expected boolean for " + key);
     }
 
-    public record Flow(float rpm, float available, float draw, boolean overload) {}
+    public record Flow(float rpm, float available, float draw, boolean overload) {
+        // Keep raw generation independent of the network cap so removing a weak member restores capacity.
+        public Flow limitedBy(float tierLimit, float demand) {
+            if (tierLimit >= available) return this;
+            boolean stalled = overload || tierLimit == 0 || demand > tierLimit;
+            return new Flow(rpm, tierLimit, stalled ? 0 : draw, stalled);
+        }
+    }
 
     /** Absolute SU at the output, billed once at the input. Never add the previous bill twice. */
     public Flow plan(boolean reverse, float rpm, float capacity, float stress, float previousBill, float demand) {

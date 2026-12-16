@@ -23,6 +23,23 @@ class TransmissionTest {
 
     @AfterEach void clear() { TierRegistry.clear(); }
 
+    @Test void weakestDestinationLimitsBothDirectionsWithoutLatchingPreviousCapacity() {
+        config.put("allowReverse", true);
+        Transmission.register(config);
+        var profile = Transmission.all().iterator().next();
+        for (boolean reverse : new boolean[]{false, true}) {
+            var raw = profile.plan(reverse, 32, 512, 0, 0, 256);
+            var stalled = raw.limitedBy(128, 256);
+            assertTrue(stalled.overload());
+            assertEquals(128, stalled.available());
+            assertEquals(0, stalled.draw());
+            assertEquals(256, raw.limitedBy(512, 256).draw());
+            var exact = profile.plan(reverse, 32, 512, 0, 0, 128).limitedBy(128, 128);
+            assertFalse(exact.overload());
+            assertEquals(128, exact.draw());
+        }
+    }
+
     @Test void fourTiersCoverEveryDirectionWithSixItems() {
         TierRegistry.register(ResourceLocation.tryParse("pack:third"), new Tier("third", 512, 2048));
         TierRegistry.register(ResourceLocation.tryParse("pack:fourth"), new Tier("fourth", 1024, 4096));
