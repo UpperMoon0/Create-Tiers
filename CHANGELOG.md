@@ -2,9 +2,9 @@
 
 ## Unreleased
 
-## 0.3.3
+## 0.3.4
 
-This release includes the changes prepared for 0.3.2, which was never published.
+This release includes the changes prepared for 0.3.2 and 0.3.3. Neither version was published.
 
 ### Added
 
@@ -18,6 +18,7 @@ This release includes the changes prepared for 0.3.2, which was never published.
 ### Fixed
 
 - Restore transparent faceplates on tiered clutches and gearshifts on both loaders.
+- Wait for kinetic networks and saved refund items to load in dedicated-server restart tests. Verify fully saved refunds against the resources recorded at the crash.
 - Include the shared Create Tiers logo in the NeoForge JAR.
 - Split the documentation into player, pack author, operator and testing guides. Find the sample scripts under `examples/kubejs`.
 - Forge now rejects mismatched tier and upgrade definitions during login, before the player enters the world (#19).
