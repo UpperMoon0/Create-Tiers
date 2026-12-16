@@ -39,7 +39,7 @@ CreateTiers.registerTransformer({
 
 CreateTiers.registerTransformer({
     name: 'test_trip', inputTier: 'gametest_native', outputTier: 'gametest_shaft_only',
-    ratio: 1, maxTransferSU: 64, overloadBehavior: 'trip', autoRestart: false, defaultRecipe: false
+    ratio: 1, maxTransferSU: 512, overloadBehavior: 'trip', autoRestart: false, defaultRecipe: false
 })
 
 CreateTiers.registerTiers([

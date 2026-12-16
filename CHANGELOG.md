@@ -2,11 +2,11 @@
 
 ## Unreleased
 
-## 0.3.4
+## 0.3.5
 
 ### Before opening a world
 
-Back up the world and startup scripts. Ordinary tiers with shafts now generate reversible transmission pairs and recipes by default. To keep only manually declared profiles, add `CreateTiers.configureTransformers({automatic: false})` to the startup script on both sides before the first launch. Removing generated IDs later can block world loading even if nobody placed the parts. See [world migration](docs/migration.md#transmissions-in-034).
+Back up the world and startup scripts. Ordinary tiers with shafts now generate reversible transmission pairs and recipes by default. To keep only manually declared profiles, add `CreateTiers.configureTransformers({automatic: false})` to the startup script on both sides before the first launch. Removing generated IDs later can block world loading even if nobody placed the parts. See [world migration](docs/migration.md#transmissions-in-035).
 
 ### Added
 
@@ -16,6 +16,7 @@ Back up the world and startup scripts. Ordinary tiers with shafts now generate r
 
 ### Fixed
 
+- Respect downstream tier limits when billing or tripping. Stop transfer when either half stops ticking, even at zero load.
 - Accept [legacy KubeJS levels and positional registrations](docs/tiers.md#migrating-startup-scripts-with-level) again. Level lookups remain available while RPM and SU determine progression.
 - Preserve brighter highlights on default shaft and cogwheel tints. Explicit texture overrides retain their own colors.
 - Defer server configuration access when validating Create hose pulley upgrades on the client.

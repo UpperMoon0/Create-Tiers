@@ -10,7 +10,7 @@ Create Tiers was inspired by the tiered kinetic progression found in [Greate](ht
 
 ## Key Features
 
-* **Mechanical transmissions** — Bridge two kinetic networks with a clutch and a replaceable cartridge. Ordinary tiers with shafts get reversible pairings by default. [Choose your pairings before opening a world](https://github.com/UpperMoon0/Create-Tiers/blob/main/docs/migration.md#transmissions-in-034). Removing registered parts later can prevent the world from loading.
+* **Mechanical transmissions** — Bridge two kinetic networks with a clutch and a replaceable cartridge. Ordinary tiers with shafts get reversible pairings by default. [Choose your pairings before opening a world](https://github.com/UpperMoon0/Create-Tiers/blob/main/docs/migration.md#transmissions-in-035). Removing registered parts later can prevent the world from loading.
 * **Ponder lessons** — Explore tier limits, transmission assembly and overload recovery in game.
 * **Part Finder** — Run `/createtiers visuals open` in a world to inspect active models and copy KubeJS snippets for individual parts.
 * **Dynamic Tier Registration** — Register custom tiers during startup with unique names, limits and colors.
@@ -82,7 +82,7 @@ CreateTiers.registerTierUpgrade('create:large_water_wheel', 'refined')
 
 Changing tier or upgrade registrations requires a **full client/server restart**. `/reload` is not sufficient. Ship identical startup definitions to clients and dedicated servers.
 
-Tier names must be unique valid lowercase Minecraft resource paths. RPM and SU must be positive whole 32-bit integers. Colors are 24-bit RGB. Among ordinary tiers, higher RPM requires equal or higher Max SU. Use `specialized: true` for independent limits. Legacy integer levels remain available for lookup in 0.3.4 and have no effect on progression.
+Tier names must be unique valid lowercase Minecraft resource paths. RPM and SU must be positive whole 32-bit integers. Colors are 24-bit RGB. Among ordinary tiers, higher RPM requires equal or higher Max SU. Use `specialized: true` for independent limits. Legacy integer levels remain available for lookup in 0.3.5 and have no effect on progression.
 
 ### Upgrade recipes and progression
 

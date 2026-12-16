@@ -8,7 +8,7 @@ Give Create machines and transmission components configurable speed and stress l
 
 ## Pack-author quick start
 
-**Updating a pack to 0.3.4?** Ordinary tiers with shafts gain reversible [transmissions](docs/transmissions.md) by default. Choose your pairings [before opening an existing world](docs/migration.md#transmissions-in-034).
+**Updating a pack to 0.3.5?** Ordinary tiers with shafts gain reversible [transmissions](docs/transmissions.md) by default. Choose your pairings [before opening an existing world](docs/migration.md#transmissions-in-035).
 
 The mod ships without preset tiers. To try the examples in a fresh instance, copy [examples/kubejs](examples/kubejs) into your Minecraft instance as `kubejs`. Install matching startup scripts on the client and server and restart both.
 

@@ -23,7 +23,7 @@ use the lower SU rating, 100% efficiency, redstone disconnect, and automatic
 overstress recovery. The speed ratio never increases available SU.
 
 Existing scripts gain these items and recipes on restart. Choose settings
-[before opening the world](migration.md#transmissions-in-034). Removing registered
+[before opening the world](migration.md#transmissions-in-035). Removing registered
 parts later can block loading even if nobody placed them. For manual-only
 progression, use `CreateTiers.configureTransformers({automatic: false})`.
 Otherwise, call the following once after tier registration to adjust defaults.

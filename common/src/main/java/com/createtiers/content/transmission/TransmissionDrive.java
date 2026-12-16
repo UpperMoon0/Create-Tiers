@@ -3,6 +3,7 @@ package com.createtiers.content.transmission;
 import com.createtiers.api.ITieredBlockEntity;
 import com.createtiers.api.Tier;
 import com.createtiers.api.Transmission;
+import com.createtiers.api.TierNetworkPersistenceAccess;
 import com.createtiers.foundation.utility.TierNetworkLookup;
 import com.createtiers.registry.ModBlocks;
 import com.simibubi.create.content.kinetics.base.GeneratingKineticBlockEntity;
@@ -187,7 +188,11 @@ public abstract class TransmissionDrive extends GeneratingKineticBlockEntity imp
             to.drive(offer.rpm(), offer.available() / Math.abs(offer.rpm()));
         // updateGeneratedRotation may synchronously change demand. Settle only after
         // propagation so a speed reduction cannot trip on the old, faster load.
-        var flow = profile.settle(offer, rpm, to.capacity, to.hasNetwork() ? to.stress : 0);
+        float demand = to.hasNetwork() ? to.stress : 0;
+        var flow = profile.settle(offer, rpm, to.capacity, demand);
+        var current = TierNetworkLookup.find(to);
+        if (current != null)
+            flow = flow.limitedBy(((TierNetworkPersistenceAccess) current).createtiers$tierLimit(), demand);
         if (flow.rpm() == 0 || (flow.overload() && profile.trip())) {
             level.playSound(null, worldPosition, net.minecraft.sounds.SoundEvents.IRON_TRAPDOOR_CLOSE,
                     net.minecraft.sounds.SoundSource.BLOCKS, .6f, .85f);

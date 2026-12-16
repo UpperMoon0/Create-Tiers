@@ -46,10 +46,13 @@ public record TierNetworkSnapshot(UUID generation, float rawCapacity, int size, 
         if (limit >= 0) counts.computeIfPresent(limit, (key, count) -> count == 1 ? null : count - 1);
     }
 
+    public float tierLimit() {
+        return limits.isEmpty() ? Float.MAX_VALUE
+                : limits.keySet().stream().mapToInt(Integer::intValue).min().orElseThrow();
+    }
+
     public float effectiveCapacity() {
-        float raw = nonNegative(rawCapacity);
-        int limit = limits.keySet().stream().mapToInt(Integer::intValue).min().orElse(Integer.MAX_VALUE);
-        return limits.isEmpty() ? raw : Math.min(raw, (float) limit);
+        return Math.min(nonNegative(rawCapacity), tierLimit());
     }
 
     public static void write(CompoundTag outer, Stored stored) {

@@ -182,7 +182,14 @@ public record Transmission(String name, Tier input, Tier output, double ratio, i
         throw new IllegalArgumentException("Expected boolean for " + key);
     }
 
-    public record Flow(float rpm, float available, float draw, boolean overload) {}
+    public record Flow(float rpm, float available, float draw, boolean overload) {
+        // Keep raw generation independent of the network cap so removing a weak member restores capacity.
+        public Flow limitedBy(float tierLimit, float demand) {
+            if (tierLimit >= available) return this;
+            boolean stalled = overload || tierLimit == 0 || demand > tierLimit;
+            return new Flow(rpm, tierLimit, stalled ? 0 : draw, stalled);
+        }
+    }
 
     /** Price the demand at the resulting speed, including the destination network's tier cap. */
     public Flow settle(Flow offer, float inputRPM, float destinationCapacity, float demand) {
@@ -190,7 +197,7 @@ public record Transmission(String name, Tier input, Tier output, double ratio, i
         if (offer.rpm() == 0 || !Float.isFinite(available) || !Float.isFinite(demand) || demand < 0
                 || (demand <= available && !Float.isFinite((float) (demand / efficiency / Math.abs(inputRPM)))))
             return new Flow(0, 0, 0, true);
-        boolean overload = demand > available;
+        boolean overload = demand > available || (offer.available() > 0 && available == 0);
         return new Flow(offer.rpm(), available, overload ? 0 : (float) (demand / efficiency), overload);
     }
 

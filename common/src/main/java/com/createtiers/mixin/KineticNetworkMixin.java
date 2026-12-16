@@ -144,6 +144,12 @@ public abstract class KineticNetworkMixin implements TierNetworkPersistenceAcces
     }
 
     @Override
+    public float createtiers$tierLimit() {
+        createtiers$refreshForSave();
+        return createtiers$snapshot == null ? Float.MAX_VALUE : createtiers$snapshot.tierLimit();
+    }
+
+    @Override
     public void createtiers$seed(TierNetworkSnapshot snapshot) {
         createtiers$generation = snapshot.generation();
         createtiers$unloadedLimits.clear();

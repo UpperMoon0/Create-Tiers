@@ -4,7 +4,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.level.block.state.BlockState;
 
-public final class TransmissionEntity extends TransmissionDrive {
+public class TransmissionEntity extends TransmissionDrive {
     public TransmissionEntity(BlockPos pos, BlockState state) {
         super(pos, state);
     }

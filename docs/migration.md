@@ -10,9 +10,9 @@ Create Tiers block/item mappings in the native missing-mapping event. The manife
 retroactively identify lost registry IDs in a legacy world that was opened without its
 original declarations; restore those declarations before the first update.
 
-## Transmissions in 0.3.4
+## Transmissions in 0.3.5
 
-Before opening a world with 0.3.4, decide which [automatic pairs](transmissions.md#automatic-pairs)
+Before opening a world with 0.3.5, decide which [automatic pairs](transmissions.md#automatic-pairs)
 the pack should offer. Configure the same startup scripts on the client and server,
 restart both and test on a copy. To use only explicit profiles, add
 `CreateTiers.configureTransformers({automatic: false})` after tier registration.
