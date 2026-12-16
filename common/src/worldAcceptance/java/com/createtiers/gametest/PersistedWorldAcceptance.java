@@ -63,10 +63,10 @@ import java.util.UUID;
 
 /** Dedicated-world fixtures, absent from production artifacts. */
 public final class PersistedWorldAcceptance {
-    private static final BlockPos CANNON = new BlockPos(2047, 80, 2048);
-    private static final BlockPos CHEST = CANNON.east();
-    private static final BlockPos SOURCE = new BlockPos(2051, 80, 2054);
-    private static final BlockPos TARGET = new BlockPos(2051, 80, 2061);
+    private final BlockPos CANNON;
+    private final BlockPos CHEST;
+    private final BlockPos SOURCE;
+    private final BlockPos TARGET;
     private static final BlockPos MIGRATION = new BlockPos(2055, 80, 2049);
     private static final BlockPos MOTOR = new BlockPos(3073, 80, 2048);
     // A demoted FULL chunk can still be resident inside the generation
@@ -95,6 +95,14 @@ public final class PersistedWorldAcceptance {
     private KineticBlockEntity originalMotor;
 
     public PersistedWorldAcceptance(MinecraftServer server) throws IOException {
+        this(server, 0);
+    }
+
+    private PersistedWorldAcceptance(MinecraftServer server, int offset) throws IOException {
+        CANNON = new BlockPos(2047 + offset, 80, 2048);
+        CHEST = CANNON.east();
+        SOURCE = CANNON.offset(4, 0, 6);
+        TARGET = CANNON.offset(4, 0, 13);
         this.server = server;
         level = server.overworld();
         run = Path.of(System.getProperty("ct.worldAcceptanceDir")).toRealPath();
@@ -153,6 +161,7 @@ public final class PersistedWorldAcceptance {
             require(ticks <= (phase.equals("handshake") ? 12000 : 2400), "Timed out at step " + step + " for " + phase
                     + (cannon == null ? "" : " cannon=" + cannon.state + "/" + cannon.statusMsg));
             if (phase.equals("prepare-runtime")) pass("captured exact disposable server runtime");
+            else if (phase.startsWith("fault-group-")) runGroup();
             else if (phase.startsWith("fault-")) runFault(phase.substring(6));
             else if (phase.startsWith("recover-")) runRecovery();
             else if (phase.startsWith("replay-")) runAcknowledgedReplay();
@@ -213,7 +222,7 @@ public final class PersistedWorldAcceptance {
 
     private void createFactory() {
         forceFixture();
-        for (int x = 2045; x <= 2058; x++)
+        for (int x = CANNON.getX() - 2; x <= CANNON.getX() + 11; x++)
             for (int z = 2046; z <= 2064; z++)
                 level.setBlock(new BlockPos(x, 79, z), Blocks.STONE.defaultBlockState(), 3);
         level.setBlock(CANNON, AllBlocks.SCHEMATICANNON.getDefaultState(), 3);
@@ -229,6 +238,62 @@ public final class PersistedWorldAcceptance {
         placeShaft(SOURCE, tier(TIER), Direction.Axis.Z);
         placeShaft(SOURCE.east(4), tier(TIER), Direction.Axis.Z);
         BeltConnectorItem.createBelts(level, SOURCE, SOURCE.east(4));
+    }
+
+    // Diagnostic only. A returning observer lets the native stack continue.
+    // Measure that drift before considering a shared halt for release tests.
+    private PersistedWorldAcceptance[] group;
+    private boolean groupMember, released, advanced;
+    private String wanted, observed;
+    private UUID id;
+    private int active = -1;
+
+    private void runGroup() throws IOException {
+        if (group == null) {
+            String[] stages = {"extraction", "escrow-publication", "staging", "commit",
+                    "refund-spawn", "receipt-retirement"};
+            group = new PersistedWorldAcceptance[stages.length];
+            for (int i = 0; i < stages.length; i++) {
+                var member = new PersistedWorldAcceptance(server, i * 128);
+                member.groupMember = true;
+                member.wanted = stages[phase.endsWith("-reverse") ? stages.length - 1 - i : i];
+                group[i] = member;
+            }
+        }
+        require(level.noSave, "Unexpected automatic saving");
+        boolean ready = true;
+        for (var member : group) {
+            member.ticks = ticks;
+            if (member.observed == null) member.runFault(member.wanted);
+            ready &= member.step >= 3;
+        }
+        if (!ready) return;
+        if (active < 0) {
+            server.saveAllChunks(true, true, true);
+            WorldAcceptanceFaults.install(level, this::observeGroup);
+        } else if (group[active].observed == null) return;
+        var nextMember = group[++active];
+        nextMember.released = true;
+        nextMember.cannon.state = SchematicannonBlockEntity.State.RUNNING;
+    }
+
+    private void observeGroup(String stage, UUID tx) {
+        for (var member : group) {
+            if (tx.equals(member.id) && member.observed != null) {
+                member.advanced = true;
+                System.out.println("CT_GROUP_ADVANCE|" + member.wanted + "|" + tx + "|" + stage);
+                return;
+            }
+        }
+        var member = group[active];
+        if (member.id == null && stage.equals("extraction")) member.id = tx;
+        require(tx.equals(member.id), "Unexpected shared journal transaction");
+        if (!stage.equals(member.wanted)) return;
+        require(TierSchematicJournal.get(level).isAdmitted(tx), "Missing durable admission");
+        member.observed = member.snapshot();
+        System.out.println("CT_GROUP_AT|" + stage + "|" + tx + "|" + member.CANNON.getX()
+                + "|" + ticks + "|" + member.observed);
+        if (active == group.length - 1) crashAt(phase.substring(6), tx);
     }
 
     private void runFault(String wanted) {
@@ -254,6 +319,7 @@ public final class PersistedWorldAcceptance {
             case 2 -> {
                 if (!cannon.printer.isLoaded() || cannon.state != SchematicannonBlockEntity.State.PAUSED
                         || !"ready".equals(cannon.statusMsg)) return;
+                if (groupMember) { next(); return; }
                 server.saveAllChunks(true, true, true);
                 WorldAcceptanceFaults.install(level, (stage, transaction) -> {
                     if (wanted.equals(stage)) crashAt(stage, transaction);
@@ -262,11 +328,13 @@ public final class PersistedWorldAcceptance {
                 next();
             }
             case 3 -> {
+                if (groupMember && !released) return;
                 var flight = cannon.flyingBlocks.stream().filter(f -> f instanceof LaunchedItem.ForBelt belt
                         && TierSchematicBelts.hasPayload(belt)).findFirst().orElse(null);
                 if (flight == null) return;
                 if (wanted.equals("escrow-publication")) {
                     level.setBlock(CANNON, Blocks.STONE.defaultBlockState(), 3);
+                    if (groupMember && observed != null) { next(); return; }
                     throw new AssertionError("Detached escrow did not reach requested crash boundary");
                 }
                 if (wanted.equals("refund-spawn") || wanted.equals("receipt-retirement"))
@@ -286,6 +354,14 @@ public final class PersistedWorldAcceptance {
             case "data" -> level.getDataStorage().save();
             case "none" -> { }
             default -> throw new AssertionError("Unknown save ordering " + ordering);
+        }
+        if (group != null) {
+            for (var member : group) {
+                String current = member.snapshot();
+                System.out.println("CT_GROUP_FINAL|" + member.wanted + "|" + member.id + "|"
+                        + member.advanced + "|" + member.observed.equals(current) + "|"
+                        + TierSchematicJournal.get(level).isAdmitted(member.id) + "|" + current);
+            }
         }
         String resources = snapshot();
         if ("all".equals(ordering) && ("refund-spawn".equals(stage) || "receipt-retirement".equals(stage))) {
