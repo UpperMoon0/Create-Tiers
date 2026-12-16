@@ -16,6 +16,7 @@ Back up the world and startup scripts. Ordinary tiers with shafts now generate r
 
 ### Fixed
 
+- Keep transmission outputs and downstream shafts stopped across server restarts until the drive resumes ticking. This also covers unpowered receivers saved by earlier drafts.
 - Respect downstream tier limits when billing or tripping. Stop transfer when either half stops ticking, even at zero load.
 - Accept [legacy KubeJS levels and positional registrations](docs/tiers.md#migrating-startup-scripts-with-level) again. Level lookups remain available while RPM and SU determine progression.
 - Preserve brighter highlights on default shaft and cogwheel tints. Explicit texture overrides retain their own colors.

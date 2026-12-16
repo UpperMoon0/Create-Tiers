@@ -122,8 +122,11 @@ Use a single drive direction at a time. A missing or mismatched half reads
 loop, another source on the output or a drive at the wrong end. Keep the upstream
 generator loaded and **both halves within block-ticking range**. A chunk can
 remain loaded outside simulation distance. If either or both halves stop
-ticking, the pair stops transferring power. Borrowed capacity is excluded
-from offline saves.
+ticking, the pair stops transferring power. After a server restart, downstream shafts
+stay stopped until the drive is active again, even at zero load. The world
+retains the accounting needed to restore network limits and demand. A saved
+speed alone cannot restart a transmission. See the [dedicated restart
+test](testing/worlds.md#dedicated-transmission-restart-regression).
 
 ## Customize the assembly
 
