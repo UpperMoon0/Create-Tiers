@@ -81,8 +81,9 @@ public record TierNetworkSnapshot(UUID generation, float rawCapacity, int size, 
         tag.putFloat("RawCapacity", snapshot.rawCapacity());
         tag.putFloat("MemberCapacity", stored.member().rawCapacity());
         tag.putInt("MemberLimit", stored.member().limit());
+        // Explicit false distinguishes ordinary zero-SU sources from ambiguous legacy saves.
+        tag.putBoolean("BorrowedRotation", stored.borrowed());
         if (stored.borrowed()) {
-            tag.putBoolean("BorrowedRotation", true);
             // A border chunk can save repeatedly before initialize consumes its
             // debit. Keep the receipt RPM isolated from Create's live Speed.
             if (stored.savedRPM() != 0) tag.putFloat("DebitRPM", stored.savedRPM());
@@ -119,11 +120,14 @@ public record TierNetworkSnapshot(UUID generation, float rawCapacity, int size, 
                 || member < 0 || member > raw || ownLimit < UNTIERED) return null;
         Map<Integer, Integer> limits = readLimits(tag);
         if (limits == null || ownLimit >= 0 && !limits.containsKey(ownLimit)) return null;
-        // Before the marker, a transmission saved zero raw SU but Create still wrote
-        // its positive live Capacity. An ordinary zero-capacity network has neither.
-        boolean borrowed = tag.getBoolean("BorrowedRotation")
-                || (raw == 0 && outer.getCompound("Network").getFloat("Capacity") > 0
-                    && (outer.contains("Source") || outer.getFloat("DriveRPM") != 0));
+        // Legacy shutdown could revoke both native and raw capacity before the
+        // consumer saved, leaving only Speed and Source. Revalidate this ambiguous
+        // receiver once, without suppressing independent generators or positive SU.
+        float speed = outer.getFloat("Speed");
+        boolean borrowed = tag.contains("BorrowedRotation", Tag.TAG_BYTE)
+                ? tag.getBoolean("BorrowedRotation")
+                : raw == 0 && Float.isFinite(speed) && speed != 0
+                    && (outer.contains("Source") || outer.getFloat("DriveRPM") != 0);
         float debitRPM = tag.contains("DebitRPM", Tag.TAG_FLOAT) ? tag.getFloat("DebitRPM") : outer.getFloat("Speed");
         return new Stored(tag.getLong("NetworkId"),
                 new TierNetworkSnapshot(tag.getUUID("Generation"), raw, size, limits),

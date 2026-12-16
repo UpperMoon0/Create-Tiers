@@ -114,11 +114,21 @@ class TierNetworkSnapshotTest {
         assertEquals(borrowed, TierNetworkSnapshot.read(outer));
         TierNetworkSnapshot.write(outer, new TierNetworkSnapshot.Stored(42, snapshot, member));
         assertFalse(TierNetworkSnapshot.read(outer).borrowed());
-        network.putFloat("Capacity", 512);
-        assertFalse(TierNetworkSnapshot.read(outer).borrowed()); // unrelated generator
-        outer.putLong("Source", 24);
         outer.putFloat("Speed", -32);
+        outer.putLong("Source", 24);
+        assertFalse(TierNetworkSnapshot.read(outer).borrowed()); // explicit zero-SU generator network
+        var receipt = outer.getCompound("CreateTiersNetwork");
+        receipt.remove("BorrowedRotation");
+        outer.remove("Source");
+        assertFalse(TierNetworkSnapshot.read(outer).borrowed()); // independent generator
+        outer.putLong("Source", 24);
+        receipt.putFloat("RawCapacity", 512);
+        assertFalse(TierNetworkSnapshot.read(outer).borrowed());
+        receipt.putFloat("RawCapacity", 0);
+        network.putFloat("Capacity", 512);
         assertTrue(TierNetworkSnapshot.read(outer).borrowed());
+        network.putFloat("Capacity", 0);
+        assertTrue(TierNetworkSnapshot.read(outer).borrowed()); // legacy post-withdrawal save
         var pending = TierNetworkSnapshot.read(outer);
         assertEquals(-32, pending.savedRPM());
         outer.putFloat("Speed", 0);
