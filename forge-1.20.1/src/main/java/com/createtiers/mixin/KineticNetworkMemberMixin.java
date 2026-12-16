@@ -58,6 +58,8 @@ public abstract class KineticNetworkMemberMixin implements TierNetworkMemberAcce
         createtiers$validateSavedSource();
         createtiers$nativeReceipt = self.hasNetwork() && !tag.contains("CreateTiersNetwork") ? self.network : null;
         createtiers$fromDisk = self.hasNetwork() ? TierNetworkSnapshot.read(tag) : null;
+        if (createtiers$fromDisk != null && createtiers$fromDisk.borrowed())
+            TierNetworkSnapshot.suspendRotation(self);
     }
 
     @Inject(method = "write", at = @At("RETURN"))

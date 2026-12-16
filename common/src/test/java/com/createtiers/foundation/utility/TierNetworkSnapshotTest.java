@@ -101,6 +101,28 @@ class TierNetworkSnapshotTest {
     }
 
     @Test
+    void borrowedRotationSurvivesConsumerFirstSaveAndLegacyDetection() {
+        var snapshot = new TierNetworkSnapshot(UUID.randomUUID(), 0, 2, Map.of(512, 1));
+        var member = new TierNetworkSnapshot.Member(0, -1);
+        var outer = new CompoundTag();
+        var network = new CompoundTag();
+        network.putLong("Id", 42);
+        outer.put("Network", network);
+        // A suspended output may already have withdrawn all of its live capacity.
+        var borrowed = new TierNetworkSnapshot.Stored(42, snapshot, member, true);
+        TierNetworkSnapshot.write(outer, borrowed);
+        assertEquals(borrowed, TierNetworkSnapshot.read(outer));
+        TierNetworkSnapshot.write(outer, new TierNetworkSnapshot.Stored(42, snapshot, member));
+        assertFalse(TierNetworkSnapshot.read(outer).borrowed());
+        network.putFloat("Capacity", 512);
+        assertFalse(TierNetworkSnapshot.read(outer).borrowed()); // unrelated generator
+        outer.putLong("Source", 24);
+        outer.putFloat("Speed", -32);
+        assertTrue(TierNetworkSnapshot.read(outer).borrowed());
+        assertEquals(-32, TierNetworkSnapshot.read(outer).savedRPM());
+    }
+
+    @Test
     void returningLimitsAreCountedRatherThanPermanentlyRetained() {
         Map<Integer, Integer> offline = new HashMap<>();
         TierNetworkSnapshot.addLimit(offline, 512);

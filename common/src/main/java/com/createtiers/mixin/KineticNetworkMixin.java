@@ -46,6 +46,7 @@ public abstract class KineticNetworkMixin implements TierNetworkPersistenceAcces
     @Unique private final Map<BlockPos, Float> createtiers$preTier = new HashMap<>();
     @Unique private TierNetworkSnapshot createtiers$snapshot;
     @Unique private TierNetworkSnapshot createtiers$offline;
+    @Unique private boolean createtiers$borrowed;
     @Unique private UUID createtiers$generation = UUID.randomUUID();
     @Unique private boolean createtiers$snapshotDirty = true;
 
@@ -109,9 +110,12 @@ public abstract class KineticNetworkMixin implements TierNetworkPersistenceAcces
         // Borrowed power is valid only while the input is loaded and paying for it.
         // Save one conservative snapshot shared by all members, even if a consumer saves first.
         createtiers$offline = createtiers$snapshot;
+        // Preserve provenance if the output suspends before a consumer saves.
+        if (!sources.isEmpty()) createtiers$borrowed = false;
         if (createtiers$snapshot != null) {
             for (var source : sources.keySet()) {
-                if (source instanceof TransmissionDrive && !source.isRemoved()) {
+                if (source instanceof TransmissionDrive) {
+                    createtiers$borrowed = true;
                     // A transmission owns an isolated output. Never seed a mixed source either.
                     createtiers$offline = new TierNetworkSnapshot(createtiers$generation, 0, getSize(), limits);
                     break;
@@ -204,6 +208,21 @@ public abstract class KineticNetworkMixin implements TierNetworkPersistenceAcces
         createtiers$snapshotDirty = true;
     }
 
+    // addSilently subtracts lastStressApplied * |speed| from the unloaded debit.
+    // Use the original RPM only for that subtraction, never for propagation or rendering.
+    @WrapOperation(method = "addSilently", at = @At(value = "INVOKE",
+            target = "Lcom/simibubi/create/content/kinetics/base/KineticBlockEntity;getTheoreticalSpeed()F"))
+    private float createtiers$receiptSpeed(KineticBlockEntity be, Operation<Float> original) {
+        if (be instanceof TierNetworkMemberAccess member) {
+            var saved = member.createtiers$storedNetwork();
+            if (saved != null && saved.borrowed() && id != null && id == saved.networkId()) {
+                createtiers$borrowed = true;
+                return saved.savedRPM();
+            }
+        }
+        return original.call(be);
+    }
+
     @Override
     public void createtiers$restoreMember(KineticBlockEntity be, Runnable nativeRestore) {
         if (members.containsKey(be)) {
@@ -266,7 +285,7 @@ public abstract class KineticNetworkMixin implements TierNetworkPersistenceAcces
         if (id == null || !members.containsKey(be)) return null;
         createtiers$refreshForSave();
         if (createtiers$snapshot == null) return null;
-        return new TierNetworkSnapshot.Stored(id, createtiers$offline, createtiers$contribution(be));
+        return new TierNetworkSnapshot.Stored(id, createtiers$offline, createtiers$contribution(be), createtiers$borrowed);
     }
 
     @Override

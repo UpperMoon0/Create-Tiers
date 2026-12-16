@@ -5,6 +5,7 @@ import com.createtiers.api.Tier;
 import com.createtiers.api.Transmission;
 import com.createtiers.api.TierNetworkPersistenceAccess;
 import com.createtiers.foundation.utility.TierNetworkLookup;
+import com.createtiers.foundation.utility.TierNetworkSnapshot;
 import com.createtiers.registry.ModBlocks;
 import com.simibubi.create.content.kinetics.base.GeneratingKineticBlockEntity;
 import net.minecraft.core.BlockPos;
@@ -325,10 +326,10 @@ public abstract class TransmissionDrive extends GeneratingKineticBlockEntity imp
     protected void writeDrive(CompoundTag tag, boolean packet) {
         tag.putInt("TripDelay", retry);
         if (retry != 0) tag.putString("TripCartridge", trippedCartridge);
+        if (!packet) return;
         tag.putFloat("DriveRPM", generated);
         tag.putFloat("DriveCapacity", supplied);
         tag.putFloat("DriveLoad", billed);
-        if (!packet) return;
         tag.putString("DriveState", state.name());
         tag.putBoolean("Reverse", reverse);
         tag.putFloat("OutputRPM", shownRPM);
@@ -339,7 +340,11 @@ public abstract class TransmissionDrive extends GeneratingKineticBlockEntity imp
     protected void readDrive(CompoundTag tag, boolean packet) {
         retry = tag.getInt("TripDelay");
         trippedCartridge = tag.getString("TripCartridge");
-        generated = tag.getFloat("DriveRPM");
+        // Create also persists native Speed independently of DriveRPM. A generating
+        // half has no incoming source. Leave the driven half's motor link intact.
+        if (!packet && !hasSource() && getTheoreticalSpeed() != 0)
+            TierNetworkSnapshot.suspendRotation(this);
+        generated = packet ? tag.getFloat("DriveRPM") : 0;
         supplied = packet ? tag.getFloat("DriveCapacity") : 0;
         billed = packet ? tag.getFloat("DriveLoad") : 0;
         if (!packet) return;

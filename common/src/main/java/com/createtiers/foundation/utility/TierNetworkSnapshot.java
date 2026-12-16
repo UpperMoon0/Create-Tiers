@@ -23,7 +23,22 @@ public record TierNetworkSnapshot(UUID generation, float rawCapacity, int size, 
 
     public record Member(float rawCapacity, int limit) {}
 
-    public record Stored(long networkId, TierNetworkSnapshot snapshot, Member member) {}
+    public record Stored(long networkId, TierNetworkSnapshot snapshot, Member member, boolean borrowed, float savedRPM) {
+        public Stored(long networkId, TierNetworkSnapshot snapshot, Member member) {
+            this(networkId, snapshot, member, false, 0);
+        }
+
+        public Stored(long networkId, TierNetworkSnapshot snapshot, Member member, boolean borrowed) {
+            this(networkId, snapshot, member, borrowed, 0);
+        }
+    }
+
+    /** Drop borrowed rotation, retaining the network ID and debit for native addSilently. */
+    public static void suspendRotation(KineticBlockEntity member) {
+        member.setSpeed(0);
+        member.source = null;
+        member.updateSpeed = true;
+    }
 
     public static float nonNegative(float value) {
         if (Float.isNaN(value) || value < 0) return 0;
@@ -66,6 +81,7 @@ public record TierNetworkSnapshot(UUID generation, float rawCapacity, int size, 
         tag.putFloat("RawCapacity", snapshot.rawCapacity());
         tag.putFloat("MemberCapacity", stored.member().rawCapacity());
         tag.putInt("MemberLimit", stored.member().limit());
+        if (stored.borrowed()) tag.putBoolean("BorrowedRotation", true);
         snapshot.writeConstraints(tag);
         outer.put(KEY, tag);
     }
@@ -98,9 +114,14 @@ public record TierNetworkSnapshot(UUID generation, float rawCapacity, int size, 
                 || member < 0 || member > raw || ownLimit < UNTIERED) return null;
         Map<Integer, Integer> limits = readLimits(tag);
         if (limits == null || ownLimit >= 0 && !limits.containsKey(ownLimit)) return null;
+        // Before the marker, a transmission saved zero raw SU but Create still wrote
+        // its positive live Capacity. An ordinary zero-capacity network has neither.
+        boolean borrowed = tag.getBoolean("BorrowedRotation")
+                || (raw == 0 && outer.getCompound("Network").getFloat("Capacity") > 0
+                    && (outer.contains("Source") || outer.getFloat("DriveRPM") != 0));
         return new Stored(tag.getLong("NetworkId"),
                 new TierNetworkSnapshot(tag.getUUID("Generation"), raw, size, limits),
-                new Member(member, ownLimit));
+                new Member(member, ownLimit), borrowed, borrowed ? outer.getFloat("Speed") : 0);
     }
 
     static Map<Integer, Integer> readLimits(CompoundTag tag) {
