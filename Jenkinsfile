@@ -30,8 +30,8 @@ timestamps {
                         def control = checkout([
                             $class: 'GitSCM',
                             branches: [[name: '*/main']],
-                            userRemoteConfigs: [[url: 'ssh://git@ssh.github.com:443/UpperMoon0/NsTut-CICD.git',
-                                credentialsId: 'readonly-central-ci-library',
+                            userRemoteConfigs: [[url: 'https://github.com/UpperMoon0/NsTut-CICD.git',
+                                credentialsId: 'readonly-mod-app-central-library-1353850365',
                                 refspec: '+refs/heads/main:refs/remotes/origin/main']],
                             extensions: [[$class: 'CloneOption', honorRefspec: true, noTags: true, timeout: 20]]
                         ])
