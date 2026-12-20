@@ -47,6 +47,7 @@ public final class AdapterFixtureMod {
         BLOCKS.register(bus);
         ITEMS.register(bus);
         ENTITIES.register(bus);
+        GeneratedRelay.register(TYPE::get);
         TierComponentAdapters.registerAll(List.of(
                 new TierComponentAdapters.Adapter(FixtureAssertions.id("relay"),
                         TierComponentAdapters.VisualPolicy.PRESERVE, List.of()),

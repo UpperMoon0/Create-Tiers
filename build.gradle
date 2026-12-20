@@ -55,3 +55,38 @@ tasks.register('verify') {
     description = 'Run harness, JVM/build, and runtime verification for every supported target.'
     dependsOn 'harnessTest', 'buildAllTargets', 'gameTestAllTargets'
 }
+
+// Compile-only, named development classes. Keep these out of the release JAR directory.
+subprojects { target ->
+    plugins.withId('maven-publish') {
+        plugins.withId('java') {
+            def apiVersion = providers.gradleProperty('addonApiVersion').getOrElse("${rootProject.version}-dev-SNAPSHOT")
+            def addonApi = tasks.register('addonApiJar', Jar) {
+                archiveVersion = apiVersion
+                archiveBaseName = "create-tiers-api-${target.name}"
+                destinationDirectory = layout.buildDirectory.dir('addon-api')
+                from(sourceSets.main.output.classesDirs) {
+                    include 'com/createtiers/api/**'
+                    exclude 'com/createtiers/api/AddonRegistration*.class'
+                }
+            }
+            // Prove the example imports only classes available to external developers.
+            def consumer = tasks.register('compileAddonExample', JavaCompile) {
+                dependsOn addonApi
+                source rootProject.fileTree('common/src/adapterAcceptance/java') {
+                    include '**/GeneratedRelay.java', '**/FixtureRelayBlock.java'
+                }
+                classpath = sourceSets.main.compileClasspath + files(addonApi.flatMap { it.archiveFile })
+                javaCompiler = tasks.named('compileJava', JavaCompile).flatMap { it.javaCompiler }
+                destinationDirectory = layout.buildDirectory.dir('addon-example')
+                options.compilerArgs += ['-proc:none']
+            }
+            tasks.named('check') { dependsOn consumer }
+            publishing.publications.create('addonApi', MavenPublication) {
+                version = apiVersion
+                artifactId = "create-tiers-api-${target.name}"
+                artifact addonApi
+            }
+        }
+    }
+}

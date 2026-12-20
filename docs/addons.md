@@ -2,6 +2,81 @@
 
 [All guides](README.md) · [Project home](../README.md)
 
+## Build against the development API
+
+This API is in development and requires a matching runtime from this branch. Released 0.3.5
+does not contain `CreateTiersAPI`. Run `./gradlew addonApiJar compileAddonExample` and
+use the matching loader's `build/addon-api/` JAR as a **compileOnly** dependency
+alongside Minecraft and Create in named development mappings. Keep the full Create Tiers
+mod in the runtime. Never bundle or install the API JAR as a mod.
+
+For local Maven use, run `./gradlew publishAddonApiPublicationToMavenLocal` and add
+`mavenLocal()` to your development repositories. The default coordinates are
+`com.createtiers:create-tiers-api-<target>:<mod_version>-dev-SNAPSHOT`, where
+`<target>` is `forge-1.20.1` or `neoforge-1.21.1`. No public repository is required.
+For an optional dependency, isolate these calls in a compatibility class and load it
+only when the matching Create Tiers version is present.
+
+## Support pack-defined tiers
+
+Call these methods once from your mod constructor on both physical sides. Pass registry
+IDs so registration does not depend on when your deferred blocks become available.
+
+```java
+CreateTiersAPI.registerComponent(ResourceLocation.tryParse("myaddon:relay"));
+CreateTiersAPI.registerComponent(ResourceLocation.tryParse("myaddon:press"),
+        entry -> entry.tier().getMaxRPM() >= 256, false);
+CreateTiersAPI.onTiersReady(ResourceLocation.tryParse("myaddon:catalog"),
+        entries -> entries.forEach(entry -> LOGGER.info("Available tier {}", entry.id())));
+```
+
+The first declaration authorizes the relay for every startup tier, including specialized
+tiers. The second filters the press by RPM. These rules add upgrades to eligible kinetic
+block items. They do not remove any explicit pack upgrades. Existing item/tier pairs
+keep their recipe settings. Leave the last argument false for pack-owned recipes.
+For the default recipe, pass true and filter to tiers that generate
+`TierComponentFamily.SHAFTS`. A missing shaft fails startup.
+
+At block registration, Create Tiers freezes the tier list, calls listeners in key order
+with an immutable snapshot sorted by RPM, SU and ID, then resolves filters and freezes
+upgrades. An empty pack gives listeners an empty list. Use deterministic filters on
+both sides. Do not register more components or tiers inside the callback. For explicit
+upgrade registration from a callback, check `TierUpgradeRegistry.isRegistered` first.
+
+Read the current tier from an addon machine when calculating its own behavior.
+For example, a press can take half as many ticks at high tiers.
+
+```java
+int ticks = CreateTiersAPI.behavior(blockEntity,
+        tier -> tier.getMaxRPM() >= 512 ? 20 : 40, 40);
+```
+
+The last value applies when there is no tier. `CreateTiersAPI.tierOf(blockEntity)`
+returns an optional for other uses. Your machine applies the result. This does not
+change network limits or tick other machines.
+
+## Generate an addon family
+
+Use a family when each tier needs a distinct registered block and item. The
+[example relay](../common/src/adapterAcceptance/java/com/createtiers/adapterfixture/GeneratedRelay.java)
+compiles against the API JAR and runs in both loader GameTest fixtures.
+
+```java
+CreateTiersAPI.registerFamily(ResourceLocation.tryParse("myaddon:fixed_relay"),
+        entry -> true, entry -> new GeneratedRelay(entry.tier(), TYPE::get));
+```
+
+For a tier named `steel`, this registers `myaddon:fixed_relay_steel` as a block and
+a block item. Return a fresh kinetic block implementing `TieredNativeKineticBlock`
+with the exact supplied tier. Resolve its expected block entity type lazily.
+Override `Family.createItem` to supply a custom BlockItem for that block. Your addon
+owns its models, translations, loot, recipes and creative tab entries. Keep generated
+names stable across updates because changing them changes saved registry IDs.
+The built-in KubeJS component names remain unchanged.
+
+## Placement, transformations and visuals
+
+
 Native Create blocks keep their existing exact transformation rules. Addons may register a
 `TierComponentAdapters.Adapter` during their mod constructor, before common setup, to opt
 into declared compatibility. An adapter identifies an exact third-party registered block ID,
@@ -20,7 +95,7 @@ A replacement can also supply a state predicate (e.g. for only the supported ori
 Common setup validates registered block identity, actual ordinary Create kinetic block-entity
 type and native state compatibility; invalid or missing IDs fail with an actionable diagnostic.
 An adapter does not automatically authorize an upgrade, create recipes, register intrinsic
-variants, or change loot. Pack authors still explicitly register the source item/tier variant.
+variants, or change loot. Register the source item/tier variant through the API above or a pack script.
 Item aliases that place the same block retain the existing block-alias authorization.
 
 Addon-owned custom placement calls `TierAddonIntegration.placed(serverLevel, pos, sourceStack)`
