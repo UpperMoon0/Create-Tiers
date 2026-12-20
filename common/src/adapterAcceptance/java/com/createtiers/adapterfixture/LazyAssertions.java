@@ -18,6 +18,9 @@ import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import java.util.function.BiConsumer;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -31,7 +34,7 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 final class LazyAssertions {
     private LazyAssertions() {}
 
-    static void verify(GameTestHelper helper, Player player) {
+    static void verify(GameTestHelper helper, Player player, BiConsumer<BlockEntity, CompoundTag> load) {
         var shaftId = ResourceLocation.tryParse("createadditionallogistics:lazy_shaft");
         if (!BuiltInRegistries.BLOCK.containsKey(shaftId)) {
             if (Boolean.getBoolean("createtiers.requireCAL")) helper.fail("Requested CAL integration was not loaded");
@@ -49,6 +52,22 @@ final class LazyAssertions {
         level.removeBlock(pos, false);
         var hit = new BlockHitResult(Vec3.atCenterOf(pos), Direction.UP, pos, false);
         var context = new UseOnContext(player, InteractionHand.MAIN_HAND, hit);
+        var casing = BuiltInRegistries.BLOCK.get(ResourceLocation.tryParse(
+                "createadditionallogistics:andesite_encased_lazy_shaft"));
+        for (String source : new String[]{"", "minecraft:stick", shaftId.toString()}) {
+            level.setBlockAndUpdate(pos, casing.defaultBlockState());
+            var entity = level.getBlockEntity(pos);
+            var tag = new CompoundTag();
+            tag.putString("CreateTiersTier", TierRegistry.getId(tier).toString());
+            if (!source.isEmpty()) tag.putString("CreateTiersReplacementSourceBlock", source);
+            load.accept(entity, tag);
+            var loot = Block.getDrops(level.getBlockState(pos), level, pos, entity);
+            boolean valid = source.equals(shaftId.toString());
+            if (loot.stream().anyMatch(drop -> TierUpgradeItemData.storedTierId(drop) != null) != valid
+                    || CreateTiersAPI.tierOf(entity).isPresent() != valid)
+                helper.fail("Encased identity did not respect loaded source " + source);
+            level.removeBlock(pos, false);
+        }
         int checked = 0;
         for (Block block : BuiltInRegistries.BLOCK) {
             var source = AdditionalLogistics.source(block);

@@ -63,7 +63,7 @@ public final class AdapterFixtureMod {
     public static final class Tests {
         @GameTest(template = "empty", timeoutTicks = 80)
         public static void lazyShaftCompatibility(GameTestHelper helper) {
-            LazyAssertions.verify(helper, helper.makeMockPlayer());
+            LazyAssertions.verify(helper, helper.makeMockPlayer(), (entity, tag) -> entity.load(tag));
         }
 
         @GameTest(template = "empty", timeoutTicks = 80)

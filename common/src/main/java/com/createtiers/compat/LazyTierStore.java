@@ -80,6 +80,11 @@ public abstract class LazyTierStore extends SavedData {
         var source = AdditionalLogistics.source(entity.getBlockState().getBlock());
         var pos = entity.getBlockPos();
         if (source == null || entity.isRemoved() || !level.isLoaded(pos) || level.getBlockEntity(pos) != entity) return;
+        // A casing identifies a possible source, not evidence that this entity paid for one.
+        // Its provenance getter validates the actual recorded source against the current state.
+        if (tier != null && !source.equals(BuiltInRegistries.BLOCK.getKey(entity.getBlockState().getBlock()))
+                && (!(entity instanceof IReplacementSourceBlockEntity provenance)
+                    || !source.equals(provenance.getCreateTiersReplacementSourceBlockId()))) return;
         LazyTierStore store = LazyTierData.get(level);
         store.put(pos, tier == null ? null : new Segment(source, tier));
     }

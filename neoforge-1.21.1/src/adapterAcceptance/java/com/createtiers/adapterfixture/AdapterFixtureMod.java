@@ -61,7 +61,8 @@ public final class AdapterFixtureMod {
     public static final class Tests {
         @GameTest(template = "empty", timeoutTicks = 80)
         public static void lazyShaftCompatibility(GameTestHelper helper) {
-            LazyAssertions.verify(helper, helper.makeMockPlayer(net.minecraft.world.level.GameType.CREATIVE));
+            LazyAssertions.verify(helper, helper.makeMockPlayer(net.minecraft.world.level.GameType.CREATIVE),
+                    (entity, tag) -> entity.loadWithComponents(tag, helper.getLevel().registryAccess()));
         }
 
         @GameTest(template = "empty", timeoutTicks = 80)
