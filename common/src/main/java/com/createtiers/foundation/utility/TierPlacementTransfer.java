@@ -1,5 +1,6 @@
 package com.createtiers.foundation.utility;
 
+import com.createtiers.compat.LazyTierStore;
 import com.createtiers.api.IAttachedTierBlockEntity;
 import com.createtiers.api.IReplacementSourceBlockEntity;
 import com.createtiers.api.Tier;
@@ -34,6 +35,7 @@ public final class TierPlacementTransfer {
             return;
         }
 
+        LazyTierStore.placed(level, pos, placedFrom);
         BlockEntity blockEntity = level.getBlockEntity(pos);
         if (!(blockEntity instanceof KineticBlockEntity kinetic)
                 || !(blockEntity instanceof IAttachedTierBlockEntity attachable)) {

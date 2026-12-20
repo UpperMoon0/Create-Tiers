@@ -1,11 +1,16 @@
 {
   "required": true,
+  "plugin": "com.createtiers.compat.OptionalMixinPlugin",
   "minVersion": "0.8",
   "package": "com.createtiers.mixin",
   "compatibilityLevel": "JAVA_17",
   "refmap": "createtiers-refmap.json",
   "mixins": [
     "RotationPropagatorMixin",
+    "LazySegmentPlacementMixin",
+    "LazySegmentRemovalMixin",
+    "LazyWalkAccessor",
+    "LazyEndpointMixin",
     "BlockEntityTypeMixin",
     "CogWheelBlockSpeedControllerMixin",
     "GirderBlockTieredShaftMixin",

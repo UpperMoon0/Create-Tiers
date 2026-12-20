@@ -190,6 +190,12 @@ configurations {
 }
 
 dependencies {
+    // Optional local compatibility run, never bundled with Create Tiers.
+    if (providers.gradleProperty('calTestDir').isPresent()) {
+        def dir = file(providers.gradleProperty('calTestDir').get())
+        localRuntime files(new File(dir, "createadditionallogistics-${minecraft_version}-1.4.5.jar"))
+    }
+
     implementation("com.simibubi.create:create-${minecraft_version}:${create_version}:slim") { transitive = false }
     implementation "net.createmod.ponder:ponder-neoforge:${ponder_version}+mc${minecraft_version}"
     compileOnly "dev.engine-room.flywheel:flywheel-neoforge-api-${minecraft_version}:${flywheel_version}"

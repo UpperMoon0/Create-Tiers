@@ -2,6 +2,7 @@ package com.createtiers.api;
 
 import com.simibubi.create.AllBlocks;
 import com.simibubi.create.content.fluids.hosePulley.HosePulleyBlockEntity;
+import com.createtiers.compat.AdditionalLogistics;
 import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
 import com.simibubi.create.content.kinetics.speedController.SpeedControllerBlockEntity;
 import com.simibubi.create.foundation.block.IBE;
@@ -141,7 +142,7 @@ public final class TierUpgradeRegistry {
         }
 
         if (isConfigDependentNativeBlock(block)) return ((IBE<?>) block).getBlockEntityType();
-        BlockEntity blockEntity = entityBlock.newBlockEntity(BlockPos.ZERO, block.defaultBlockState());
+        BlockEntity blockEntity = entityBlock.newBlockEntity(BlockPos.ZERO, AdditionalLogistics.validationState(block));
         if (!(blockEntity instanceof KineticBlockEntity kinetic)) {
             throw new IllegalArgumentException(
                     "Tier upgrade item '" + itemId + "' must be backed by a Create KineticBlockEntity");

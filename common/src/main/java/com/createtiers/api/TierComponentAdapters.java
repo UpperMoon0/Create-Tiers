@@ -1,6 +1,7 @@
 package com.createtiers.api;
 
 import com.createtiers.CreateTiers;
+import com.createtiers.compat.AdditionalLogistics;
 import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
 import com.simibubi.create.content.kinetics.gauge.GaugeBlock;
 import net.minecraft.core.BlockPos;
@@ -115,8 +116,8 @@ public final class TierComponentAdapters {
         if (!id.equals(BuiltInRegistries.BLOCK.getKey(block))
                 || block instanceof GaugeBlock || block instanceof TieredNativeKineticBlock
                 || !(block instanceof EntityBlock entity)
-                || !(entity.newBlockEntity(BlockPos.ZERO, block.defaultBlockState()) instanceof KineticBlockEntity kinetic)
-                || !kinetic.getType().isValid(block.defaultBlockState())
+                || !(entity.newBlockEntity(BlockPos.ZERO, AdditionalLogistics.validationState(block)) instanceof KineticBlockEntity kinetic)
+                || !kinetic.getType().isValid(AdditionalLogistics.validationState(block))
                 || kinetic instanceof ITieredBlockEntity tiered && tiered.getTier() != null)
             throw new IllegalArgumentException("Adapter references missing or incompatible ordinary kinetic block " + id);
         return block;

@@ -1,5 +1,6 @@
 package com.createtiers.mixin;
 
+import com.createtiers.compat.LazyTierStore;
 import com.createtiers.api.ITieredBlockEntity;
 import com.createtiers.api.Tier;
 import com.createtiers.api.TierLimitPolicy;
@@ -71,7 +72,7 @@ public abstract class RotationPropagatorMixin {
     private static final ThreadLocal<LimitTarget[]> CREATETIERS$OVERSPEED_TARGETS =
             ThreadLocal.withInitial(() -> new LimitTarget[2]);
 
-    private record LimitTarget(Tier tier, boolean bypassLimit) {
+    private record LimitTarget(Tier tier, boolean bypassLimit, int segmentRPM) {
     }
 
     @Shadow
@@ -119,7 +120,8 @@ public abstract class RotationPropagatorMixin {
         if (blockEntity instanceof ITieredBlockEntity tieredBlockEntity) {
             tier = tieredBlockEntity.getTier();
         }
-        return new LimitTarget(tier, block instanceof GaugeBlock);
+        return new LimitTarget(tier, block instanceof GaugeBlock,
+                blockEntity instanceof LazyTierStore.Endpoint endpoint ? endpoint.createtiers$rpm() : Integer.MAX_VALUE);
     }
 
     private static LimitTarget consumeTarget(int index) {
@@ -136,6 +138,6 @@ public abstract class RotationPropagatorMixin {
 
         // The limit belongs to the component receiving the conveyed speed.
         // Untiered Create components must never inherit a higher registered tier limit.
-        return TierLimitPolicy.allowedRPM(target.tier(), createDefault, target.bypassLimit());
+        return Math.min(target.segmentRPM(), TierLimitPolicy.allowedRPM(target.tier(), createDefault, target.bypassLimit()));
     }
 }

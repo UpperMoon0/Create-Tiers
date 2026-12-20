@@ -1,5 +1,7 @@
 package com.createtiers;
 
+import com.createtiers.compat.AdditionalLogistics;
+import net.neoforged.fml.ModList;
 import com.createtiers.content.transmission.TransmissionDrive;
 import com.createtiers.api.TierUpgradeRegistry;
 import com.createtiers.foundation.utility.TierSchematicEscrowData;
@@ -24,6 +26,8 @@ public class CreateTiersNeoForge {
         CreateTiers.PACK_FORMAT = 34;
         CreateTiers.SERVER_PACK_FORMAT = 48;
 
+        ModList.get().getModContainerById(AdditionalLogistics.MOD)
+                .ifPresent(mod -> AdditionalLogistics.install(mod.getModInfo().getVersion().toString()));
         ModCreativeTabs.register(modEventBus);
         ModBlocks.register(modEventBus);
         ModRecipes.register(modEventBus);

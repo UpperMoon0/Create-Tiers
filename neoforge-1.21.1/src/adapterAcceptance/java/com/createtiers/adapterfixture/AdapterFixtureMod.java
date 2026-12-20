@@ -60,6 +60,11 @@ public final class AdapterFixtureMod {
     @PrefixGameTestTemplate(false)
     public static final class Tests {
         @GameTest(template = "empty", timeoutTicks = 80)
+        public static void lazyShaftCompatibility(GameTestHelper helper) {
+            LazyAssertions.verify(helper, helper.makeMockPlayer(net.minecraft.world.level.GameType.CREATIVE));
+        }
+
+        @GameTest(template = "empty", timeoutTicks = 80)
         public static void explicitAddonAdapter(GameTestHelper helper) {
             FixtureAssertions.verify(helper);
         }

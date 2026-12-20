@@ -105,9 +105,62 @@ captures live authorized tier/source identity and transfers it only to a declare
 destination; it never manufactures items. Normal loot can return the validated source and
 the existing tier-preservation path annotates only legitimate drops. Existing generic
 explicit upgrades without an adapter retain ordinary attached-tier behavior, not a guarantee
-of transformation or visual compatibility. No addon is a required dependency. Addon-specific
-encasing/shaft implementations must opt in and verify their own APIs; this is not a claim that
-Lazy Shafts or another untested addon is already supported.
+of transformation or visual compatibility. No addon is a required dependency.
+
+## Create: Additional Logistics 1.4.5
+
+Both loader targets detect [Create: Additional Logistics](https://modrinth.com/mod/create-additional-logistics)
+automatically. The integration runs only for version 1.4.5. No addon JAR is bundled.
+When it is present, every configured tier is available for the following items.
+
+| Item | Supported variants |
+| --- | --- |
+| Lazy Shaft | Bare and all five casings |
+| Lazy Cogwheel | Small and large, bare and all five casings |
+| Flexible Lazy Shaft | Undyed and all 16 dyes, bare and all five casings |
+| Package Accelerator | Ordinary attached kinetic tier |
+
+The five casings are andesite, brass, copper, industrial iron and weathered iron.
+Casings keep the source item's identity. Apply upgrades to the **uncased** item.
+For example, use `createadditionallogistics:red_flexible_shaft` for the red variant.
+Pack authors supply recipes. A pack's explicit recipe setting takes priority.
+The integration leaves the addon's native visuals, dye connectivity, port controls,
+rotation direction and package logic in charge. It does not tier non-kinetic logistics
+devices or add new recipes for recoloring tiered items.
+
+### Why lazy segments have separate storage
+
+The [Forge implementation](https://github.com/KhloeLeclair/CreateAdditionalLogistics/tree/32cfb841378b7bd5b7e55726b3de8c7e907bffad/src/main/java/dev/khloeleclair/create/additionallogistics/common/content/kinetics/lazy)
+and [NeoForge implementation](https://github.com/KhloeLeclair/CreateAdditionalLogistics/tree/b96c27a72c51dd2e41b75d8945863774a68a0f6a/src/main/java/dev/khloeleclair/create/additionallogistics/common/content/kinetics/lazy)
+can omit the block entity in a shaft's middle or when a flexible shaft has no active ports.
+Create Tiers saves paid segment positions, source IDs and tier IDs per dimension in
+`createtiers_lazy_segments`. Keep this data with its world. Each full CAL graph walk
+reconciles the loaded segments. Inactive segments contribute the lowest RPM and SU
+limits to the active endpoints without granting the endpoints tiered drops. A
+reactivated segment recovers its own tier. Native loot must return the correct
+source item before it receives the corresponding tier.
+
+### Reproduce the optional server tests
+
+Put the original 1.4.5 releases for [Forge](https://modrinth.com/mod/create-additional-logistics/version/j5Gbthe0)
+and [NeoForge](https://modrinth.com/mod/create-additional-logistics/version/soesZiME)
+in one directory. Keep the original filenames.
+
+```sh
+./gradlew --no-parallel gameTestAllTargets -PcalTestDir=/absolute/path/to/jars
+```
+
+Check for `CT_CAL_PASS:120-states-and-lazy-reactivation` on each loader. The test
+covers the 120 bare and encased block IDs, native loot and wrench decasing, ordinary
+red flexible shaft placement and port cycling, replacement cleanup, Package Accelerator
+attachment, and a three-shaft line that becomes inactive in the middle and reactivates.
+Run again without the property to check addon-absent startup. The addon-specific test
+returns early when the addon is absent.
+
+Client visuals, cross-chunk unloading, contraption movement, schematic reconstruction,
+full world restarts and multiplayer still need separate validation. In particular,
+position-based data for inactive segments does not follow arbitrary world edits.
+
 
 ## Capacity values
 

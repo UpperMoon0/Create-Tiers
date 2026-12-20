@@ -1,5 +1,6 @@
 package com.createtiers.mixin;
 
+import com.createtiers.compat.LazyTierStore;
 import com.createtiers.foundation.utility.AttachedTierDrops;
 import com.createtiers.foundation.utility.ContraptionTierDrops;
 import net.minecraft.world.item.ItemStack;
@@ -27,6 +28,7 @@ public abstract class TierUpgradeBlockDropsMixin {
         BlockState state = (BlockState) (Object) this;
         AttachedTierDrops.preserve(state,
                 params.getOptionalParameter(LootContextParams.BLOCK_ENTITY), cir.getReturnValue());
+        LazyTierStore.drops(state, params, cir.getReturnValue());
         ContraptionTierDrops.preserve(state, params, cir.getReturnValue());
     }
 }
