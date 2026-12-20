@@ -25,7 +25,7 @@ build directories. Substitute your chosen output directory for custom runs.
 
 ### CurseForge project description and license
 
-Compare the published description with `curseforge.md` and check the project
+Compare the published description with `CURSEFORGE.md` and check the project
 license separately against `LICENSE` and the license included in each JAR.
 
 ## Sharded CI and native Windows graphics
