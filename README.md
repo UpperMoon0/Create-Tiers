@@ -4,7 +4,7 @@ Give Create machines and transmission components configurable speed and stress l
 
 **Max RPM** limits the speed of an individual component. **Max SU** caps the whole connected network. The lowest tier cap wins. Untiered components keep Create’s normal speed limit.
 
-[Downloads](https://github.com/UpperMoon0/Create-Tiers/releases) · [Documentation](docs/README.md) · [Changelog](CHANGELOG.md)
+[Downloads](https://github.com/UpperMoon0/Create-Tiers/releases) · [Documentation](docs/README.md) · [Changelog](CHANGELOG.md) · [Discord](https://discord.gg/4vD9WuT2As)
 
 ## Pack-author quick start
 

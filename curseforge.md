@@ -132,6 +132,7 @@ Create Tiers is intended to be progression-friendly without forcing a specific p
 * [Pack-author guide and KubeJS API reference](https://github.com/UpperMoon0/Create-Tiers/blob/main/docs/README.md)
 * [Changelog](https://github.com/UpperMoon0/Create-Tiers/blob/main/CHANGELOG.md)
 * [Report a bug or request a feature](https://github.com/UpperMoon0/Create-Tiers/issues)
+* [Join the NsTut Discord](https://discord.gg/4vD9WuT2As)
 
 ## Credits
 
