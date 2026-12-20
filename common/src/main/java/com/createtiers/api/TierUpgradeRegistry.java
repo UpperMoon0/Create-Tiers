@@ -173,6 +173,7 @@ public final class TierUpgradeRegistry {
      * the registrations.
      */
     public static synchronized void validateTargets() {
+        AddonRegistration.validate();
         TierComponentAdapters.finalizeAdapters();
         Map<Item, BlockEntityType<?>> validated = new IdentityHashMap<>();
         for (Registration registration : UPGRADES.values()) {
