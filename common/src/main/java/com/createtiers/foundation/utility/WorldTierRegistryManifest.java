@@ -27,6 +27,11 @@ public final class WorldTierRegistryManifest {
                 .forEach(id -> ids.add("block " + id));
         BuiltInRegistries.ITEM.keySet().stream().filter(id -> id.getNamespace().equals("createtiers"))
                 .forEach(id -> ids.add("item " + id));
+        com.createtiers.api.AddonRegistration.generatedTiers().forEach((id, tier) -> {
+            ids.add("block " + id);
+            ids.add("item " + id);
+            ids.add("family " + id + " " + tier);
+        });
         try {
             verifyAndWrite(server.getWorldPath(LevelResource.ROOT).resolve("createtiers-registry-manifest.txt"), ids);
         } catch (IOException e) {

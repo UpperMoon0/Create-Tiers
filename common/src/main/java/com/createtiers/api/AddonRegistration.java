@@ -73,6 +73,13 @@ public final class AddonRegistration {
         });
     }
 
+    /** Generated block and item IDs share one canonical tier assignment. */
+    public static Map<ResourceLocation, ResourceLocation> generatedTiers() {
+        Map<ResourceLocation, ResourceLocation> result = new LinkedHashMap<>();
+        variants.forEach((id, variant) -> result.put(id, variant.entry().id()));
+        return Map.copyOf(result);
+    }
+
     static void clearForTests() {
         variants.clear();
         blocks.clear();

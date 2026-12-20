@@ -193,7 +193,12 @@ dependencies {
     // Optional local compatibility run, never bundled with Create Tiers.
     if (providers.gradleProperty('calTestDir').isPresent()) {
         def dir = file(providers.gradleProperty('calTestDir').get())
-        localRuntime files(new File(dir, "createadditionallogistics-${minecraft_version}-1.4.5.jar"))
+        def calJar = new File(dir, "createadditionallogistics-${minecraft_version}-1.4.5.jar")
+        if (!calJar.isFile()) throw new GradleException("Missing requested CAL test JAR: $calJar")
+        neoForge.runs.gameTestServer {
+            systemProperty 'createtiers.requireCAL', 'true'
+        }
+        localRuntime files(calJar)
     }
 
     implementation("com.simibubi.create:create-${minecraft_version}:${create_version}:slim") { transitive = false }

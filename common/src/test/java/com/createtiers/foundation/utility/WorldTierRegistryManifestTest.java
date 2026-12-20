@@ -12,6 +12,15 @@ class WorldTierRegistryManifestTest {
     @TempDir Path directory;
 
     @Test
+    void generatedAddonBlocksCannotSilentlyChangeTier() throws Exception {
+        Path file = directory.resolve("families.txt");
+        WorldTierRegistryManifest.verifyAndWrite(file, Set.of("block addon:relay_steel", "item addon:relay_steel",
+                "family addon:relay_steel pack:steel"));
+        assertThrows(IllegalStateException.class, () -> WorldTierRegistryManifest.verifyAndWrite(file,
+                Set.of("block addon:relay_steel", "item addon:relay_steel", "family addon:relay_steel other:steel")));
+    }
+
+    @Test
     void additionsAreAcceptedButRemovingExistingIdentityCannotRewriteManifest() throws Exception {
         Path path = directory.resolve("registry.txt");
         String shaft = "block createtiers:shaft_steel";

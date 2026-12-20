@@ -1,5 +1,6 @@
 package com.createtiers.mixin;
 
+import com.createtiers.compat.LazyTierStore;
 import com.createtiers.api.IAttachedTierBlockEntity;
 import com.createtiers.api.IUnresolvedTierIdentity;
 import com.createtiers.foundation.utility.UnresolvedTierIdentity;
@@ -144,6 +145,7 @@ public abstract class KineticBlockEntityTierMixin implements IAttachedTierBlockE
         }
         if (createtiers$unresolvedIdentity != null)
             createtiers$unresolvedIdentity = createtiers$unresolvedIdentity.withoutTier();
+        LazyTierStore.remember(self, id);
         if (id.equals(createtiers$attachedTierId)) {
             return;
         }
@@ -156,6 +158,7 @@ public abstract class KineticBlockEntityTierMixin implements IAttachedTierBlockE
 
     @Override
     public void clearAttachedTier() {
+        LazyTierStore.remember((KineticBlockEntity) (Object) this, null);
         if (createtiers$attachedTierId == null && createtiers$attachedTier == null
                 && (createtiers$unresolvedIdentity == null || createtiers$unresolvedIdentity.tierId() == null))
             return;
@@ -197,12 +200,14 @@ public abstract class KineticBlockEntityTierMixin implements IAttachedTierBlockE
 
     @Inject(method = "initialize", at = @At("TAIL"))
     private void createtiers$refreshIntrinsicTierOnInitialize(CallbackInfo ci) {
+        LazyTierStore.capture((KineticBlockEntity) (Object) this);
         AdjustableKineticTierPolicy.refresh((KineticBlockEntity) (Object) this, getTier());
     }
 
     @Inject(method = "write", at = @At("TAIL"))
     private void createtiers$writeAttachedTier(CompoundTag tag, HolderLookup.Provider registries,
             boolean clientPacket, CallbackInfo ci) {
+        if (!clientPacket) LazyTierStore.writeLimits((KineticBlockEntity) (Object) this, tag);
         if (createtiers$attachedTierId != null) {
             tag.putString(CREATETIERS$TIER_KEY, createtiers$attachedTierId.toString());
         }
@@ -219,6 +224,10 @@ public abstract class KineticBlockEntityTierMixin implements IAttachedTierBlockE
             boolean clientPacket, CallbackInfo ci) {
         Tier previous = createtiers$attachedTier;
         createtiers$loadPersistedIdentity(tag);
+        if (!clientPacket) {
+            LazyTierStore.readLimits((KineticBlockEntity) (Object) this, tag);
+            LazyTierStore.capture((KineticBlockEntity) (Object) this);
+        }
         if (clientPacket && previous != createtiers$attachedTier
                 && ((previous != null && previous.getVisuals().hasParts())
                     || (createtiers$attachedTier != null && createtiers$attachedTier.getVisuals().hasParts()))) {

@@ -127,6 +127,11 @@ dependencies {
     // Optional local compatibility run, never bundled with Create Tiers.
     if (providers.gradleProperty('calTestDir').isPresent()) {
         def dir = file(providers.gradleProperty('calTestDir').get())
+        def calJar = new File(dir, "createadditionallogistics-${minecraft_version}-1.4.5.jar")
+        if (!calJar.isFile()) throw new GradleException("Missing requested CAL test JAR: $calJar")
+        minecraft.runs.gameTestServer {
+            property 'createtiers.requireCAL', 'true'
+        }
         project.repositories.flatDir { dirs dir }
         runtimeOnly fg.deobf("dev.khloeleclair:createadditionallogistics-${minecraft_version}:1.4.5")
     }

@@ -10,6 +10,16 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class LazyTierStoreTest {
     @Test
+    void changingOnlyTheInactiveMiddleChunkInvalidatesTheWalk() {
+        var partial = new LazyTierStore.Boundary(java.util.Set.of(1L), java.util.Set.of(2L));
+        assertEquals(false, partial.changed(key -> key == 1L));
+        assertEquals(true, partial.changed(key -> true));
+        var full = new LazyTierStore.Boundary(java.util.Set.of(1L, 2L, 3L), java.util.Set.of());
+        assertEquals(true, full.changed(key -> key != 2L));
+        assertEquals(false, full.changed(key -> true));
+    }
+
+    @Test
     void savedSegmentsRoundTripWithoutActiveEntitiesOrRegisteredTiers() {
         var data = new LazyTierData();
         var root = new CompoundTag();

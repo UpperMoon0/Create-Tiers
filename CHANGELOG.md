@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## 0.4.0
+
+### Before opening a world
+
+Keep matching addon builds and startup scripts on both sides. Back up your world before changing generated families. The [world manifest](docs/migration.md#addon-families-in-040) now records addon-generated block and item IDs and their tier assignments.
+
+### Added
+
+- [Java addon API](docs/addons.md) with startup callbacks, filtered upgrades, generated kinetic families, behavior queries and compile-only development JARs for both loaders.
+- Optional support for Create: Additional Logistics 1.4.5. Apply pack tiers to Lazy Shafts, Flexible Shafts in all colors, both Lazy Cogwheel sizes and Package Accelerators. Existing recipe declarations take priority. No recipes are enabled automatically.
+
+### Fixed
+
+- Keep customized Package Accelerator bodies aligned with their gears in all six directions.
+
 ## 0.3.5
 
 ### Before opening a world

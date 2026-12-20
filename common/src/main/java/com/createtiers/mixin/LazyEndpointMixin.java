@@ -22,14 +22,20 @@ public abstract class LazyEndpointMixin implements LazyTierStore.Endpoint {
     @Shadow protected boolean lazyDirty;
     @Unique private boolean createtiers$firstTick = true;
 
+    @Unique private LazyTierStore.Boundary createtiers$boundary;
+
+    @Override public void createtiers$watch(LazyTierStore.Boundary boundary) {
+        createtiers$boundary = boundary;
+    }
+
     // CAL persists offsets. A restored endpoint can otherwise skip its first graph walk.
     @Inject(method = "tick", at = @At("HEAD"), require = 1)
     private void createtiers$refreshOnLoad(CallbackInfo ci) {
-        if (!createtiers$firstTick) return;
-        createtiers$firstTick = false;
+        if (!createtiers$firstTick && createtiers$boundary == null) return;
         KineticBlockEntity self = (KineticBlockEntity) (Object) this;
-        if (self.getLevel() instanceof ServerLevel && AdditionalLogistics.source(self.getBlockState().getBlock()) != null)
-            lazyDirty = true;
+        if (self.getLevel() instanceof ServerLevel level && (createtiers$firstTick
+                || (level.getGameTime() % 10 == 0 && createtiers$boundary.changed(level)))) lazyDirty = true;
+        createtiers$firstTick = false;
     }
 
     @Unique private int createtiers$lazyRpm = Integer.MAX_VALUE;
@@ -42,7 +48,9 @@ public abstract class LazyEndpointMixin implements LazyTierStore.Endpoint {
         if (createtiers$lazyRpm == rpm && createtiers$lazySu == su) return;
         createtiers$lazyRpm = rpm;
         createtiers$lazySu = su;
-        ((KineticBlockEntity) (Object) this).networkDirty = true;
+        KineticBlockEntity self = (KineticBlockEntity) (Object) this;
+        self.networkDirty = true;
+        if (self.getLevel() instanceof ServerLevel) self.setChanged();
     }
 
     @Inject(method = "walkBlocks(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;)Ldev/khloeleclair/create/additionallogistics/common/content/kinetics/lazy/base/AbstractLowEntityKineticBlockEntity$WalkResult;",

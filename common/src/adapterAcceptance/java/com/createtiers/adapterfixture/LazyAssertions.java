@@ -1,6 +1,8 @@
 package com.createtiers.adapterfixture;
 
 import com.createtiers.api.CreateTiersAPI;
+import com.createtiers.api.IAttachedTierBlockEntity;
+import com.createtiers.foundation.utility.UnresolvedTierIdentity;
 import com.createtiers.api.TierAddonIntegration;
 import com.createtiers.api.TierRegistry;
 import com.createtiers.api.TierUpgradeRegistry;
@@ -32,6 +34,7 @@ final class LazyAssertions {
     static void verify(GameTestHelper helper, Player player) {
         var shaftId = ResourceLocation.tryParse("createadditionallogistics:lazy_shaft");
         if (!BuiltInRegistries.BLOCK.containsKey(shaftId)) {
+            if (Boolean.getBoolean("createtiers.requireCAL")) helper.fail("Requested CAL integration was not loaded");
             helper.succeed();
             return;
         }
@@ -77,6 +80,35 @@ final class LazyAssertions {
         if (checked != 120) helper.fail("Expected 120 CAL states, got " + checked);
         Block flexible = BuiltInRegistries.BLOCK.get(ResourceLocation.tryParse("createadditionallogistics:red_flexible_shaft"));
         var paid = TierUpgradeItemData.upgradedCopy(new ItemStack(flexible), tier);
+        var wet = flexible.defaultBlockState().setValue(BlockStateProperties.WATERLOGGED, true);
+        level.setBlockAndUpdate(pos, wet);
+        TierAddonIntegration.placed(level, pos, paid);
+        var beforeWater = level.getBlockState(pos);
+        level.removeBlock(pos, false);
+        if (!level.getBlockState(pos).is(net.minecraft.world.level.block.Blocks.WATER)
+                || Block.getDrops(beforeWater, level, pos, null).stream()
+                    .noneMatch(drop -> TierUpgradeItemData.getTier(drop) == tier))
+            helper.fail("Lost paid tier when inactive shaft was removed into water");
+        level.removeBlock(pos, false);
+        level.setBlockAndUpdate(pos, flexible.defaultBlockState());
+        TierAddonIntegration.placed(level, pos, paid);
+        level.removeBlock(pos, false);
+        level.setBlockAndUpdate(pos, flexible.defaultBlockState());
+        var plain = level.getBlockState(pos);
+        level.removeBlock(pos, false);
+        if (Block.getDrops(plain, level, pos, null).stream().anyMatch(drop -> TierUpgradeItemData.getTier(drop) != null))
+            helper.fail("Same-tick plain replacement inherited a removed tier");
+        var missing = ResourceLocation.tryParse("fixture:missing_tier");
+        var inactive = new ItemStack(flexible);
+        TierUpgradeItemData.preserveUnresolved(inactive,
+                new UnresolvedTierIdentity(BuiltInRegistries.BLOCK.getKey(flexible), missing, null));
+        level.setBlockAndUpdate(pos, flexible.defaultBlockState());
+        TierAddonIntegration.placed(level, pos, inactive);
+        var dormant = level.getBlockState(pos);
+        level.removeBlock(pos, false);
+        if (Block.getDrops(dormant, level, pos, null).stream().noneMatch(drop ->
+                missing.equals(TierUpgradeItemData.storedTierId(drop)) && TierUpgradeItemData.getTier(drop) == null))
+            helper.fail("Lost inactive identity during flexible shaft placement and removal");
         player.setItemInHand(InteractionHand.MAIN_HAND, paid);
         if (!((BlockItem) paid.getItem()).place(new BlockPlaceContext(player, InteractionHand.MAIN_HAND, paid, hit))
                 .consumesAction() || !level.getBlockState(pos).is(flexible))
@@ -96,7 +128,13 @@ final class LazyAssertions {
         Block shaft = BuiltInRegistries.BLOCK.get(shaftId);
         var state = shaft.defaultBlockState().setValue(BlockStateProperties.AXIS, Direction.Axis.X);
         level.setBlockAndUpdate(pos, state);
-        TierAddonIntegration.placed(level, pos, TierUpgradeItemData.upgradedCopy(new ItemStack(shaft), tier));
+        var attached = (IAttachedTierBlockEntity) level.getBlockEntity(pos);
+        attached.setAttachedTier(tier);
+        attached.clearAttachedTier();
+        if (Block.getDrops(state, level, pos, level.getBlockEntity(pos)).stream()
+                .anyMatch(drop -> TierUpgradeItemData.getTier(drop) != null))
+            helper.fail("Cleared tier remained in lazy storage");
+        attached.setAttachedTier(tier);
         level.setBlockAndUpdate(pos.west(), state);
         level.setBlockAndUpdate(pos.east(), state);
         helper.runAfterDelay(5, () -> {
@@ -109,6 +147,13 @@ final class LazyAssertions {
                         || CreateTiersAPI.tierOf(kinetic).isPresent())
                     helper.fail("Lost lazy segment limits or transferred item identity");
             }
+            var east = (KineticBlockEntity) level.getBlockEntity(pos.east());
+            var saved = new net.minecraft.nbt.CompoundTag();
+            LazyTierStore.writeLimits(east, saved);
+            ((LazyTierStore.Endpoint) east).createtiers$limits(Integer.MAX_VALUE, -1);
+            LazyTierStore.readLimits(east, saved);
+            if (TierNetworkSnapshot.limitOf(east) != tier.getMaxSU())
+                helper.fail("Lost saved lazy limit before the first full walk");
             level.removeBlock(pos.east(), false);
             helper.runAfterDelay(5, () -> {
                 if (CreateTiersAPI.tierOf(level.getBlockEntity(pos)).orElse(null) != tier)

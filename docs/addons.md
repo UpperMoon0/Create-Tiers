@@ -4,8 +4,7 @@
 
 ## Build against the development API
 
-This API is in development and requires a matching runtime from this branch. Released 0.3.5
-does not contain `CreateTiersAPI`. Run `./gradlew addonApiJar compileAddonExample` and
+Use Create Tiers 0.4.0 for this API. Version 0.3.5 lacks `CreateTiersAPI`. Run `./gradlew addonApiJar compileAddonExample` and
 use the matching loader's `build/addon-api/` JAR as a **compileOnly** dependency
 alongside Minecraft and Create in named development mappings. Keep the full Create Tiers
 mod in the runtime. Never bundle or install the API JAR as a mod.
@@ -13,7 +12,9 @@ mod in the runtime. Never bundle or install the API JAR as a mod.
 For local Maven use, run `./gradlew publishAddonApiPublicationToMavenLocal` and add
 `mavenLocal()` to your development repositories. The default coordinates are
 `com.createtiers:create-tiers-api-<target>:<mod_version>-dev-SNAPSHOT`, where
-`<target>` is `forge-1.20.1` or `neoforge-1.21.1`. No public repository is required.
+`<target>` is `forge-1.20.1` or `neoforge-1.21.1`. For example, use
+`compileOnly "com.createtiers:create-tiers-api-forge-1.20.1:0.4.0-dev-SNAPSHOT"`.
+Pass `-PaddonApiVersion=...` to override the development version. No public repository is required.
 For an optional dependency, isolate these calls in a compatibility class and load it
 only when the matching Create Tiers version is present.
 
@@ -137,7 +138,10 @@ Create Tiers saves paid segment positions, source IDs and tier IDs per dimension
 `createtiers_lazy_segments`. Keep this data with its world. Each full CAL graph walk
 reconciles the loaded segments. Inactive segments contribute the lowest RPM and SU
 limits to the active endpoints without granting the endpoints tiered drops. A
-reactivated segment recovers its own tier. Native loot must return the correct
+reactivated segment recovers its own tier. Endpoints retain their last known limits
+across incomplete walks and recheck chunk availability every ten ticks when a
+network spans a boundary. No chunk is force-loaded. Missing tier IDs remain inactive
+on the matching dropped item until a compatible registration is available again. Native loot must return the correct
 source item before it receives the corresponding tier.
 
 ### Reproduce the optional server tests
@@ -154,11 +158,12 @@ Check for `CT_CAL_PASS:120-states-and-lazy-reactivation` on each loader. The tes
 covers the 120 bare and encased block IDs, native loot and wrench decasing, ordinary
 red flexible shaft placement and port cycling, replacement cleanup, Package Accelerator
 attachment, and a three-shaft line that becomes inactive in the middle and reactivates.
-Run again without the property to check addon-absent startup. The addon-specific test
-returns early when the addon is absent.
+Run again without the property to check addon-absent startup. Without the property the test returns early if the addon is absent.
+When the property is set, a missing JAR or unloaded addon fails the run.
 
-Client visuals, cross-chunk unloading, contraption movement, schematic reconstruction,
-full world restarts and multiplayer still need separate validation. In particular,
+The Package Accelerator's custom body follows its six facings on both loaders.
+Other client visuals, full chunk unload cycles, contraption movement, schematic
+reconstruction, world restarts and multiplayer still need separate validation. In particular,
 position-based data for inactive segments does not follow arbitrary world edits.
 
 

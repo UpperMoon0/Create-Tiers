@@ -77,6 +77,16 @@ public final class TierUpgradeItemData {
         return data == null ? new CompoundTag() : data.copyTag();
     }
 
+    /** Raw identity for position storage only. Authorization is checked separately on every use. */
+    public static ResourceLocation storedTierId(ItemStack stack) {
+        if (!(stack.getItem() instanceof BlockItem item)) return null;
+        CompoundTag data = identityData(stack);
+        var id = UnresolvedTierIdentity.parse(data, TIER_KEY);
+        if (id != null) return id;
+        var inactive = UnresolvedTierIdentity.read(data, item.getBlock().defaultBlockState());
+        return inactive == null ? null : inactive.tierId();
+    }
+
     /** Do not consume inactive identity as an ordinary untiered schematic material. */
     public static boolean hasUnresolvedIdentity(ItemStack stack) {
         CompoundTag data = identityData(stack);

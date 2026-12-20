@@ -30,12 +30,12 @@ public final class TierPlacementTransfer {
             return;
         }
 
+        LazyTierStore.placed(level, pos, placedFrom);
         Tier tier = TierUpgradeItemData.getTier(placedFrom);
         if (tier == null) {
             return;
         }
 
-        LazyTierStore.placed(level, pos, placedFrom);
         BlockEntity blockEntity = level.getBlockEntity(pos);
         if (!(blockEntity instanceof KineticBlockEntity kinetic)
                 || !(blockEntity instanceof IAttachedTierBlockEntity attachable)) {

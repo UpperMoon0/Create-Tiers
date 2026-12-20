@@ -82,7 +82,7 @@ CreateTiers.registerTierUpgrade('create:large_water_wheel', 'refined')
 
 Changing tier or upgrade registrations requires a **full client/server restart**. `/reload` is not sufficient. Ship identical startup definitions to clients and dedicated servers.
 
-Tier names must be unique valid lowercase Minecraft resource paths. RPM and SU must be positive whole 32-bit integers. Colors are 24-bit RGB. Among ordinary tiers, higher RPM requires equal or higher Max SU. Use `specialized: true` for independent limits. Legacy integer levels remain available for lookup in 0.3.5 and have no effect on progression.
+Tier names must be unique valid lowercase Minecraft resource paths. RPM and SU must be positive whole 32-bit integers. Colors are 24-bit RGB. Among ordinary tiers, higher RPM requires equal or higher Max SU. Use `specialized: true` for independent limits. Legacy integer levels remain available for lookup in 0.4.0 and have no effect on progression.
 
 ### Upgrade recipes and progression
 
@@ -115,6 +115,12 @@ ServerEvents.recipes(event => {
 ### Eligible components
 
 Generated transmission components have intrinsic tiers. Machines and generators are not automatically generated: authorize eligible existing block items backed by Create's `KineticBlockEntity`. Speedometers, stressometers and already-intrinsic tier blocks are excluded. Belt segments and Steam Engine blocks are not direct upgrade targets; their supported shaft transformations retain the source tier. Gearbox item aliases share block-level authorization.
+
+### Addon compatibility in 0.4.0
+
+With Create: Additional Logistics 1.4.5 installed, all configured tiers are available for Lazy Shafts, Flexible Shafts (including all dyes), small and large Lazy Cogwheels and Package Accelerators. Upgrade the uncased item. Supply recipes in your pack. The five supported casings retain the original source item.
+
+Addon developers can use the [Java API](https://github.com/UpperMoon0/Create-Tiers/blob/main/docs/addons.md) to generate families and register upgrades. Review [world migration](https://github.com/UpperMoon0/Create-Tiers/blob/main/docs/migration.md#addon-families-in-040) before removing or renaming families.
 
 ## For Modpack Authors
 
