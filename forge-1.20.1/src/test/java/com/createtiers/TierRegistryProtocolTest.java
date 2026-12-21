@@ -19,6 +19,10 @@ class TierRegistryProtocolTest {
         var tiers = Map.of(a, new Tier("one", 128, 512), b, new Tier("two", 256, 1024));
         var upgrades = List.of(new Registration(shaft, b, false));
         String expected = TierRegistryProtocol.version(List.of(a, b), tiers::get, upgrades);
+        var generated = ResourceLocation.tryParse("addon:relay_one");
+        var withFamily = TierRegistryProtocol.version(List.of(a, b), tiers::get, upgrades, Map.of(generated, a));
+        assertNotEquals(expected, withFamily);
+        assertNotEquals(withFamily, TierRegistryProtocol.version(List.of(a, b), tiers::get, upgrades, Map.of(generated, b)));
         assertEquals(expected, TierRegistryProtocol.version(List.of(b, a),
                 id -> id.equals(a) ? Tier.builder().name("one").maxRPM(128).maxSU(512).color(1).build()
                         : tiers.get(id), upgrades));

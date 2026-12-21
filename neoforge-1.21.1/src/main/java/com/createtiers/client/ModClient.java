@@ -108,7 +108,7 @@ public class ModClient {
             if (!BuiltInRegistries.BLOCK.containsKey(id)) continue;
             for (var state : BuiltInRegistries.BLOCK.get(id).getStateDefinition().getPossibleStates()) {
                 modelRegistry.computeIfPresent(BlockModelShaper.stateToModelLocation(id, state),
-                        (key, model) -> new PartBodyModel(model));
+                        (key, model) -> new PartBodyModel(model, id, state));
             }
         }
         wrapTierUpgradeItemModels(modelRegistry);

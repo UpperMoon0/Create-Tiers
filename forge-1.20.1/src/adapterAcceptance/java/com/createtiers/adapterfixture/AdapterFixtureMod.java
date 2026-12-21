@@ -49,6 +49,7 @@ public final class AdapterFixtureMod {
         BLOCKS.register(bus);
         ITEMS.register(bus);
         ENTITIES.register(bus);
+        GeneratedRelay.register(TYPE::get);
         TierComponentAdapters.registerAll(List.of(
                 new TierComponentAdapters.Adapter(FixtureAssertions.id("relay"),
                         TierComponentAdapters.VisualPolicy.PRESERVE, List.of()),
@@ -60,6 +61,11 @@ public final class AdapterFixtureMod {
     @GameTestHolder("createtiers")
     @PrefixGameTestTemplate(false)
     public static final class Tests {
+        @GameTest(template = "empty", timeoutTicks = 80)
+        public static void lazyShaftCompatibility(GameTestHelper helper) {
+            LazyAssertions.verify(helper, helper.makeMockPlayer(), (entity, tag) -> entity.load(tag));
+        }
+
         @GameTest(template = "empty", timeoutTicks = 80)
         public static void explicitAddonAdapter(GameTestHelper helper) {
             FixtureAssertions.verify(helper);

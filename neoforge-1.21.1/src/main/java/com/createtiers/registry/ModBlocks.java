@@ -8,7 +8,7 @@ import com.createtiers.api.Transmission;
 import com.createtiers.content.transmission.TransmissionBlock;
 import com.createtiers.content.transmission.TransmissionEntity;
 import com.createtiers.api.TierComponentFamily;
-import com.createtiers.api.TierUpgradeRegistry;
+import com.createtiers.api.AddonRegistration;
 import com.createtiers.content.kinetics.TieredCogwheelBlock;
 import com.createtiers.content.kinetics.TieredCogwheelBlockEntity;
 import com.createtiers.content.kinetics.TieredCogwheelBlockItem;
@@ -204,8 +204,7 @@ public class ModBlocks implements PlatformHelper {
                         new TieredSpeedControllerBlock(baseProperties(MapColor.TERRACOTTA_YELLOW), tier), SPEED_CONTROLLERS);
             }
         }
-        TierRegistry.freeze();
-        TierUpgradeRegistry.freeze();
+        AddonRegistration.registerBlocks((id, block) -> event.register(Registries.BLOCK, id, () -> block));
         encasingRegistrations.forEach(Runnable::run);
     }
 
@@ -223,6 +222,7 @@ public class ModBlocks implements PlatformHelper {
     }
 
     private static void registerItems(RegisterEvent event) {
+        AddonRegistration.registerItems((id, item) -> event.register(Registries.ITEM, id, () -> item));
         for (Block block : TRANSMISSIONS)
             registerBlockItem(event, net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(block).getPath(),
                     block, TRANSMISSION_ITEMS, false);

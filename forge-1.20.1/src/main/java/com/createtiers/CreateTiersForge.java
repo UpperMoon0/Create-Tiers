@@ -1,5 +1,7 @@
 package com.createtiers;
 
+import com.createtiers.compat.AdditionalLogistics;
+import net.minecraftforge.fml.ModList;
 import com.createtiers.content.transmission.TransmissionDrive;
 import com.createtiers.api.TierUpgradeRegistry;
 import com.createtiers.api.TierRegistry;
@@ -31,6 +33,8 @@ public class CreateTiersForge {
 
         IEventBus modEventBus = context.getModEventBus();
 
+        ModList.get().getModContainerById(AdditionalLogistics.MOD)
+                .ifPresent(mod -> AdditionalLogistics.install(mod.getModInfo().getVersion().toString()));
         ModCreativeTabs.register(modEventBus);
         ModBlocks.register(modEventBus);
         ModRecipes.register(modEventBus);

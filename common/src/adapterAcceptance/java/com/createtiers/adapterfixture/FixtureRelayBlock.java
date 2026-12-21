@@ -7,7 +7,7 @@ import net.minecraft.world.level.block.entity.BlockEntityType;
 import java.util.function.Supplier;
 
 /** An addon-owned native Create kinetic, not an intrinsic Create Tiers block. */
-public final class FixtureRelayBlock extends ShaftBlock {
+public class FixtureRelayBlock extends ShaftBlock {
     private final Supplier<? extends BlockEntityType<? extends KineticBlockEntity>> entityType;
 
     public FixtureRelayBlock(Properties properties,

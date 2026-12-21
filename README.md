@@ -8,7 +8,9 @@ Give Create machines and transmission components configurable speed and stress l
 
 ## Pack-author quick start
 
-**Updating a pack to 0.3.5?** Ordinary tiers with shafts gain reversible [transmissions](docs/transmissions.md) by default. Choose your pairings [before opening an existing world](docs/migration.md#transmissions-in-035).
+**New in 0.4.0** — [Java addons](docs/addons.md) can generate components for your pack’s tiers. With [Create: Additional Logistics 1.4.5](docs/addons.md#create-additional-logistics-145), lazy shafts, flexible shafts, lazy cogwheels and package accelerators are eligible automatically. Supply your own recipes. Read the [migration guide](docs/migration.md#addon-families-in-040) before changing installed addons.
+
+**Updating from before 0.3.5?** Ordinary tiers with shafts gain reversible [transmissions](docs/transmissions.md) by default. Choose your pairings [before opening an existing world](docs/migration.md#transmissions-in-035).
 
 The mod ships without preset tiers. To try the examples in a fresh instance, copy [examples/kubejs](examples/kubejs) into your Minecraft instance as `kubejs`. Install matching startup scripts on the client and server and restart both.
 

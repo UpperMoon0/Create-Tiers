@@ -1,5 +1,7 @@
 package com.createtiers.adapterfixture;
 
+import com.createtiers.api.CreateTiersAPI;
+import com.createtiers.api.TierUpgradeRegistry;
 import com.createtiers.api.IAttachedTierBlockEntity;
 import com.createtiers.api.IReplacementSourceBlockEntity;
 import com.createtiers.api.Tier;
@@ -39,8 +41,27 @@ public final class FixtureAssertions {
         ItemStack paid = TierUpgradeItemData.upgradedCopy(new ItemStack(relay), tier);
         var level = helper.getLevel();
         BlockPos pos = helper.absolutePos(new BlockPos(1, 1, 1));
+        // Other GameTests unfreeze the registry and inject test-only tiers after startup.
+        if (GeneratedRelay.catalog == null || GeneratedRelay.catalog.stream().noneMatch(e -> e.tier() == tier)
+                || GeneratedRelay.catalog.stream().noneMatch(e -> e.tier().getName().equals("gametest_attached_only")))
+            helper.fail("Addon did not receive the complete tier catalog");
+        for (var entry : GeneratedRelay.catalog) {
+            Tier current = entry.tier();
+            var key = id("fixed_relay_" + current.getName());
+            Block generated = BuiltInRegistries.BLOCK.get(key);
+            if (!TierUpgradeRegistry.isRegistered(id("relay"), TierRegistry.getId(current))
+                    || !(generated instanceof GeneratedRelay) || generated.asItem() != BuiltInRegistries.ITEM.get(key))
+                helper.fail("Missing addon upgrade or variant " + key);
+            level.setBlockAndUpdate(pos, generated.defaultBlockState());
+            if (CreateTiersAPI.tierOf(level.getBlockEntity(pos)).orElse(null) != current)
+                helper.fail("Generated relay lost intrinsic tier " + key);
+        }
         level.setBlockAndUpdate(pos, relay.defaultBlockState());
+        if (CreateTiersAPI.behavior(level.getBlockEntity(pos), Tier::getMaxRPM, -1) != -1)
+            helper.fail("Untiered relay inherited a stale behavior");
         TierAddonIntegration.placed(level, pos, paid);
+        if (CreateTiersAPI.behavior(level.getBlockEntity(pos), Tier::getMaxRPM, -1) != tier.getMaxRPM())
+            helper.fail("Attached tier behavior was not refreshed");
         assertAttached(helper, level.getBlockEntity(pos), tier);
         TierAddonIntegration.transform(level, pos, () -> level.setBlockAndUpdate(pos, shell.defaultBlockState()));
         var transformed = level.getBlockEntity(pos);

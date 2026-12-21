@@ -18,6 +18,11 @@ final class TierRegistryProtocol {
 
     static String version(Collection<ResourceLocation> ids, Function<ResourceLocation, Tier> lookup,
                           Collection<Registration> upgrades) {
+        return version(ids, lookup, upgrades, com.createtiers.api.AddonRegistration.generatedTiers());
+    }
+
+    static String version(Collection<ResourceLocation> ids, Function<ResourceLocation, Tier> lookup,
+                          Collection<Registration> upgrades, java.util.Map<ResourceLocation, ResourceLocation> families) {
         // Resource paths and validated tier names cannot contain field or line separators.
         var rows = new TreeSet<String>();
         for (var id : ids) {
@@ -25,6 +30,8 @@ final class TierRegistryProtocol {
             rows.add("tier|" + id + "|" + tier.getName() + "|" + tier.getMaxRPM() + "|" + tier.getMaxSU()
                     + "|" + tier.isSpecialized() + "|" + new TreeSet<>(tier.getComponents()));
         }
+        families.forEach((id, tier) ->
+                rows.add("family|" + id + "|" + tier));
         for (var upgrade : upgrades)
             rows.add("item|" + upgrade.itemId() + "|" + upgrade.tierId() + "|" + upgrade.defaultRecipe());
         for (var p : com.createtiers.api.Transmission.all())

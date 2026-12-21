@@ -20,5 +20,6 @@ Use the [KubeJS example scripts](../examples/kubejs) together in a test instance
 
 ## Developers
 
-- [Java addon adapters](addons.md) — Declare addon components, transformations and drops.
+- [Java addon API](addons.md) — Build against the API, register components and generate families for pack tiers.
+- [Additional Logistics support](addons.md#create-additional-logistics-145) — Check supported versions, tier storage and optional tests.
 - [Build and test](../TESTING.md) — Run local checks and find the client, server and verification guides.

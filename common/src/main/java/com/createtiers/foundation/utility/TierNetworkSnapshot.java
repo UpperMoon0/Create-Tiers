@@ -1,5 +1,6 @@
 package com.createtiers.foundation.utility;
 
+import com.createtiers.compat.LazyTierStore;
 import com.createtiers.api.ITieredBlockEntity;
 import com.createtiers.api.Tier;
 import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
@@ -48,9 +49,15 @@ public record TierNetworkSnapshot(UUID generation, float rawCapacity, int size, 
     public static int limitOf(KineticBlockEntity be) {
         if (!(be instanceof ITieredBlockEntity tiered)) return UNTIERED;
         Tier tier = tiered.getTier();
-        if (tier == null) return UNTIERED;
+        int limit = tier == null ? UNTIERED : tier.getMaxSU();
+        int rpm = tier == null ? Integer.MAX_VALUE : tier.getMaxRPM();
+        if (be instanceof LazyTierStore.Endpoint endpoint && endpoint.createtiers$su() >= 0) {
+            rpm = Math.min(rpm, endpoint.createtiers$rpm());
+            limit = limit < 0 ? endpoint.createtiers$su() : Math.min(limit, endpoint.createtiers$su());
+        }
+        if (limit < 0) return UNTIERED;
         float speed = Math.abs(be.getTheoreticalSpeed());
-        return !Float.isFinite(speed) || speed > tier.getMaxRPM() ? 0 : tier.getMaxSU();
+        return !Float.isFinite(speed) || speed > rpm ? 0 : limit;
     }
 
     public static void addLimit(Map<Integer, Integer> counts, int limit) {
