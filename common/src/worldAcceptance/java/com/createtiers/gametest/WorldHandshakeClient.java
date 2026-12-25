@@ -19,7 +19,7 @@ public final class WorldHandshakeClient {
     private final Connection connection;
     private final Path run;
     private final Properties control = new Properties();
-    private final boolean mismatch;
+    private final boolean mismatch, prepare;
     private int ticks, stage, since, joinedTicks;
     private boolean done;
 
@@ -30,10 +30,16 @@ public final class WorldHandshakeClient {
         if (!Files.readString(run.resolve(".ct-acceptance")).strip().equals(control.getProperty("nonce")))
             throw new IllegalStateException("Client acceptance nonce mismatch");
         String phase = control.getProperty("phase");
-        if (!"handshake-match".equals(phase) && !"handshake-mismatch".equals(phase))
+        prepare = "prepare-client-runtime".equals(phase);
+        if (!prepare && !"handshake-match".equals(phase) && !"handshake-mismatch".equals(phase))
             throw new IllegalStateException("Not a dedicated client fixture");
         mismatch = phase.endsWith("mismatch");
-        if (!control.getProperty("address").matches("127\\.0\\.0\\.1:[0-9]{1,5}"))
+        if (prepare) {
+            String export = System.getProperty("ct.worldAcceptanceLaunchFile");
+            if (export == null || !Path.of(export).getFileName().toString().equals(".prepared-client-runtime.json"))
+                throw new IllegalStateException("Missing disposable client launch export");
+            PreparedWorldLaunch.capture(run);
+        } else if (!control.getProperty("address").matches("127\\.0\\.0\\.1:[0-9]{1,5}"))
             throw new IllegalStateException("Acceptance clients only connect to their local test server");
     }
 
@@ -62,6 +68,10 @@ public final class WorldHandshakeClient {
         if (done) return;
         ticks++;
         if (ticks > 4800) { finish(mc, "fail", "client timeout"); return; }
+        if (prepare) {
+            if (mc.screen instanceof TitleScreen) finish(mc, "pass", "captured actual client launcher");
+            return;
+        }
         if ((stage == 0 || stage == 2) && mc.screen instanceof TitleScreen && ticks - since > 40) {
             connection.join(mc, control.getProperty("address"));
             stage++;

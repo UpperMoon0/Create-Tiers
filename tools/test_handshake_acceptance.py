@@ -1,8 +1,10 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from handshake_acceptance import (ASSET_TASK, mismatch_evidence, prepare_assets,
+from types import SimpleNamespace
+from handshake_acceptance import (ASSET_TASK, client_run, mismatch_evidence, prepare_assets,
                                   transient_asset_failure, verify_reconnect)
 
 class HandshakeAcceptanceTest(unittest.TestCase):
@@ -85,3 +87,53 @@ class ForgeAssetPreparationTest(unittest.TestCase):
 
     def test_neoforge_does_not_assume_forgegradle_task(self):
         self.assertEqual(self.exercise([], "neoforge-1.21.1"), ([], None, 0, 0, []))
+
+
+class PreparedHandshakeClientTest(unittest.TestCase):
+    def test_capture_then_real_clients_run_without_gradle(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td).resolve()
+            args = SimpleNamespace(target="forge-1.20.1", xvfb=False, timeout=20)
+            capture = root / ".prepared-client-runtime.json"
+            gradle = ["bash", "./gradlew"]
+            invocations = []
+
+            def start(command, cwd, out, env=None):
+                invocations.append((command, cwd, env))
+                if "runClient" in " ".join(command):
+                    case = root / "prepare-client-runtime"
+                    self.assertIn(f"-PctWorldAcceptanceLaunchFile={capture}", command)
+                    capture.write_text(json.dumps({"schema": 1, "target": args.target,
+                        "cwd": str(case), "command": [str(root / "java"),
+                          f"-Dct.worldAcceptanceDir={case}", f"--gameDir={case}"],
+                        "environment": {}}))
+                else:
+                    case = cwd
+                    self.assertEqual(command[0], str(root / "java"))
+                    self.assertIn(f"-Dct.worldAcceptanceDir={case}", command)
+                    self.assertIn(f"--gameDir={case}", command)
+                    self.assertIsNotNone(env)
+                nonce = (case / ".ct-acceptance").read_text().strip()
+                status = "rejected" if case.name == "handshake-mismatch" else "pass"
+                (case / "result.properties").write_text(
+                    f"nonce={nonce}\nphase={case.name}\nstatus={status}\n")
+                out.write(f"CT_WORLD_CLIENT_RESULT:{status}:fixture\n")
+                return 0
+
+            with patch("handshake_acceptance.spawn", side_effect=start), \
+                 patch("handshake_acceptance.wait_process", side_effect=lambda proc, timeout: proc):
+                self.assertEqual(client_run(root, root, "prepare-client-runtime", 0, args, gradle,
+                                            capture=capture)["status"], "pass")
+                for phase, expected in (("handshake-match", "pass"), ("handshake-mismatch", "rejected")):
+                    self.assertEqual(client_run(root, root, phase, 25565, args, gradle,
+                                                prepared=capture)["status"], expected)
+            self.assertEqual(len(invocations), 3)
+            self.assertTrue(all("gradlew" not in " ".join(c) for c, _, _ in invocations[1:]))
+            mismatch = (root / "handshake-mismatch/kubejs/startup_scripts/ct_acceptance.js").read_text()
+            self.assertNotIn("acceptance_low", mismatch)
+
+    def test_real_handshake_cannot_open_a_gradle_capture(self):
+        args = SimpleNamespace(target="forge-1.20.1")
+        with self.assertRaisesRegex(ValueError, "Only the isolated"):
+            client_run(Path("."), Path("."), "handshake-match", 25565, args, [],
+                       capture=Path("invalid"))
