@@ -48,6 +48,44 @@ def launch_args(gradle: list[str], target: str, task: str, run: Path) -> list[st
     return [*gradle, f":{target}:{task}", "--no-daemon", "--console=plain",
             f"-PctWorldAcceptanceDir={run.resolve()}"]
 
+# ForgeGradle's runServer and runClient both depend on downloadAssets. Prepare
+# the content-addressed objects once in the same Gradle home before any live
+# server/client process starts. Retry only the asset task on transient CDN
+# errors; never retry or reinterpret a real registry/handshake failure.
+ASSET_TASK = ":forge-1.20.1:downloadAssets"
+ASSET_ATTEMPTS = 3
+
+
+def transient_asset_failure(text: str) -> bool:
+    return bool(re.search(r"Execution failed for task ['\"]" + re.escape(ASSET_TASK) +
+                          r"['\"]", text) and
+                re.search(r"SocketTimeoutException|Read timed out|Connection reset|"
+                          r"ConnectException|HTTP response code: (?:429|5[0-9][0-9])",
+                          text, re.IGNORECASE))
+
+
+def prepare_assets(repo: Path, evidence: Path, target: str, gradle: list[str],
+                   timeout: int) -> list[dict]:
+    if target != "forge-1.20.1":
+        return []
+    receipts = []
+    command = [*gradle, ASSET_TASK, "--no-daemon", "--console=plain"]
+    for attempt in range(1, ASSET_ATTEMPTS + 1):
+        log = evidence / f"asset-download-{attempt}.log"
+        with log.open("x", encoding="utf-8") as output:
+            code = wait_process(spawn(command, repo, output), timeout)
+        receipts.append({"attempt": attempt, "exit_code": code, "log": str(log),
+                         "log_sha256": digest(log)})
+        if code == 0:
+            return receipts
+        if attempt == ASSET_ATTEMPTS or not transient_asset_failure(log.read_text(errors="replace")):
+            raise RuntimeError(f"Forge asset preparation failed (attempt {attempt}): {log}")
+        print(f"Transient Forge asset download failed; retrying only the asset task ({attempt + 1}/{ASSET_ATTEMPTS})",
+              flush=True)
+        time.sleep(2 ** attempt)
+    raise AssertionError("Asset retry loop exhausted without a result")
+
+
 def wait_ready(process, log: Path, timeout: int) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -124,8 +162,11 @@ def main() -> int:
     log = server / "evidence/server.log"
     report = {"schema": 1, "revision": revision, "target": args.target, "pass": False, "clients": []}
     with log.open("x", encoding="utf-8") as output:
-        process = spawn(launch_args(gradle, args.target, "runServer", server), repo, output)
+        process = None
         try:
+            report["asset_preparation"] = prepare_assets(repo, server / "evidence", args.target,
+                                                         gradle, args.timeout)
+            process = spawn(launch_args(gradle, args.target, "runServer", server), repo, output)
             wait_ready(process, log, args.timeout)
             for phase in ("handshake-match", "handshake-mismatch"):
                 if phase == "handshake-mismatch":
@@ -148,7 +189,8 @@ def main() -> int:
             print(str(exc), file=sys.stderr)
             return 1
         finally:
-            stop_process(process)
+            if process is not None:
+                stop_process(process)
             (root / "result.json").write_text(json.dumps(report, indent=2) + "\n")
 
 if __name__ == "__main__":
