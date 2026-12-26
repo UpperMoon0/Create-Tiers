@@ -18,7 +18,7 @@ import time
 
 from world_acceptance import (
     TARGETS, STARTUP, AUTHORIZATION, create_case, digest, properties, spawn,
-    startup, stop_process, validate_result, wait_process, write_properties,
+    phase_run, prepared_command, startup, stop_process, validate_result, wait_process, write_properties,
 )
 
 def local_port() -> int:
@@ -48,6 +48,44 @@ def launch_args(gradle: list[str], target: str, task: str, run: Path) -> list[st
     return [*gradle, f":{target}:{task}", "--no-daemon", "--console=plain",
             f"-PctWorldAcceptanceDir={run.resolve()}"]
 
+# ForgeGradle's runServer and runClient both depend on downloadAssets. Prepare
+# the content-addressed objects once in the same Gradle home before any live
+# server/client process starts. Retry only the asset task on transient CDN
+# errors; never retry or reinterpret a real registry/handshake failure.
+ASSET_TASK = ":forge-1.20.1:downloadAssets"
+ASSET_ATTEMPTS = 3
+
+
+def transient_asset_failure(text: str) -> bool:
+    return bool(re.search(r"Execution failed for task ['\"]" + re.escape(ASSET_TASK) +
+                          r"['\"]", text) and
+                re.search(r"SocketTimeoutException|Read timed out|Connection reset|"
+                          r"ConnectException|HTTP response code: (?:429|5[0-9][0-9])",
+                          text, re.IGNORECASE))
+
+
+def prepare_assets(repo: Path, evidence: Path, target: str, gradle: list[str],
+                   timeout: int) -> list[dict]:
+    if target != "forge-1.20.1":
+        return []
+    receipts = []
+    command = [*gradle, ASSET_TASK, "--no-daemon", "--console=plain"]
+    for attempt in range(1, ASSET_ATTEMPTS + 1):
+        log = evidence / f"asset-download-{attempt}.log"
+        with log.open("x", encoding="utf-8") as output:
+            code = wait_process(spawn(command, repo, output), timeout)
+        receipts.append({"attempt": attempt, "exit_code": code, "log": str(log),
+                         "log_sha256": digest(log)})
+        if code == 0:
+            return receipts
+        if attempt == ASSET_ATTEMPTS or not transient_asset_failure(log.read_text(errors="replace")):
+            raise RuntimeError(f"Forge asset preparation failed (attempt {attempt}): {log}")
+        print(f"Transient Forge asset download failed; retrying only the asset task ({attempt + 1}/{ASSET_ATTEMPTS})",
+              flush=True)
+        time.sleep(2 ** attempt)
+    raise AssertionError("Asset retry loop exhausted without a result")
+
+
 def wait_ready(process, log: Path, timeout: int) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -58,7 +96,12 @@ def wait_ready(process, log: Path, timeout: int) -> None:
         time.sleep(0.25)
     raise TimeoutError(f"Dedicated server readiness timed out: {log}")
 
-def client_run(repo: Path, root: Path, phase: str, port: int, args, gradle: list[str]) -> dict:
+def client_run(repo: Path, root: Path, phase: str, port: int, args, gradle: list[str],
+               *, capture: Path | None = None, prepared: Path | None = None) -> dict:
+    if (capture is None) == (prepared is None):
+        raise ValueError("Client launch must either capture or reuse the exact runtime")
+    if (capture is not None) != (phase == "prepare-client-runtime"):
+        raise ValueError("Only the isolated preparation phase may capture the runtime")
     client = create_case(root, phase, eula=True)
     # Only these disposable profiles are automated. First-run accessibility
     # onboarding blocks the title-screen join and can stall both real clients.
@@ -76,11 +119,19 @@ def client_run(repo: Path, root: Path, phase: str, port: int, args, gradle: list
                                                        "address": f"127.0.0.1:{port}"})
     log = client / "evidence/client.log"
     prefix = ["xvfb-run", "-a"] if args.xvfb else []
+    if prepared is not None:
+        command, environment = prepared_command(prepared, client, args.target, phase)
+        cwd = client
+    else:
+        command = launch_args(gradle, args.target, "runClient", client)
+        command.append(f"-PctWorldAcceptanceLaunchFile={capture.resolve()}")
+        environment, cwd = None, repo
     with log.open("x", encoding="utf-8") as out:
-        code = wait_process(spawn(prefix + launch_args(gradle, args.target, "runClient", client), repo, out),
-                            args.timeout)
+        code = wait_process(spawn(prefix + command, cwd, out, env=environment), args.timeout)
+    if code != 0 or not (client / "result.properties").is_file():
+        raise RuntimeError(f"Client {phase} exited with {code} without a receipt; inspect {log}")
     data = properties(client / "result.properties")
-    expected = "pass" if phase == "handshake-match" else "rejected"
+    expected = "rejected" if phase == "handshake-mismatch" else "pass"
     text = log.read_text(errors="replace")
     if code != 0 or data.get("nonce") != nonce or data.get("phase") != phase or data.get("status") != expected:
         raise RuntimeError(f"Client {phase} failed: {data}; {log}")
@@ -107,8 +158,9 @@ def main() -> int:
         parser.error("Handshake acceptance requires a clean committed checkout")
     root = args.output.resolve()
     root.mkdir(mode=0o700, parents=True, exist_ok=False)
-    # Separate projects avoid Gradle's project-cache lock while the dedicated
-    # server task is alive. Local clones contain exactly the same source.
+    # Capture the two loader-resolved commands from independent exact source
+    # projects before the actual handshake. No Gradle daemon or toolchain probe
+    # competes with the live server or clients during the handshake.
     client_repo = root / "client-checkout"
     subprocess.run(["git", "clone", "--local", "--no-hardlinks", str(repo), str(client_repo)], check=True)
     subprocess.run(["git", "-C", str(client_repo), "checkout", "--detach", revision], check=True)
@@ -116,21 +168,35 @@ def main() -> int:
     gradle += args.gradle_arg
     server = create_case(root, "server", eula=True)
     startup(server)
-    port = local_port()
-    config = server / "server.properties"
-    config.write_text(config.read_text().replace("server-port=0", f"server-port={port}"))
-    write_properties(server / "control.properties", {
-        "nonce": (server / ".ct-acceptance").read_text().strip(), "phase": "handshake"})
     log = server / "evidence/server.log"
     report = {"schema": 1, "revision": revision, "target": args.target, "pass": False, "clients": []}
     with log.open("x", encoding="utf-8") as output:
-        process = spawn(launch_args(gradle, args.target, "runServer", server), repo, output)
+        process = None
         try:
+            report["asset_preparation"] = prepare_assets(repo, server / "evidence", args.target,
+                                                         gradle, args.timeout)
+            server_spec = root / ".prepared-runtime.json"
+            client_spec = root / ".prepared-client-runtime.json"
+            preparation = create_case(root, "server-prepare", eula=True)
+            report["server_preparation"] = phase_run(
+                repo, preparation, args.target, "prepare-runtime", gradle=gradle,
+                timeout=args.timeout, prepared=server_spec)
+            report["client_preparation"] = client_run(
+                client_repo, root, "prepare-client-runtime", 0, args, gradle, capture=client_spec)
+            if not client_spec.is_file():
+                raise RuntimeError("Gradle did not export the prepared client launch")
+            port = local_port()
+            config = server / "server.properties"
+            config.write_text(config.read_text().replace("server-port=0", f"server-port={port}"))
+            write_properties(server / "control.properties", {
+                "nonce": (server / ".ct-acceptance").read_text().strip(), "phase": "handshake"})
+            command, environment = prepared_command(server_spec, server, args.target, "handshake")
+            process = spawn(command, server, output, env=environment)
             wait_ready(process, log, args.timeout)
             for phase in ("handshake-match", "handshake-mismatch"):
                 if phase == "handshake-mismatch":
                     negative_start = log.stat().st_size
-                receipt = client_run(client_repo, root, phase, port, args, gradle)
+                receipt = client_run(client_repo, root, phase, port, args, gradle, prepared=client_spec)
                 report["clients"].append(receipt)
             mismatch = report["clients"][-1]
             text = Path(mismatch["log"]).read_text(errors="replace") + "\n" + log.read_bytes()[negative_start:].decode(errors="replace")
@@ -138,7 +204,7 @@ def main() -> int:
                 raise RuntimeError("Negative client exit lacked a native registry mismatch diagnostic")
             (server / "handshake-finished").touch()
             code = wait_process(process, 120)
-            report["server"] = validate_result(server, "handshake", "pass", code, log)
+            report["server"] = validate_result(server, "handshake", "pass", code, log, direct=True)
             verify_reconnect(log.read_text(errors="replace"))
             report["server_log_sha256"] = digest(log)
             report["pass"] = True
@@ -148,7 +214,8 @@ def main() -> int:
             print(str(exc), file=sys.stderr)
             return 1
         finally:
-            stop_process(process)
+            if process is not None:
+                stop_process(process)
             (root / "result.json").write_text(json.dumps(report, indent=2) + "\n")
 
 if __name__ == "__main__":

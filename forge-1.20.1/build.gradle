@@ -378,6 +378,10 @@ if (providers.gradleProperty('ctWorldAcceptanceDir').isPresent()) {
     minecraft.runs.client {
         workingDirectory acceptanceDir
         property 'ct.worldAcceptanceDir', acceptanceDir.absolutePath
+        if (providers.gradleProperty('ctWorldAcceptanceLaunchFile').isPresent()) {
+            property 'ct.worldAcceptanceLaunchFile', file(providers.gradleProperty('ctWorldAcceptanceLaunchFile').get()).absolutePath
+            property 'ct.worldAcceptanceTarget', project.name
+        }
         mods { createtiers { source fixture } }
     }
     tasks.matching { it.name in ['runServer', 'runClient'] }.configureEach { dependsOn tasks.named(fixture.classesTaskName) }

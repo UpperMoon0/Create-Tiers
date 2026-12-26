@@ -41,7 +41,9 @@ final class PreparedWorldLaunch {
         String configured = System.getProperty("ct.worldAcceptanceLaunchFile");
         if (configured == null) return;
         Path export = Path.of(configured).toAbsolutePath().normalize();
-        if (!export.getParent().equals(run.getParent()) || !export.getFileName().toString().equals(".prepared-runtime.json"))
+        String filename = export.getFileName().toString();
+        if (!export.getParent().equals(run.getParent()) ||
+                !Set.of(".prepared-runtime.json", ".prepared-client-runtime.json").contains(filename))
             throw new IOException("Prepared launch export must be inside the disposable shard root");
         // A reused launch inherits the original capture property but must not
         // overwrite the original immutable invocation.
@@ -63,7 +65,7 @@ final class PreparedWorldLaunch {
         }
         if (!Path.of(executable).isAbsolute() || arguments.length == 0)
             throw new IOException("Incomplete running JVM invocation");
-        Path argfiles = Files.createDirectory(export.getParent().resolve(".prepared-runtime-args"));
+        Path argfiles = Files.createDirectory(export.getParent().resolve(filename.replace(".json", "-args")));
         JsonArray command = new JsonArray();
         command.add(executable);
         for (int index = 0; index < arguments.length; index++) {
